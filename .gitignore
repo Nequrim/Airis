@@ -1,0 +1,14 @@
+node_modules/
+dist/
+stage/
+release/
+src-tauri/target/
+src-tauri/gen/
+bench/.claude-home/
+bench/results/
+__pycache__/
+*.pyc
+.venv/
+# Signierschlüssel liegen NIE im Repo (sie sind unter %USERPROFILE%\.airis-signing)
+*.key
+passwort.txt

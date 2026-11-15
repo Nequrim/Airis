@@ -1,0 +1,150 @@
+// AIRIS: startet das Node-Backend (agent-host) als unsichtbaren Hintergrundprozess
+// und öffnet ein Fenster auf dessen lokaler Oberfläche.
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+use std::fs::{self, File};
+use std::net::{TcpListener, TcpStream};
+use std::os::windows::process::CommandExt;
+use std::path::PathBuf;
+use std::process::{Child, Command, Stdio};
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
+use tauri::{Manager, RunEvent, WebviewUrl, WebviewWindowBuilder};
+
+const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
+struct Sidecar(Mutex<Option<Child>>);
+
+/// Fester Wunsch-Port (stabiler OBS-Link), sonst ein freier.
+fn free_port() -> u16 {
+    if TcpListener::bind("127.0.0.1:47317").is_ok() {
+        return 47317;
+    }
+    TcpListener::bind("127.0.0.1:0")
+        .and_then(|l| l.local_addr())
+        .map(|a| a.port())
+        .unwrap_or(47318)
+}
+
+fn wait_for_port(port: u16, timeout: Duration) -> bool {
+    let start = Instant::now();
+    while start.elapsed() < timeout {
+        if TcpStream::connect(("127.0.0.1", port)).is_ok() {
+            return true;
+        }
+        std::thread::sleep(Duration::from_millis(150));
+    }
+    false
+}
+
+fn kill_tree(child: &mut Child) {
+    // /T beendet auch die von Node gestarteten claude.exe-Prozesse
+    let _ = Command::new("taskkill")
+        .args(["/T", "/F", "/PID", &child.id().to_string()])
+        .creation_flags(CREATE_NO_WINDOW)
+        .status();
+    let _ = child.kill();
+}
+
+fn error_page(msg: &str) -> String {
+    let html = format!(
+        "<html><body style=\"background:#191919;color:#e8e6e3;font-family:Segoe UI;padding:40px\">\
+         <h2>AIRIS konnte nicht starten</h2><pre style=\"white-space:pre-wrap;color:#e06c62\">{}</pre></body></html>",
+        msg.replace('<', "&lt;")
+    );
+    format!("data:text/html;charset=utf-8,{}", urlencode(&html))
+}
+
+fn urlencode(s: &str) -> String {
+    s.bytes()
+        .map(|b| match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => (b as char).to_string(),
+            _ => format!("%{:02X}", b),
+        })
+        .collect()
+}
+
+fn main() {
+    let mut builder = tauri::Builder::default().plugin(tauri_plugin_process::init());
+    // Updater nur, wenn der Build eine Updater-Konfiguration (Schlüssel + GitHub-Endpunkt) enthält
+    let ctx = tauri::generate_context!();
+    let mit_updater = ctx.config().plugins.0.contains_key("updater");
+    if mit_updater {
+        builder = builder.plugin(tauri_plugin_updater::Builder::new().build());
+    }
+
+    let app = builder
+        .setup(move |app| {
+            let res: PathBuf = app.path().resource_dir()?;
+            let data: PathBuf = app.path().app_data_dir()?;
+            fs::create_dir_all(&data).ok();
+
+            let port = free_port();
+            let log = File::create(data.join("backend.log")).ok();
+            let version = app.package_info().version.to_string();
+
+            let mut cmd = Command::new(res.join("sidecar").join("node.exe"));
+            cmd.arg(res.join("sidecar").join("server.mjs"))
+                .current_dir(res.join("sidecar"))
+                .env("AIRIS_PORT", port.to_string())
+                .env("AIRIS_UI", res.join("ui"))
+                .env("AIRIS_PYTHON", res.join("python").join("python.exe"))
+                .env("AIRIS_KID_DIR", res.join("kid"))
+                .env("AIRIS_VERSION", &version)
+                .env("AIRIS_EXE", std::env::current_exe().unwrap_or_default())
+                .creation_flags(CREATE_NO_WINDOW)
+                .stdin(Stdio::null());
+            if let Some(f) = log {
+                if let Ok(f2) = f.try_clone() {
+                    cmd.stdout(f).stderr(f2);
+                }
+            }
+
+            let url = match cmd.spawn() {
+                Ok(child) => {
+                    app.manage(Sidecar(Mutex::new(Some(child))));
+                    if wait_for_port(port, Duration::from_secs(30)) {
+                        format!("http://127.0.0.1:{port}/")
+                    } else {
+                        error_page(&format!("Backend antwortet nicht. Log: {}", data.join("backend.log").display()))
+                    }
+                }
+                Err(e) => {
+                    app.manage(Sidecar(Mutex::new(None)));
+                    error_page(&format!("Backend konnte nicht gestartet werden: {e}"))
+                }
+            };
+
+            // Tauri-APIs (Update, Neustart, Version) NUR für die eigene lokale Seite auf genau diesem Port freigeben
+            let mut cap = tauri::ipc::CapabilityBuilder::new("airis-lokal")
+                .remote(format!("http://127.0.0.1:{port}/*"))
+                .window("main")
+                .permission("core:app:allow-version")
+                .permission("process:allow-restart")
+                .permission("process:allow-exit");
+            if mit_updater {
+                cap = cap.permission("updater:default");
+            }
+            app.add_capability(cap)?;
+
+            WebviewWindowBuilder::new(app, "main", WebviewUrl::External(url.parse().unwrap()))
+                .title("AIRIS")
+                .inner_size(1320.0, 860.0)
+                .min_inner_size(760.0, 520.0)
+                .center()
+                .build()?;
+            Ok(())
+        })
+        .build(ctx)
+        .expect("AIRIS konnte nicht initialisiert werden");
+
+    app.run(|handle, event| {
+        if let RunEvent::Exit = event {
+            if let Some(state) = handle.try_state::<Sidecar>() {
+                if let Some(mut child) = state.0.lock().unwrap().take() {
+                    kill_tree(&mut child);
+                }
+            }
+        }
+    });
+}

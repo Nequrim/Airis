@@ -1,0 +1,69 @@
+// Baut den AIRIS-Installer: Staging + Tauri-Build, beides in kurzen Pfaden unter %USERPROFILE%,
+// danach wird der Installer nach localcode/release/ kopiert.
+// Mit Signierschlüssel (%USERPROFILE%\.airis-signing) + GitHub-Benutzer wird die Update-Funktion eingebaut.
+import { execSync } from 'node:child_process';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const root = join(dirname(fileURLToPath(import.meta.url)), '..');
+const stage = join(homedir(), 'airis-stage');
+const target = join(homedir(), 'airis-target');
+const sign = join(homedir(), '.airis-signing');
+const fwd = (p) => p.replace(/\\/g, '/');
+const GH = 'C:\\Program Files\\GitHub CLI\\gh.exe';
+
+/** Signierschlüssel + privates Repo für Updates (Releases werden über die gh-Anmeldung gelesen – nichts öffentlich). */
+export function updaterInfo() {
+  const key = join(sign, 'airis.key');
+  const pub = join(sign, 'airis.key.pub');
+  const pw = join(sign, 'passwort.txt');
+  let user = existsSync(join(sign, 'github-user')) ? readFileSync(join(sign, 'github-user'), 'utf8').trim() : '';
+  if (!user) { try { user = execSync(`"${GH}" api user -q .login`, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim(); } catch { /* nicht angemeldet */ } }
+  if (!existsSync(key) || !existsSync(pub)) return null;
+  return { key, pubkey: readFileSync(pub, 'utf8').trim(), passwort: existsSync(pw) ? readFileSync(pw, 'utf8').trim() : '', user, repo: user ? `${user}/Airis` : '' };
+}
+
+export function baue() {
+  const upd = updaterInfo();
+  const env = { ...process.env, AIRIS_STAGE: stage, CARGO_TARGET_DIR: target };
+  execSync('node scripts/stage.mjs', { cwd: root, env, stdio: 'inherit' });
+
+  const override = {
+    build: { frontendDist: fwd(join(stage, 'ui')) },
+    bundle: {
+      // JSON-Merge-Patch: alte relative Einträge mit null entfernen
+      resources: {
+        '../stage/sidecar/': null, '../stage/ui/': null,
+        [`${fwd(join(stage, 'sidecar'))}/`]: 'sidecar/', [`${fwd(join(stage, 'ui'))}/`]: 'ui/',
+        [`${fwd(join(stage, 'python'))}/`]: 'python/', [`${fwd(join(stage, 'kid'))}/`]: 'kid/',
+      },
+      // Signatur (.sig) für die Prüfung beim Update erzeugen
+      ...(upd ? { createUpdaterArtifacts: true } : {}),
+    },
+  };
+  if (upd) {
+    env.TAURI_SIGNING_PRIVATE_KEY = readFileSync(upd.key, 'utf8');
+    env.TAURI_SIGNING_PRIVATE_KEY_PASSWORD = upd.passwort;
+    console.log(`Signierte Updates aus privatem Repo ${upd.repo || '(GitHub-Benutzer unbekannt)'}`);
+  } else {
+    console.log('⚠ Ohne Signierschlüssel gebaut – Updates können nicht geprüft werden');
+  }
+  mkdirSync(stage, { recursive: true });
+  const cfgFile = join(stage, 'tauri.override.json');
+  writeFileSync(cfgFile, JSON.stringify(override, null, 2));
+  execSync(`npx tauri build --config "${cfgFile}"`, { cwd: root, env, stdio: 'inherit' });
+
+  const out = join(target, 'release', 'bundle', 'nsis');
+  const version = JSON.parse(readFileSync(join(root, 'src-tauri', 'tauri.conf.json'), 'utf8')).version;
+  const setup = readdirSync(out).find((f) => f.endsWith(`_${version}_x64-setup.exe`));
+  if (!setup) throw new Error(`Installer für ${version} nicht gefunden in ${out}`);
+  mkdirSync(join(root, 'release'), { recursive: true });
+  copyFileSync(join(out, setup), join(root, 'release', setup));
+  if (existsSync(join(out, setup + '.sig'))) copyFileSync(join(out, setup + '.sig'), join(root, 'release', setup + '.sig'));
+  console.log(`\nInstaller: ${join(root, 'release', setup)}`);
+  return { setup: join(root, 'release', setup), version, upd };
+}
+
+if (process.argv[1]?.endsWith('build.mjs')) baue();

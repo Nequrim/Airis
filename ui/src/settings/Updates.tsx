@@ -1,0 +1,89 @@
+// Private Updates: Das Backend liest Releases aus deinem privaten GitHub-Repo über die gh-Anmeldung,
+// prüft die Signatur und installiert nach dem Beenden von AIRIS (danach startet AIRIS neu).
+import { useCallback, useEffect, useState } from 'react';
+
+declare global {
+  interface Window { __TAURI__?: { process?: { exit: (code?: number) => Promise<void> }; app?: { getVersion: () => Promise<string> } } }
+}
+
+interface Info { aktuell: string; neueste: string | null; verfuegbar: boolean; notizen: string; fehler?: string }
+type Zustand = { art: 'ruhe' } | { art: 'pruefe' } | { art: 'aktuell'; i: Info } | { art: 'verfuegbar'; i: Info }
+  | { art: 'laedt' } | { art: 'installiert'; version: string } | { art: 'fehler'; text: string };
+
+const geteilt: { z: Zustand; hoerer: Set<(z: Zustand) => void> } = { z: { art: 'ruhe' }, hoerer: new Set() };
+const setzeGeteilt = (z: Zustand) => { geteilt.z = z; geteilt.hoerer.forEach((h) => h(z)); };
+
+function useUpdate() {
+  const [z, setZ] = useState<Zustand>(geteilt.z);
+  useEffect(() => { geteilt.hoerer.add(setZ); return () => { geteilt.hoerer.delete(setZ); }; }, []);
+
+  const pruefe = useCallback(async (still = false) => {
+    if (!still) setzeGeteilt({ art: 'pruefe' });
+    try {
+      const i = await (await fetch('/api/update/pruefen', { credentials: 'same-origin' })).json() as Info;
+      if (i.fehler) { if (!still) setzeGeteilt({ art: 'fehler', text: i.fehler }); return; }
+      setzeGeteilt(i.verfuegbar ? { art: 'verfuegbar', i } : still ? { art: 'ruhe' } : { art: 'aktuell', i });
+    } catch (e) { if (!still) setzeGeteilt({ art: 'fehler', text: String((e as Error).message) }); }
+  }, []);
+
+  const installiere = useCallback(async () => {
+    setzeGeteilt({ art: 'laedt' });
+    try {
+      const r = await fetch('/api/update/installieren', { method: 'POST', credentials: 'same-origin' });
+      const j = await r.json();
+      if (!r.ok) throw new Error(j.fehler || r.statusText);
+      setzeGeteilt({ art: 'installiert', version: j.version });
+      // AIRIS beenden – das Hilfsskript installiert dann und startet AIRIS neu
+      setTimeout(() => { void window.__TAURI__?.process?.exit(0); }, 1500);
+    } catch (e) { setzeGeteilt({ art: 'fehler', text: String((e as Error).message) }); }
+  }, []);
+
+  return { z, pruefe, installiere };
+}
+
+/** Schmales Banner oben, wenn ein Update bereitsteht. Prüft beim Start und dann alle 6 Stunden. */
+export function UpdateBanner() {
+  const { z, pruefe, installiere } = useUpdate();
+  const [zu, setZu] = useState(false);
+  useEffect(() => {
+    const t1 = setTimeout(() => void pruefe(true), 5000);
+    const t2 = setInterval(() => void pruefe(true), 6 * 3600 * 1000);
+    return () => { clearTimeout(t1); clearInterval(t2); };
+  }, [pruefe]);
+  if (zu || !['verfuegbar', 'laedt', 'installiert'].includes(z.art)) return null;
+  return (
+    <div className="h-9 shrink-0 flex items-center gap-3 px-4 text-sm bg-gradient-to-r from-accent/25 to-gold/20 border-b border-accent/40">
+      {z.art === 'verfuegbar' && <>
+        <span>✨ <b>AIRIS {z.i.neueste}</b> ist verfügbar (du hast {z.i.aktuell}).</span>
+        <button className="btn-primary !py-0.5" onClick={() => void installiere()}>Jetzt aktualisieren</button>
+        <button className="ml-auto text-muted hover:text-fg" onClick={() => setZu(true)}>später</button>
+      </>}
+      {z.art === 'laedt' && <span className="animate-pulse">⬇️ Update wird geladen und geprüft …</span>}
+      {z.art === 'installiert' && <span>✅ AIRIS {z.version} wird installiert – AIRIS schließt sich und startet neu …</span>}
+    </div>
+  );
+}
+
+export function UpdatesBereich() {
+  const { z, pruefe, installiere } = useUpdate();
+  const [version, setVersion] = useState('');
+  useEffect(() => { void fetch('/api/info', { credentials: 'same-origin' }).then((r) => r.json()).then((i) => setVersion(i.version)).catch(() => {}); }, []);
+  return (
+    <div className="space-y-2">
+      <div className="text-sm">Installierte Version: <b>{version || '…'}</b></div>
+      <div className="flex items-center gap-2">
+        <button className="btn" disabled={z.art === 'pruefe' || z.art === 'laedt'} onClick={() => void pruefe()}>🔄 Nach Updates suchen</button>
+        {z.art === 'verfuegbar' && <button className="btn-primary" onClick={() => void installiere()}>⬇️ {z.i.neueste} installieren</button>}
+      </div>
+      <div className="klein">
+        {z.art === 'pruefe' && 'Prüfe …'}
+        {z.art === 'aktuell' && `✅ Du hast die neueste Version (${z.i.neueste ?? z.i.aktuell}).`}
+        {z.art === 'verfuegbar' && <>Neu in {z.i.neueste}: {z.i.notizen || '–'}</>}
+        {z.art === 'laedt' && 'Lade und prüfe die Signatur …'}
+        {z.art === 'fehler' && <span className="text-err">⚠️ {z.text}</span>}
+      </div>
+      <p className="klein">Updates kommen aus deinem <b>privaten</b> GitHub-Repo und werden über deine GitHub-CLI-Anmeldung (<code>gh</code>) geladen – kein Token in der App, nichts ist öffentlich.
+        Jeder Installer wird vor dem Start mit deinem Signierschlüssel geprüft. Deine Daten bleiben erhalten.</p>
+    </div>
+  );
+}

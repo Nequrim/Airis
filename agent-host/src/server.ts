@@ -1,0 +1,205 @@
+// HTTP (liefert die gebaute UI aus) + WebSocket (Agent-Protokoll) auf 127.0.0.1.
+import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
+import { readFileSync, writeFileSync, existsSync, statSync, readdirSync, createReadStream, type Dirent } from 'node:fs';
+import { sep } from 'node:path';
+import { DATA_DIR } from './env.js';
+import { starteKid, stoppeKid, proxyKid, kidStatus } from './kid.js';
+import { ladeTheme, speichereTheme } from './theme.js';
+import { liste as prozessListe, starte as prozessStarten, stoppe as prozessStoppen, entferne as prozessEntfernen, stoppeAlle, prozessEvents } from './prozesse.js';
+import { bildStatus, installiere, installationAbbrechen, erzeugeBild, bildEvents } from './bildki.js';
+import { pruefe as updatePruefen, installiere as updateInstallieren } from './update.js';
+import { join, extname, resolve, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { randomBytes } from 'node:crypto';
+import { WebSocketServer, type WebSocket } from 'ws';
+import { listSessions, getSessionMessages, renameSession, deleteSession } from '@anthropic-ai/claude-agent-sdk';
+import { SessionManager } from './session.js';
+import { listModels, status, warmup, getProjects, setProjects, pickFolder } from './system.js';
+import type { ClientMsg, ServerMsg } from './protocol.js';
+
+const PORT = Number(process.env.AIRIS_PORT ?? 4317);
+/** Dauerhafter Schlüssel (überlebt Neustarts → OBS-Link bleibt gültig). */
+const TOKEN = process.env.AIRIS_TOKEN ?? (() => {
+  const f = join(DATA_DIR, 'token');
+  if (existsSync(f)) return readFileSync(f, 'utf8').trim();
+  const t = randomBytes(16).toString('hex');
+  writeFileSync(f, t);
+  return t;
+})();
+const UI_DIR = resolve(process.env.AIRIS_UI ?? join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'ui', 'dist'));
+const MIME: Record<string, string> = {
+  '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css',
+  '.svg': 'image/svg+xml', '.json': 'application/json', '.woff2': 'font/woff2', '.png': 'image/png', '.jpg': 'image/jpeg',
+  '.webp': 'image/webp', '.gif': 'image/gif', '.ico': 'image/x-icon', '.wasm': 'application/wasm',
+  '.task': 'application/octet-stream', '.tflite': 'application/octet-stream',
+};
+
+function cookieToken(req: IncomingMessage) {
+  return /(?:^|;\s*)airis=([a-f0-9]+)/.exec(req.headers.cookie ?? '')?.[1];
+}
+function berechtigt(req: IncomingMessage, url: URL) {
+  return cookieToken(req) === TOKEN || req.headers['x-airis-token'] === TOKEN || url.searchParams.get('token') === TOKEN;
+}
+function leseBody(req: IncomingMessage, max = 2_000_000): Promise<string> {
+  return new Promise((res, rej) => {
+    let n = 0; const teile: Buffer[] = [];
+    req.on('data', (d: Buffer) => { n += d.length; if (n > max) { rej(new Error('zu groß')); req.destroy(); } else teile.push(d); });
+    req.on('end', () => res(Buffer.concat(teile).toString('utf8')));
+  });
+}
+const json = (res: ServerResponse, code: number, d: unknown) =>
+  res.writeHead(code, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' }).end(JSON.stringify(d));
+
+const http = createServer(async (req, res) => {
+  const url = new URL(req.url ?? '/', 'http://x');
+  const p = url.pathname;
+
+  // --- geschützte Endpunkte ---
+  if (p.startsWith('/kid/') || p.startsWith('/api/')) {
+    if (!berechtigt(req, url)) return json(res, 401, { fehler: 'nicht angemeldet' });
+    if (p.startsWith('/kid/')) return proxyKid(req, res, p.slice(4) + url.search.replace(/([?&])token=[^&]*&?/, '$1').replace(/[?&]$/, ''));
+    try {
+      if (p === '/api/theme' && req.method === 'GET') return json(res, 200, ladeTheme());
+      if (p === '/api/theme' && req.method === 'POST') { speichereTheme(JSON.parse(await leseBody(req))); return json(res, 200, { ok: true }); }
+      if (p === '/api/kid/status') return json(res, 200, kidStatus());
+      if (p === '/api/update/pruefen') {
+        try { return json(res, 200, await updatePruefen()); } catch (e) { return json(res, 200, { fehler: String((e as Error).message) }); }
+      }
+      if (p === '/api/update/installieren' && req.method === 'POST') {
+        try { return json(res, 200, await updateInstallieren()); } catch (e) { return json(res, 400, { fehler: String((e as Error).message) }); }
+      }
+      if (p === '/api/info') return json(res, 200, { version: process.env.AIRIS_VERSION ?? 'dev', token: TOKEN, port: PORT });
+      if (p === '/api/datei') {
+        const f = erlaubteDatei(url.searchParams.get('pfad') ?? '');
+        if (!f) return json(res, 404, { fehler: 'nicht gefunden oder nicht erlaubt' });
+        res.writeHead(200, { 'content-type': MIME[extname(f).toLowerCase()] ?? 'application/octet-stream', 'cache-control': 'no-store' });
+        return void createReadStream(f).pipe(res);
+      }
+    } catch (e) { return json(res, 400, { fehler: String((e as Error).message) }); }
+    return json(res, 404, { fehler: 'unbekannt' });
+  }
+
+  // --- UI-Dateien ---
+  let file = join(UI_DIR, decodeURIComponent(p));
+  if (!file.startsWith(UI_DIR) || !existsSync(file) || statSync(file).isDirectory()) file = join(UI_DIR, 'index.html');
+  if (!existsSync(file)) { res.writeHead(404).end('UI nicht gebaut: im Ordner ui "npm run build" ausführen.'); return; }
+  let body: Buffer | string = readFileSync(file);
+  const headers: Record<string, string> = { 'content-type': MIME[extname(file)] ?? 'application/octet-stream', 'cache-control': 'no-store' };
+  if (file.endsWith('index.html')) {
+    // Die Seite selbst ist nur für 127.0.0.1 erreichbar; das Cookie authentifiziert /kid und /api,
+    // ?token= erlaubt z. B. OBS-Browserquellen den Zugriff ohne vorheriges Cookie.
+    body = body.toString().replace('</head>', `<script>window.AIRIS_TOKEN=${JSON.stringify(TOKEN)}</script></head>`);
+    headers['set-cookie'] = `airis=${TOKEN}; Path=/; HttpOnly; SameSite=Strict`;
+  }
+  res.writeHead(200, headers).end(body);
+});
+
+const wss = new WebSocketServer({ noServer: true });
+http.on('upgrade', (req, sock, head) => {
+  const url = new URL(req.url ?? '/', 'http://x');
+  const origin = req.headers.origin ?? '';
+  const okOrigin = !origin || /^(https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?|tauri:\/\/localhost|https?:\/\/tauri\.localhost)$/.test(origin);
+  if (url.searchParams.get('token') !== TOKEN || !okOrigin) { sock.destroy(); return; }
+  wss.handleUpgrade(req, sock, head, (ws) => wss.emit('connection', ws, req));
+});
+
+const clients = new Set<WebSocket>();
+const broadcast = (m: ServerMsg) => { const s = JSON.stringify(m); for (const c of clients) if (c.readyState === 1) c.send(s); };
+const sessions = new SessionManager(broadcast);
+
+async function sitzungen(cwd: string): Promise<ServerMsg> {
+  const list = await listSessions({ dir: cwd, limit: 100, includeProgrammatic: true }).catch(() => []);
+  return { type: 'sessions', cwd, sessions: list.map((s) => ({ sessionId: s.sessionId, title: s.customTitle || s.summary || s.firstPrompt || 'Ohne Titel', updatedAt: s.lastModified })) };
+}
+
+/** Dateien im Projekt für die @datei-Vervollständigung (ohne node_modules/.git, max. 30 Treffer). */
+function sucheDateien(cwd: string, query: string): string[] {
+  const q = query.toLowerCase().replace(/\\/g, '/');
+  const out: string[] = [];
+  const geh = (d: string, rel: string, tiefe: number) => {
+    if (out.length >= 30 || tiefe > 6) return;
+    let eintraege: Dirent[] = [];
+    try { eintraege = readdirSync(d, { withFileTypes: true }); } catch { return; }
+    for (const e of eintraege) {
+      if (/^(node_modules|\.git|dist|build|target|\.venv|__pycache__|airis-build)$/.test(e.name)) continue;
+      const r = rel ? `${rel}/${e.name}` : e.name;
+      if (e.isDirectory()) geh(join(d, e.name), r, tiefe + 1);
+      else if (!q || r.toLowerCase().includes(q)) { out.push(r); if (out.length >= 30) return; }
+    }
+  };
+  if (getProjects().includes(resolve(cwd))) geh(cwd, '', 0);
+  return out.sort((a, b) => a.length - b.length);
+}
+
+/** Bild-/Dateivorschau: nur Dateien innerhalb registrierter Projekte oder ~/.airis. */
+function erlaubteDatei(pfad: string): string | null {
+  const p = resolve(pfad);
+  const basen = [...getProjects(), DATA_DIR].map((b) => resolve(b).toLowerCase() + sep);
+  return basen.some((b) => p.toLowerCase().startsWith(b)) && existsSync(p) && statSync(p).isFile() ? p : null;
+}
+
+prozessEvents.on('aenderung', () => broadcast({ type: 'prozesse', prozesse: prozessListe() }));
+let bildTimer: NodeJS.Timeout | undefined;
+bildEvents.on('status', () => { clearTimeout(bildTimer); bildTimer = setTimeout(() => broadcast({ type: 'bildStatus', status: bildStatus() }), 250); });
+
+wss.on('connection', (ws) => {
+  clients.add(ws);
+  ws.on('close', () => clients.delete(ws));
+  const reply = (m: ServerMsg) => ws.send(JSON.stringify(m));
+  ws.on('message', async (raw) => {
+    let m: ClientMsg;
+    try { m = JSON.parse(raw.toString()); } catch { return; }
+    try {
+      switch (m.type) {
+        case 'listModels': return reply({ type: 'models', models: await listModels() });
+        case 'listProjects': return reply({ type: 'projects', projects: getProjects() });
+        case 'addProject': {
+          if (!existsSync(m.path) || !statSync(m.path).isDirectory()) return reply({ type: 'error', message: `Ordner nicht gefunden: ${m.path}` });
+          setProjects([resolve(m.path), ...getProjects()]);
+          return reply({ type: 'projects', projects: getProjects() });
+        }
+        case 'pickFolder': {
+          const picked = await pickFolder();
+          if (!picked) return;
+          setProjects([picked, ...getProjects()]);
+          return reply({ type: 'projects', projects: getProjects(), selected: picked });
+        }
+        case 'removeProject': setProjects(getProjects().filter((p) => p !== m.path)); return reply({ type: 'projects', projects: getProjects() });
+        case 'listSessions': return reply(await sitzungen(m.cwd));
+        case 'loadSession': return reply({ type: 'history', sessionId: m.sessionId, messages: await getSessionMessages(m.sessionId, { dir: m.cwd }) });
+        case 'send': void sessions.run(m); return;
+        case 'interrupt': return sessions.interrupt(m.key);
+        case 'setMode': return sessions.setMode(m.key, m.mode);
+        case 'permissionResponse': return sessions.answer(m.id, m.decision, m.message);
+        case 'status': return reply({ type: 'status', status: await status() });
+        case 'warmup': await warmup(m.model); return reply({ type: 'status', status: await status() });
+        case 'renameSession': await renameSession(m.sessionId, m.title.slice(0, 120), { dir: m.cwd }); return reply(await sitzungen(m.cwd));
+        case 'deleteSession': await deleteSession(m.sessionId, { dir: m.cwd }); return reply(await sitzungen(m.cwd));
+        case 'files': return reply({ type: 'files', cwd: m.cwd, files: sucheDateien(m.cwd, m.query) });
+        case 'prozesse': return reply({ type: 'prozesse', prozesse: prozessListe() });
+        case 'prozessStarten': void prozessStarten({ befehl: m.befehl, ordner: m.ordner, art: 'vorschau' }).catch((e) => reply({ type: 'error', message: String(e.message) })); return;
+        case 'prozessStoppen': prozessStoppen(m.id); return;
+        case 'prozessEntfernen': prozessEntfernen(m.id); return;
+        case 'bildStatus': return reply({ type: 'bildStatus', status: bildStatus() });
+        case 'bildInstallieren': void installiere(); return;
+        case 'bildAbbrechen': installationAbbrechen(); return;
+        case 'bildErzeugen':
+          void erzeugeBild({ prompt: m.prompt, datei: m.datei, breite: m.breite, hoehe: m.hoehe })
+            .then((datei) => broadcast({ type: 'bildFertig', datei }))
+            .catch((e) => broadcast({ type: 'bildFertig', fehler: String(e.message) }));
+          return;
+      }
+    } catch (e) {
+      reply({ type: 'error', message: String((e as Error)?.message ?? e) });
+    }
+  });
+});
+
+http.listen(PORT, '127.0.0.1', () => {
+  console.log(`AIRIS agent-host: http://127.0.0.1:${PORT}`);
+  void starteKid();
+});
+
+for (const sig of ['SIGINT', 'SIGTERM', 'SIGBREAK', 'exit'] as const) {
+  process.on(sig, () => { stoppeKid(); stoppeAlle(); if (sig !== 'exit') process.exit(0); });
+}

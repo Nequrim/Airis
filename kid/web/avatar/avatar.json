@@ -1,0 +1,28 @@
+{
+  "name": "AIRIS-KID",
+  "stil": "pixel",
+  "bildgroesse": [264, 345],
+  "darstellung": "image-rendering: pixelated; Figuren sind unten ausgerichtet, Hintergrund transparent",
+  "quelle": "spritesheet_original.jpg (4 Spalten x 3 Zeilen)",
+  "standard": "neutral",
+  "emotionen": {
+    "neutral":     {"datei": "frames/01_neutral.png",     "info": "sitzt ruhig, Leerlauf"},
+    "zwinkern":    {"datei": "frames/02_zwinkern.png",    "info": "verspielt, Witz, Bestätigung"},
+    "freude":      {"datei": "frames/03_freude.png",      "info": "lacht, Mund offen - auch Sprech-Bild 'offen'"},
+    "ueberrascht": {"datei": "frames/04_ueberrascht.png", "info": "etwas Neues gesehen / gehört, Neugier"},
+    "zuhoeren":    {"datei": "frames/05_zuhoeren.png",    "info": "hört zu, Mensch tippt / spricht"},
+    "winken":      {"datei": "frames/06_winken.png",      "info": "Begrüßung, Abschied, winkt zurück"},
+    "aufgeregt":   {"datei": "frames/07_aufgeregt.png",   "info": "steht auf, will etwas zeigen / spielen"},
+    "schuechtern": {"datei": "frames/08_schuechtern.png", "info": "unsicher, Fehler gemacht, nach 👎"},
+    "muede":       {"datei": "frames/09_muede.png",       "info": "schläft / Traum-Agent läuft (Mond)"},
+    "stolz":       {"datei": "frames/10_stolz.png",       "info": "hat etwas gelernt, nach 👍 (Stern)"},
+    "nachdenken":  {"datei": "frames/11_nachdenken.png",  "info": "denkt nach, wartet auf LLM - auch Blinzel-Bild"},
+    "wuetend":     {"datei": "frames/12_wuetend.png",     "info": "spielerisch wütend (Feuer-Augen), sparsam einsetzen"}
+  },
+  "animation": {
+    "blinzeln":   {"bild": "nachdenken", "dauer_ms": 120, "alle_ms": [3000, 6000], "nur_bei": ["neutral", "zuhoeren", "ueberrascht"]},
+    "sprechen":   {"offen": "freude", "zu": "neutral", "takt_ms": 140},
+    "atmen":      {"css": "translateY 0 -> -3px, scale 1 -> 1.015, 3.5s ease-in-out infinite"},
+    "rueckkehr":  {"nach_ms": 4000, "zu": "neutral"}
+  }
+}

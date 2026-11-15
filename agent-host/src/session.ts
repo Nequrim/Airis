@@ -1,0 +1,99 @@
+// Ein Zug (User-Nachricht → Agent-Antwort) als query() mit resume. Rechte-Abfragen gehen an die UI.
+import { query, type Query, type PermissionResult } from '@anthropic-ai/claude-agent-sdk';
+import { readFileSync, existsSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
+import { claudeEnv, TOOLS, LOCAL_PROMPT_APPEND } from './env.js';
+import { airisTools } from './tools.js';
+import type { PermissionMode, ServerMsg } from './protocol.js';
+
+type Send = (m: ServerMsg) => void;
+interface Pending { resolve: (r: PermissionResult) => void; key: string; toolName: string; input: Record<string, unknown> }
+
+const READ_ONLY = new Set(['Read', 'Glob', 'Grep', 'TodoWrite']);
+const EDIT_TOOLS = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit']);
+
+export class SessionManager {
+  private running = new Map<string, { q: Query; abort: AbortController }>();
+  private pending = new Map<string, Pending>();
+  /** pro Chat-Schlüssel: Tools, die "für diese Sitzung" freigegeben wurden */
+  private allowed = new Map<string, Set<string>>();
+
+  constructor(private send: Send) {}
+
+  isRunning(key: string) { return this.running.has(key); }
+
+  async run(opts: { key: string; cwd: string; text: string; model: string; mode: PermissionMode; resume?: string }) {
+    const { key } = opts;
+    if (this.running.has(key)) { this.send({ type: 'error', message: 'Es läuft bereits eine Anfrage in diesem Chat.' }); return; }
+    const abort = new AbortController();
+    const q = query({
+      prompt: opts.text,
+      options: {
+        cwd: opts.cwd,
+        model: opts.model,
+        env: claudeEnv(opts.model),
+        resume: opts.resume,
+        permissionMode: opts.mode,
+        allowedTools: [...READ_ONLY],
+        tools: TOOLS,
+        strictMcpConfig: true,
+        mcpServers: { airis: airisTools(() => opts.cwd) },
+        settingSources: ['project'],
+        includePartialMessages: true,
+        abortController: abort,
+        maxTurns: 60,
+        systemPrompt: { type: 'preset', preset: 'claude_code', append: LOCAL_PROMPT_APPEND },
+        canUseTool: (toolName, input, { signal }) => this.ask(key, opts.cwd, toolName, input, signal),
+      },
+    });
+    this.running.set(key, { q, abort });
+    let error: string | undefined;
+    try {
+      for await (const msg of q) this.send({ type: 'sdk', key, msg });
+    } catch (e) {
+      error = abort.signal.aborted ? undefined : String((e as Error)?.message ?? e);
+    } finally {
+      this.running.delete(key);
+      for (const [id, p] of this.pending) if (p.key === key) { this.pending.delete(id); this.send({ type: 'permissionCancelled', id }); }
+      this.send({ type: 'turnEnd', key, error });
+    }
+  }
+
+  private ask(key: string, cwd: string, toolName: string, input: Record<string, unknown>, signal: AbortSignal): Promise<PermissionResult> {
+    if (this.allowed.get(key)?.has(toolName)) return Promise.resolve({ behavior: 'allow', updatedInput: input });
+    const id = randomUUID();
+    let original: string | null = null;
+    if (EDIT_TOOLS.has(toolName) && typeof input.file_path === 'string') {
+      try { original = existsSync(input.file_path) ? readFileSync(input.file_path, 'utf8') : null; } catch { original = null; }
+    }
+    return new Promise((resolve) => {
+      this.pending.set(id, { resolve, key, toolName, input });
+      signal.addEventListener('abort', () => {
+        if (this.pending.delete(id)) { this.send({ type: 'permissionCancelled', id }); resolve({ behavior: 'deny', message: 'abgebrochen', interrupt: true }); }
+      });
+      this.send({ type: 'permissionRequest', key, id, toolName, input, original });
+    });
+  }
+
+  answer(id: string, decision: 'allow' | 'allowSession' | 'deny', message?: string) {
+    const p = this.pending.get(id);
+    if (!p) return;
+    this.pending.delete(id);
+    if (decision === 'deny') return p.resolve({ behavior: 'deny', message: message || 'Der Nutzer hat diese Aktion abgelehnt.' });
+    if (decision === 'allowSession') {
+      if (!this.allowed.has(p.key)) this.allowed.set(p.key, new Set());
+      this.allowed.get(p.key)!.add(p.toolName);
+    }
+    p.resolve({ behavior: 'allow', updatedInput: p.input });
+  }
+
+  async interrupt(key: string) {
+    const r = this.running.get(key);
+    if (!r) return;
+    try { await r.q.interrupt(); } catch { r.abort.abort(); }
+  }
+
+  async setMode(key: string, mode: PermissionMode) {
+    await this.running.get(key)?.q.setPermissionMode(mode).catch(() => {});
+  }
+}

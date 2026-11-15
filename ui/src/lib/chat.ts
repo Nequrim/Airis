@@ -1,0 +1,106 @@
+// Wandelt SDK-Nachrichten (live oder aus dem Verlauf) in eine flache Liste von Chat-Elementen um.
+export type Item =
+  | { kind: 'user'; id: string; text: string }
+  | { kind: 'text'; id: string; text: string }
+  | { kind: 'thinking'; id: string; text: string }
+  | { kind: 'tool'; id: string; name: string; input: Record<string, any>; result?: string; isError?: boolean; done: boolean }
+  | { kind: 'result'; id: string; ok: boolean; turns: number; seconds: number; outTokens: number; tps: number | null; message?: string }
+  | { kind: 'error'; id: string; text: string };
+
+export interface ChatState {
+  items: Item[];
+  draft: string;          // gerade gestreamter Text
+  draftThinking: string;
+  sessionId?: string;
+  busy: boolean;
+  contextTokens: number;  // zuletzt gemeldete Kontextgröße
+  lastTps: number | null;
+}
+
+export const emptyChat = (): ChatState => ({ items: [], draft: '', draftThinking: '', busy: false, contextTokens: 0, lastTps: null });
+
+let n = 0;
+const uid = () => `i${++n}`;
+
+function toText(c: any): string {
+  if (typeof c === 'string') return c;
+  if (Array.isArray(c)) return c.map((b) => (b.type === 'text' ? b.text : b.type === 'image' ? '[Bild]' : '')).join('');
+  return '';
+}
+
+function applyContent(s: ChatState, role: 'user' | 'assistant', content: any): ChatState {
+  let items = s.items;
+  if (role === 'user') {
+    if (typeof content === 'string') return { ...s, items: [...items, { kind: 'user', id: uid(), text: content }] };
+    for (const b of content ?? []) {
+      if (b.type === 'tool_result') {
+        items = items.map((it) => (it.kind === 'tool' && it.id === b.tool_use_id ? { ...it, result: toText(b.content), isError: !!b.is_error, done: true } : it));
+      } else if (b.type === 'text' && !b.text.startsWith('<')) {
+        items = [...items, { kind: 'user', id: uid(), text: b.text }];
+      }
+    }
+    return { ...s, items };
+  }
+  for (const b of content ?? []) {
+    if (b.type === 'text' && b.text.trim()) items = [...items, { kind: 'text', id: uid(), text: b.text }];
+    else if (b.type === 'thinking' && b.thinking?.trim()) items = [...items, { kind: 'thinking', id: uid(), text: b.thinking }];
+    else if (b.type === 'tool_use') items = [...items, { kind: 'tool', id: b.id, name: b.name, input: b.input ?? {}, done: false }];
+  }
+  return { ...s, items };
+}
+
+export function reduceSdk(s: ChatState, msg: any): ChatState {
+  switch (msg.type) {
+    case 'system':
+      if (msg.subtype === 'init') return { ...s, sessionId: msg.session_id };
+      if (msg.subtype === 'compact_boundary') return { ...s, items: [...s.items, { kind: 'error', id: uid(), text: 'Kontext wurde komprimiert.' }] };
+      return s;
+    case 'stream_event': {
+      const e = msg.event;
+      if (e?.type === 'content_block_delta') {
+        if (e.delta?.type === 'text_delta') return { ...s, draft: s.draft + e.delta.text };
+        if (e.delta?.type === 'thinking_delta') return { ...s, draftThinking: s.draftThinking + e.delta.thinking };
+      }
+      if (e?.type === 'message_start' && e.message?.usage) {
+        const u = e.message.usage;
+        return { ...s, contextTokens: (u.input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0) };
+      }
+      return s;
+    }
+    case 'assistant': {
+      const next = applyContent({ ...s, draft: '', draftThinking: '' }, 'assistant', msg.message?.content);
+      const u = msg.message?.usage;
+      return u ? { ...next, contextTokens: Math.max(next.contextTokens, (u.input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0) + (u.output_tokens ?? 0)) } : next;
+    }
+    case 'user':
+      return applyContent(s, 'user', msg.message?.content);
+    case 'result': {
+      const out = msg.usage?.output_tokens ?? 0;
+      const tps = msg.duration_api_ms ? +(out / (msg.duration_api_ms / 1000)).toFixed(1) : null;
+      return {
+        ...s, draft: '', draftThinking: '', sessionId: msg.session_id ?? s.sessionId, lastTps: tps,
+        items: [...s.items, {
+          kind: 'result', id: uid(), ok: !msg.is_error && msg.subtype === 'success', turns: msg.num_turns ?? 0,
+          seconds: (msg.duration_ms ?? 0) / 1000, outTokens: out, tps,
+          message: msg.subtype !== 'success' ? (msg.errors?.join?.('\n') || msg.subtype) : undefined,
+        }],
+      };
+    }
+    default:
+      return s;
+  }
+}
+
+/** Verlauf aus getSessionMessages() */
+export function fromHistory(sessionId: string, messages: any[]): ChatState {
+  let s: ChatState = { ...emptyChat(), sessionId };
+  for (const m of messages) {
+    if (m.type !== 'user' && m.type !== 'assistant') continue;
+    s = applyContent(s, m.type, m.message?.content);
+  }
+  // Tools ohne Ergebnis aus alten Sitzungen nicht ewig "laufend" anzeigen
+  return { ...s, items: s.items.map((it) => (it.kind === 'tool' ? { ...it, done: true } : it)) };
+}
+
+export const addUser = (s: ChatState, text: string): ChatState => ({ ...s, busy: true, items: [...s.items, { kind: 'user', id: uid(), text }] });
+export const addError = (s: ChatState, text: string): ChatState => ({ ...s, items: [...s.items, { kind: 'error', id: uid(), text }] });

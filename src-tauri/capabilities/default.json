@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "AIRIS braucht keine Tauri-APIs im Fenster – alles läuft über das lokale Backend.",
+  "windows": ["main"],
+  "permissions": []
+}

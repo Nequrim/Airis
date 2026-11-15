@@ -1,0 +1,210 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AIRIS-KID</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="app">
+  <aside class="seite">
+    <div class="marke">
+      <div class="logo">A</div>
+      <div><div class="markenname">AIRIS-KID</div><div class="klein" id="version">lernende KI</div></div>
+    </div>
+
+    <div class="profil">
+      <div class="avatar" id="avatar">👶</div>
+      <div class="profil-name" id="kiName">AIRIS-KID</div>
+      <div class="stufe" id="stufe">Neugeborenes</div>
+      <div class="balken"><div id="stufenBalken"></div></div>
+      <div class="klein" id="stufeNaechste"></div>
+    </div>
+
+    <div class="werte">
+      <div><b id="wErinnerungen">0</b><span>Antworten</span></div>
+      <div><b id="wFakten">0</b><span>Fakten</span></div>
+      <div><b id="wWoerter">0</b><span>Wörter</span></div>
+      <div><b id="wAgenten">0</b><span>Agenten aktiv</span></div>
+    </div>
+
+    <nav class="tabs" id="tabs">
+      <button data-tab="chat" class="aktiv">💬 Chat</button>
+      <button data-tab="wissen">🧠 Wissen</button>
+      <button data-tab="agenten">🤖 Agenten</button>
+      <button data-tab="modelle">📦 Modelle</button>
+      <button data-tab="einstellungen">⚙️ Einstellungen</button>
+    </nav>
+
+    <div class="status-box">
+      <div class="zeile"><span class="punkt" id="ollamaPunkt"></span><span id="ollamaText">Ollama …</span></div>
+      <div class="klein" id="modellText">–</div>
+      <div class="ab18-chip" id="ab18Chip" hidden>🔞 18+ aktiv</div>
+    </div>
+  </aside>
+
+  <main>
+    <!-- CHAT -->
+    <section class="tab" id="tab-chat">
+      <header class="kopf">
+        <h1>Chat</h1>
+        <div class="modus" id="modusWahl">
+          <button data-modus="pur" title="Nur das eigene Gehirn – fragt nach, wenn es etwas nicht weiß">👶 Pur</button>
+          <button data-modus="helfer" title="Eigenes Gehirn zuerst, Helfer-Agent füllt Lücken und AIRIS-KID lernt sofort">🤝 + Helfer</button>
+          <button data-modus="voll" title="Sprachmodell antwortet immer, mit AIRIS-KIDs Gedächtnis">✨ Volle KI</button>
+        </div>
+      </header>
+      <div class="verlauf" id="verlauf"></div>
+      <div class="aktionen-leiste" id="schnell">
+        <button data-cmd="/hilfe">❔ Befehle</button>
+        <button data-cmd="/lerne ">👩‍🏫 Lerne Thema</button>
+        <button data-cmd="/teste">📝 Teste dich</button>
+        <button data-cmd="/gespraech">💬 Gespräche üben</button>
+        <button data-cmd="/schlafen">😴 Schlafen</button>
+        <button data-cmd="/status">📊 Status</button>
+      </div>
+      <form class="eingabe" id="eingabeForm">
+        <textarea id="eingabe" rows="1" placeholder="Schreib AIRIS-KID etwas … (/hilfe für Befehle)"></textarea>
+        <button type="submit" class="primaer" id="senden">Senden</button>
+      </form>
+    </section>
+
+    <!-- WISSEN -->
+    <section class="tab" id="tab-wissen" hidden>
+      <header class="kopf"><h1>Wissen</h1>
+        <div class="kopf-rechts">
+          <a class="knopf" href="/api/export" download>⬇️ Gehirn exportieren</a>
+          <label class="knopf">⬆️ Gehirn importieren<input type="file" id="gehirnImport" accept=".zip" hidden></label>
+        </div>
+      </header>
+      <div class="raster2">
+        <div class="karte">
+          <h2>Direkt beibringen</h2>
+          <label>Wenn jemand sagt …<input id="neuFrage" placeholder="z. B. Was ist dein Lieblingstier?"></label>
+          <label>… antwortet AIRIS-KID<input id="neuAntwort" placeholder="z. B. Ein Fuchs! 🦊"></label>
+          <button class="primaer" id="neuLehren">Beibringen</button>
+          <hr>
+          <label>Fakt merken<input id="neuFakt" placeholder="z. B. Mein Mensch mag Pizza und Katzen."></label>
+          <button id="neuMerken">📌 Merken</button>
+        </div>
+        <div class="karte" id="dropZone">
+          <h2>Wissen importieren</h2>
+          <p class="klein">Text einfügen oder Dateien hierher ziehen (.txt, .md, .csv, .json). Zeilen wie
+            <code>Frage = Antwort</code> oder <code>Frage;Antwort</code> werden sofort gelernt, der restliche Text wird
+            von einem Leser-Agenten verarbeitet.</p>
+          <textarea id="importText" rows="7" placeholder="Hier Text einfügen …"></textarea>
+          <div class="zeile">
+            <label class="knopf">📂 Datei wählen<input type="file" id="importDatei" multiple accept=".txt,.md,.csv,.json,.text" hidden></label>
+            <button class="primaer" id="importStart">📖 Lernen</button>
+          </div>
+        </div>
+      </div>
+      <div class="karte">
+        <div class="zeile">
+          <input id="wissenSuche" placeholder="🔎 Im Gedächtnis suchen …">
+          <select id="wissenTyp"><option value="">Alle</option><option value="qa">Antworten</option><option value="fakt">Fakten</option></select>
+          <button id="wissenLoeschen" class="gefahr" disabled>🗑️ Ausgewählte vergessen</button>
+        </div>
+        <div class="klein" id="wissenAnzahl"></div>
+        <div class="tabelle-huelle"><table class="tabelle" id="wissenTabelle"></table></div>
+      </div>
+    </section>
+
+    <!-- AGENTEN -->
+    <section class="tab" id="tab-agenten" hidden>
+      <header class="kopf"><h1>Sub-Agenten</h1>
+        <div class="kopf-rechts"><button id="alleStoppen" class="gefahr">⏹️ Alle stoppen</button></div>
+      </header>
+      <div class="karte">
+        <h2>Neuen Agenten starten</h2>
+        <div class="rollen" id="rollen"></div>
+        <div class="zeile">
+          <input id="agentAuftrag" placeholder="Thema oder Auftrag, z. B. „Planeten im Sonnensystem“">
+          <input id="agentAnzahl" type="number" min="1" max="200" value="10" title="Anzahl">
+          <button class="primaer" id="agentStart">🚀 Starten</button>
+        </div>
+        <label class="schalter"><input type="checkbox" id="autoAgenten2"> AIRIS-KID darf selbst Agenten starten, wenn sie etwas Neues lernt</label>
+      </div>
+      <div id="agentenListe" class="agenten-liste"></div>
+    </section>
+
+    <!-- MODELLE -->
+    <section class="tab" id="tab-modelle" hidden>
+      <header class="kopf"><h1>Modelle</h1>
+        <div class="kopf-rechts"><button id="ab18Knopf" class="ab18-knopf">🔞 18+ Modus</button></div>
+      </header>
+      <div class="karte" id="ollamaKarte"></div>
+      <div class="karte">
+        <h2>Aktive Modelle</h2>
+        <div class="raster2 eng">
+          <label>Chat-Modell (Helfer &amp; Volle KI)<select id="chatModell"></select></label>
+          <label>Agenten-Modell (Sub-Agenten)<select id="agentModell"></select></label>
+        </div>
+        <p class="klein">Deine RTX 4070 Ti hat 12 GB VRAM: Modelle bis ca. 9 GB laufen komplett auf der GPU
+          (sehr schnell). Größere werden teilweise in die 32 GB RAM ausgelagert.</p>
+      </div>
+      <div class="karte">
+        <h2>Katalog</h2>
+        <div class="modell-raster" id="katalog"></div>
+        <h2 style="margin-top:18px">Eigenes Modell laden</h2>
+        <div class="zeile">
+          <input id="eigenesModell" placeholder="z. B. qwen3.5:9b oder hf.co/BENUTZER/REPO-GGUF:Q4_K_M">
+          <button class="primaer" id="eigenesLaden">⬇️ Laden</button>
+        </div>
+        <p class="klein">Jedes Ollama-Modell oder GGUF von Hugging Face (<code>hf.co/…</code>) geht – z. B. Modelle von DavidAU.</p>
+      </div>
+      <div class="karte">
+        <h2>Installiert</h2>
+        <div id="installiert"></div>
+      </div>
+    </section>
+
+    <!-- EINSTELLUNGEN -->
+    <section class="tab" id="tab-einstellungen" hidden>
+      <header class="kopf"><h1>Einstellungen</h1></header>
+      <div class="raster2">
+        <div class="karte">
+          <h2>Persönlichkeit</h2>
+          <label>Name<input id="eName"></label>
+          <label>Charakter (für das Sprachmodell)<textarea id="ePersona" rows="4"></textarea></label>
+          <label class="schalter"><input type="checkbox" id="eKindlich"> Spricht passend zu ihrer Entwicklungsstufe (kindlich, solange sie jung ist)</label>
+          <label class="schalter"><input type="checkbox" id="eLernen"> Lernt aus Gesprächen im Modus „Volle KI“</label>
+          <label class="schalter"><input type="checkbox" id="eAuto"> Darf selbst Sub-Agenten starten</label>
+        </div>
+        <div class="karte">
+          <h2>Sprachmodell</h2>
+          <label>Kreativität (Temperatur): <b id="eTempWert"></b><input type="range" id="eTemp" min="0" max="1.5" step="0.05"></label>
+          <label>Kontextlänge<select id="eCtx"><option>4096</option><option>8192</option><option>16384</option><option>32768</option></select></label>
+          <p class="klein">Mehr Kontext braucht mehr VRAM. 8192 passt gut zu 9B-Modellen auf 12 GB.</p>
+        </div>
+        <div class="karte">
+          <h2>PC-Aktionen</h2>
+          <label class="schalter"><input type="checkbox" id="ePC"> AIRIS-KID darf Aktionen vorschlagen (jede muss ich bestätigen)</label>
+          <p class="klein">Arbeitsordner: <code id="eArbeitsordner"></code></p>
+          <label>Erlaubte Programme (eins pro Zeile: <code>name = programm.exe</code>)
+            <textarea id="eProgramme" rows="4" placeholder="spotify = C:\Users\...\Spotify.exe"></textarea></label>
+          <p class="klein">Immer erlaubt: notepad/editor, rechner/calc, explorer, paint.</p>
+        </div>
+        <div class="karte">
+          <h2>Gefahrenzone</h2>
+          <p class="klein">Daten liegen in <code id="eDaten"></code></p>
+          <button class="gefahr" id="reset">🧨 AIRIS-KID komplett zurücksetzen</button>
+        </div>
+      </div>
+      <button class="primaer gross" id="eSpeichern">💾 Speichern</button>
+    </section>
+  </main>
+</div>
+
+<div class="dialog-huelle" id="dialog" hidden>
+  <div class="dialog">
+    <h2 id="dialogTitel"></h2>
+    <div id="dialogText"></div>
+    <div class="zeile rechts" id="dialogKnoepfe"></div>
+  </div>
+</div>
+<div class="toast" id="toast" hidden></div>
+<script src="app.js"></script>
+</body>
+</html>

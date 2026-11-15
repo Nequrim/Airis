@@ -1,0 +1,102 @@
+// Eigene Werkzeuge für den Coding-Agenten (in-process MCP-Server "airis"):
+// Projekte lokal starten + Vorschau, Exe/Installer bauen, Bilder erzeugen.
+// Jeder Aufruf geht über den Rechte-Dialog (canUseTool), solange er nicht für die Sitzung freigegeben ist.
+import { createSdkMcpServer, tool } from '@anthropic-ai/claude-agent-sdk';
+import { z } from 'zod';
+import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, statSync } from 'node:fs';
+import { basename, join, resolve } from 'node:path';
+import { starte, stoppe, liste } from './prozesse.js';
+import { erzeugeBild } from './bildki.js';
+
+const text = (t: string, fehler = false) => ({ content: [{ type: 'text' as const, text: t }], isError: fehler });
+
+function paket(ordner: string): Record<string, any> | null {
+  try { return JSON.parse(readFileSync(join(ordner, 'package.json'), 'utf8')); } catch { return null; }
+}
+
+function suchDateien(start: string, muster: RegExp, tiefe = 4): string[] {
+  const out: string[] = [];
+  const geh = (d: string, t: number) => {
+    if (t < 0 || !existsSync(d)) return;
+    for (const e of readdirSync(d, { withFileTypes: true })) {
+      if (e.name === 'node_modules' || e.name.startsWith('.')) continue;
+      const p = join(d, e.name);
+      if (e.isDirectory()) geh(p, t - 1); else if (muster.test(e.name)) out.push(p);
+    }
+  };
+  geh(start, tiefe);
+  return out;
+}
+
+/** Erkennt den Projekttyp und liefert den Build-Befehl + wo die Ergebnisse liegen. */
+function bauplan(ordner: string): { typ: string; befehl: string; ergebnisse: () => string[] } | null {
+  const pkg = paket(ordner);
+  const deps = { ...pkg?.dependencies, ...pkg?.devDependencies };
+  const ziel = join(ordner, 'airis-build');
+  if (existsSync(join(ordner, 'src-tauri'))) {
+    return { typ: 'Tauri-App', befehl: 'npm install && npx tauri build', ergebnisse: () => suchDateien(join(ordner, 'src-tauri', 'target', 'release', 'bundle'), /\.(exe|msi)$/i) };
+  }
+  if (pkg && (deps['electron-builder'] || deps.electron)) {
+    return { typ: 'Electron-App', befehl: 'npm install && npx electron-builder --win --publish never', ergebnisse: () => suchDateien(join(ordner, 'dist'), /\.(exe|msi)$/i, 2) };
+  }
+  if (pkg && pkg.scripts?.build && (deps.vite || deps.react || deps.vue || deps.svelte || deps.next || deps.astro)) {
+    const out = deps.next ? 'out' : 'dist';
+    return { typ: 'Web-App (statisch, als ZIP)', befehl: `npm install && npm run build && powershell -NoProfile -Command "Compress-Archive -Force '${out}\\*' '${ziel}\\${basename(ordner)}-web.zip'"`, ergebnisse: () => suchDateien(ziel, /\.zip$/i, 0) };
+  }
+  if (pkg && (pkg.bin || pkg.main)) {
+    const einstieg = typeof pkg.bin === 'string' ? pkg.bin : pkg.bin ? Object.values(pkg.bin)[0] : pkg.main;
+    return { typ: 'Node-Programm (Einzel-Exe)', befehl: `npm install && npx --yes @yao-pkg/pkg "${einstieg}" --targets node22-win-x64 --output "${ziel}\\${basename(ordner)}.exe"`, ergebnisse: () => suchDateien(ziel, /\.exe$/i, 0) };
+  }
+  const py = ['main.py', 'app.py', '__main__.py'].find((f) => existsSync(join(ordner, f))) ?? readdirSync(ordner).find((f) => f.endsWith('.py'));
+  if (py) {
+    return { typ: 'Python-Programm (PyInstaller)', befehl: `py -m pip install --disable-pip-version-check -q pyinstaller && py -m PyInstaller --noconfirm --onefile --distpath "${ziel}" --workpath "${join(ordner, 'build', 'airis')}" "${py}"`, ergebnisse: () => suchDateien(ziel, /\.exe$/i, 0) };
+  }
+  if (existsSync(join(ordner, 'index.html'))) {
+    return { typ: 'Statische Webseite (ZIP)', befehl: `powershell -NoProfile -Command "Compress-Archive -Force '*' '${ziel}\\${basename(ordner)}-web.zip'"`, ergebnisse: () => suchDateien(ziel, /\.zip$/i, 0) };
+  }
+  return null;
+}
+
+export function airisTools(cwd: () => string) {
+  return createSdkMcpServer({
+    name: 'airis',
+    version: '1.0.0',
+    instructions: 'AIRIS-Werkzeuge: Projekte starten und als Vorschau zeigen, Programme/Installer bauen, Bilder mit einer lokalen Bild-KI erzeugen.',
+    tools: [
+      tool('vorschau_starten', 'Startet einen Dev-Server oder ein Programm im Projektordner (z. B. "npm run dev" oder "python -m http.server 8000") und zeigt es in der AIRIS-Vorschau. Gibt URL und erste Logzeilen zurück.',
+        { befehl: z.string().describe('Shell-Befehl, z. B. "npm run dev"'), ordner: z.string().optional().describe('Projektordner (Standard: aktueller Ordner)'), port: z.number().optional().describe('Port, falls bekannt') },
+        async (a) => {
+          try {
+            const p = await starte({ befehl: a.befehl, ordner: resolve(cwd(), a.ordner ?? '.'), port: a.port, art: 'vorschau' });
+            return text(`Prozess ${p.id} – ${p.status}${p.url ? ` – läuft unter ${p.url} (in der AIRIS-Vorschau sichtbar)` : ' – noch keine URL erkannt'}\nLetzte Ausgabe:\n${p.log.slice(-15).join('\n')}`, p.status === 'fehler');
+          } catch (e) { return text(String((e as Error).message), true); }
+        }),
+      tool('vorschau_stoppen', 'Stoppt einen mit vorschau_starten gestarteten Prozess.', { id: z.string().describe('Prozess-ID, z. B. "p1"') },
+        async (a) => text(stoppe(a.id) ? `Prozess ${a.id} gestoppt.` : `Prozess ${a.id} nicht gefunden.`)),
+      tool('prozesse', 'Listet laufende/beendete Prozesse mit Status, URL und den letzten Logzeilen (zum Prüfen von Fehlern).', {},
+        async () => text(liste().map((p) => `${p.id} [${p.status}] ${p.befehl} ${p.url ?? ''}\n  ${p.log.slice(-8).join('\n  ')}`).join('\n\n') || 'Keine Prozesse.')),
+      tool('exe_bauen', 'Baut aus dem Projekt ein fertiges Programm: Tauri/Electron → Installer, Node → .exe, Python → .exe (PyInstaller), Web → ZIP. Ergebnisse landen in <projekt>/airis-build. Kann einige Minuten dauern.',
+        { ordner: z.string().optional().describe('Projektordner (Standard: aktueller Ordner)') },
+        async (a) => {
+          const ordner = resolve(cwd(), a.ordner ?? '.');
+          const plan = bauplan(ordner);
+          if (!plan) return text('Projekttyp nicht erkannt (kein package.json, kein .py, kein index.html).', true);
+          mkdirSync(join(ordner, 'airis-build'), { recursive: true });
+          const p = await starte({ befehl: plan.befehl, ordner, titel: `Build: ${plan.typ}`, art: 'build' });
+          if (p.code !== 0) return text(`Build (${plan.typ}) fehlgeschlagen (Code ${p.code}). Letzte Ausgabe:\n${p.log.slice(-25).join('\n')}`, true);
+          const dateien = plan.ergebnisse();
+          for (const f of dateien) if (!f.startsWith(join(ordner, 'airis-build'))) cpSync(f, join(ordner, 'airis-build', basename(f)));
+          const fertig = readdirSync(join(ordner, 'airis-build')).filter((f) => statSync(join(ordner, 'airis-build', f)).isFile());
+          return text(`✅ ${plan.typ} gebaut. Dateien in ${join(ordner, 'airis-build')}:\n${fertig.map((f) => `- ${f} (${(statSync(join(ordner, 'airis-build', f)).size / 1e6).toFixed(1)} MB)`).join('\n')}`);
+        }),
+      tool('bild_erzeugen', 'Erzeugt mit der lokalen Bild-KI (Z-Image-Turbo) ein Bild aus einer Beschreibung und speichert es als PNG. Beschreibung am besten auf Englisch und detailliert. Für Icons/Diagramme lieber per Code (SVG/Python) arbeiten.',
+        { prompt: z.string().describe('Bildbeschreibung (englisch, detailliert)'), datei: z.string().describe('Zielpfad der PNG-Datei, relativ zum Projekt'), breite: z.number().optional(), hoehe: z.number().optional() },
+        async (a) => {
+          try {
+            const p = await erzeugeBild({ prompt: a.prompt, datei: resolve(cwd(), a.datei), breite: a.breite, hoehe: a.hoehe });
+            return text(`✅ Bild gespeichert: ${p}`);
+          } catch (e) { return text(String((e as Error).message), true); }
+        }),
+    ],
+  });
+}
