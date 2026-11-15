@@ -39,13 +39,9 @@ export function baue() {
         [`${fwd(join(stage, 'sidecar'))}/`]: 'sidecar/', [`${fwd(join(stage, 'ui'))}/`]: 'ui/',
         [`${fwd(join(stage, 'python'))}/`]: 'python/', [`${fwd(join(stage, 'kid'))}/`]: 'kid/',
       },
-      // Signatur (.sig) für die Prüfung beim Update erzeugen
-      ...(upd ? { createUpdaterArtifacts: true } : {}),
     },
   };
   if (upd) {
-    env.TAURI_SIGNING_PRIVATE_KEY = readFileSync(upd.key, 'utf8');
-    env.TAURI_SIGNING_PRIVATE_KEY_PASSWORD = upd.passwort;
     console.log(`Signierte Updates aus privatem Repo ${upd.repo || '(GitHub-Benutzer unbekannt)'}`);
   } else {
     console.log('⚠ Ohne Signierschlüssel gebaut – Updates können nicht geprüft werden');
@@ -61,7 +57,12 @@ export function baue() {
   if (!setup) throw new Error(`Installer für ${version} nicht gefunden in ${out}`);
   mkdirSync(join(root, 'release'), { recursive: true });
   copyFileSync(join(out, setup), join(root, 'release', setup));
-  if (existsSync(join(out, setup + '.sig'))) copyFileSync(join(out, setup + '.sig'), join(root, 'release', setup + '.sig'));
+  if (upd) {
+    // Installer mit dem privaten Schlüssel signieren (minisign-Format wie beim Tauri-Updater) → <setup>.sig
+    const ziel = join(root, 'release', setup);
+    execSync(`npx tauri signer sign -f "${upd.key}" -p "${upd.passwort}" "${ziel}"`, { cwd: root, stdio: ['ignore', 'ignore', 'inherit'] });
+    if (!existsSync(ziel + '.sig')) throw new Error('Signieren fehlgeschlagen');
+  }
   console.log(`\nInstaller: ${join(root, 'release', setup)}`);
   return { setup: join(root, 'release', setup), version, upd };
 }
