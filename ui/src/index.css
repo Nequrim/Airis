@@ -34,10 +34,6 @@
 @keyframes atmen { 0%, 100% { transform: translateY(0) scale(1); } 50% { transform: translateY(-3px) scale(1.015); } }
 @keyframes huepfen { 0% { transform: translateY(0); } 50% { transform: translateY(-6px); } 100% { transform: translateY(0); } }
 @keyframes schnee { from { background-position: 0 0, 0 0; } to { background-position: 0 400px, 0 260px; } }
-@keyframes peitsche-schnur { from { stroke-dashoffset: 320; opacity: 1; } 70% { stroke-dashoffset: 0; opacity: 1; } to { stroke-dashoffset: 0; opacity: 0; } }
-@keyframes peitsche-knall { 0% { transform: scale(0.2) rotate(0); opacity: 1; } 60% { transform: scale(1.15) rotate(12deg); opacity: 1; } 100% { transform: scale(1.4) rotate(20deg); opacity: 0; } }
-@keyframes peitsche-text { 0% { transform: translateY(8px) scale(0.6); opacity: 0; } 25% { transform: translateY(0) scale(1.15); opacity: 1; } 100% { transform: translateY(-22px) scale(1); opacity: 0; } }
-@keyframes peitsche-wackeln { 0%, 100% { transform: translate(0, 0); } 20% { transform: translate(-6px, 2px) rotate(-0.4deg); } 40% { transform: translate(5px, -2px) rotate(0.3deg); } 60% { transform: translate(-3px, 1px); } 80% { transform: translate(2px, 0); } }
 @keyframes tippt { 0%, 80%, 100% { opacity: .25; transform: translateY(0); } 40% { opacity: 1; transform: translateY(-3px); } }
 
 html, body, #root { height: 100%; margin: 0; }

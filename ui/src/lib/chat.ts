@@ -1,7 +1,8 @@
 // Wandelt SDK-Nachrichten (live oder aus dem Verlauf) in eine flache Liste von Chat-Elementen um.
 export type Item =
   | { kind: 'user'; id: string; text: string }
-  | { kind: 'text'; id: string; text: string }
+  /** stream = entstand aus Token-Deltas; fertig = die vollständige Nachricht ist eingetroffen */
+  | { kind: 'text'; id: string; text: string; stream?: boolean; fertig?: boolean }
   | { kind: 'thinking'; id: string; text: string }
   | { kind: 'tool'; id: string; name: string; input: Record<string, any>; result?: string; isError?: boolean; done: boolean }
   | { kind: 'result'; id: string; ok: boolean; turns: number; seconds: number; outTokens: number; tps: number | null; message?: string }
@@ -15,6 +16,7 @@ export interface ChatState {
   busy: boolean;
   contextTokens: number;  // zuletzt gemeldete Kontextgröße
   lastTps: number | null;
+  streamMsgId?: string;   // ID der gerade gestreamten Modell-Nachricht
 }
 
 export const emptyChat = (): ChatState => ({ items: [], draft: '', draftThinking: '', busy: false, contextTokens: 0, lastTps: null });
@@ -28,7 +30,7 @@ function toText(c: any): string {
   return '';
 }
 
-function applyContent(s: ChatState, role: 'user' | 'assistant', content: any): ChatState {
+function applyContent(s: ChatState, role: 'user' | 'assistant', content: any, msgId?: string): ChatState {
   let items = s.items;
   if (role === 'user') {
     if (typeof content === 'string') return { ...s, items: [...items, { kind: 'user', id: uid(), text: content }] };
@@ -42,7 +44,12 @@ function applyContent(s: ChatState, role: 'user' | 'assistant', content: any): C
     return { ...s, items };
   }
   for (const b of content ?? []) {
-    if (b.type === 'text' && b.text.trim()) items = [...items, { kind: 'text', id: uid(), text: b.text }];
+    if (b.type === 'text') {
+      // Gibt es schon ein gestreamtes Element für diese Nachricht? Dann dieses vervollständigen (keine Dopplung).
+      const offen = msgId ? items.findIndex((it) => it.kind === 'text' && it.stream && !it.fertig && it.id.startsWith(`${msgId}:`)) : -1;
+      if (offen >= 0) items = items.map((it, i) => (i === offen ? { ...it, text: b.text, fertig: true } as Item : it));
+      else if (b.text.trim()) items = [...items, { kind: 'text', id: uid(), text: b.text, fertig: true }];
+    }
     else if (b.type === 'thinking' && b.thinking?.trim()) items = [...items, { kind: 'thinking', id: uid(), text: b.thinking }];
     else if (b.type === 'tool_use') items = [...items, { kind: 'tool', id: b.id, name: b.name, input: b.input ?? {}, done: false }];
   }
@@ -57,18 +64,37 @@ export function reduceSdk(s: ChatState, msg: any): ChatState {
       return s;
     case 'stream_event': {
       const e = msg.event;
-      if (e?.type === 'content_block_delta') {
-        if (e.delta?.type === 'text_delta') return { ...s, draft: s.draft + e.delta.text };
-        if (e.delta?.type === 'thinking_delta') return { ...s, draftThinking: s.draftThinking + e.delta.thinking };
+      // Text-Blöcke bekommen ab dem ersten Token ein festes Element <message-id>:<block-index>, das danach nur wächst.
+      if (e?.type === 'message_start') {
+        const u = e.message?.usage;
+        return {
+          ...s, streamMsgId: e.message?.id ?? `m${uid()}`,
+          ...(u ? { contextTokens: (u.input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0) } : {}),
+        };
       }
-      if (e?.type === 'message_start' && e.message?.usage) {
-        const u = e.message.usage;
-        return { ...s, contextTokens: (u.input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0) };
+      const mid = s.streamMsgId ?? 'm0';
+      if (e?.type === 'content_block_start' && e.content_block?.type === 'text') {
+        const id = `${mid}:${e.index ?? 0}`;
+        if (s.items.some((it) => it.id === id)) return s;
+        return { ...s, items: [...s.items, { kind: 'text', id, text: e.content_block.text ?? '', stream: true }] };
+      }
+      if (e?.type === 'content_block_delta') {
+        if (e.delta?.type === 'text_delta') {
+          const id = `${mid}:${e.index ?? 0}`;
+          const da = s.items.some((it) => it.id === id);
+          return {
+            ...s,
+            items: da
+              ? s.items.map((it) => (it.id === id && it.kind === 'text' ? { ...it, text: it.text + e.delta.text } : it))
+              : [...s.items, { kind: 'text', id, text: e.delta.text, stream: true }],
+          };
+        }
+        if (e.delta?.type === 'thinking_delta') return { ...s, draftThinking: s.draftThinking + e.delta.thinking };
       }
       return s;
     }
     case 'assistant': {
-      const next = applyContent({ ...s, draft: '', draftThinking: '' }, 'assistant', msg.message?.content);
+      const next = applyContent({ ...s, draft: '', draftThinking: '' }, 'assistant', msg.message?.content, msg.message?.id ?? s.streamMsgId);
       const u = msg.message?.usage;
       return u ? { ...next, contextTokens: Math.max(next.contextTokens, (u.input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0) + (u.output_tokens ?? 0)) } : next;
     }
@@ -78,8 +104,8 @@ export function reduceSdk(s: ChatState, msg: any): ChatState {
       const out = msg.usage?.output_tokens ?? 0;
       const tps = msg.duration_api_ms ? +(out / (msg.duration_api_ms / 1000)).toFixed(1) : null;
       return {
-        ...s, draft: '', draftThinking: '', sessionId: msg.session_id ?? s.sessionId, lastTps: tps,
-        items: [...s.items, {
+        ...s, draft: '', draftThinking: '', sessionId: msg.session_id ?? s.sessionId, lastTps: tps, streamMsgId: undefined,
+        items: [...s.items.map((it) => (it.kind === 'text' && it.stream && !it.fertig ? { ...it, fertig: true } : it)), {
           kind: 'result', id: uid(), ok: !msg.is_error && msg.subtype === 'success', turns: msg.num_turns ?? 0,
           seconds: (msg.duration_ms ?? 0) / 1000, outTokens: out, tps,
           message: msg.subtype !== 'success' ? (msg.errors?.join?.('\n') || msg.subtype) : undefined,

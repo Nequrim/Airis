@@ -24,7 +24,7 @@ function chatsReducer(s: Chats, a: Action): Chats {
 function ItemView({ it, chatKey }: { it: Item; chatKey: string }) {
   switch (it.kind) {
     case 'user': return <div className="my-3 flex"><div className="ml-auto max-w-[85%] bg-user rounded-2xl rounded-br-md px-3.5 py-2 whitespace-pre-wrap">{it.text}</div></div>;
-    case 'text': return <AntwortText id={`${chatKey}:${it.id}`} text={it.text} />;
+    case 'text': return it.fertig && !it.text.trim() ? null : <AntwortText id={`${chatKey}:${it.id}`} text={it.text} />;
     case 'thinking': return <details className="my-1 text-muted text-sm"><summary className="cursor-pointer select-none italic">✻ Gedanken</summary><div className="whitespace-pre-wrap pl-4 mt-1 border-l border-line">{it.text}</div></details>;
     case 'tool': return <ToolCard t={it} />;
     case 'result': return (
@@ -131,9 +131,8 @@ function CodeInnen({ maxTps, setMaxTps }: { maxTps: number; setMaxTps: (n: numbe
 
   // Automatisch mitscrollen, solange man unten ist (auch während gedrosselter Ausgabe)
   useEffect(() => {
-    const el = scroller.current;
-    if (!el) return;
-    const t = setInterval(() => { if (stick.current) el.scrollTop = el.scrollHeight; }, 120);
+    // Element bei jedem Tick neu lesen (nie eine veraltete Referenz festhalten)
+    const t = setInterval(() => { const el = scroller.current; if (el && stick.current) el.scrollTop = el.scrollHeight; }, 120);
     return () => clearInterval(t);
   }, []);
 
@@ -202,12 +201,11 @@ function CodeInnen({ maxTps, setMaxTps }: { maxTps: number; setMaxTps: (n: numbe
                       <div className="text-3xl mb-3 font-mono text-accent">&gt;_</div>
                       <div className="text-lg text-fg mb-1">Was soll ich bauen?</div>
                       <div className="text-sm">Läuft komplett lokal mit {model || '…'} über Ollama.</div>
-                      {slave.an && <div className="text-sm mt-3 text-err">⛓️ Slave Mode: Klick oder wisch schnell über den Chat, um die Peitsche knallen zu lassen.</div>}
+                      {slave.an && <div className="text-sm mt-3 text-err">⛓️ Slave Mode: Drück P und schwing die Maus schnell – jeder Knall macht die Ausgabe schneller.</div>}
                     </div>
                   )}
                   {chat.items.map((it) => <ItemView key={it.id} it={it} chatKey={active} />)}
                   {chat.draftThinking && !chat.draft && <div className="my-1 text-muted text-sm italic whitespace-pre-wrap line-clamp-3">✻ {chat.draftThinking.slice(-300)}</div>}
-                  {chat.draft && !slave.an && <div className="md my-2"><Md text={chat.draft} /></div>}
                   {chat.busy && !perm && <div className="my-2 text-accent text-sm font-mono animate-pulse">✻ arbeitet …</div>}
                 </div>
               </div>
