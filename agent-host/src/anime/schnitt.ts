@@ -3,6 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { ffmpegExe } from '../werkzeuge.js';
+import { WIN } from '../plattform.js';
 import { alleEinstellungen, untertitel } from './drehbuchLogik.js';
 import type { AnimeProjekt } from '../protocol.js';
 
@@ -91,9 +92,9 @@ WrapStyle: 0
 
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: Default,Segoe UI,58,&H00FFFFFF,&H000000FF,&H00101010,&H96000000,1,0,0,0,100,100,0,0,1,3.2,1.2,2,120,120,60,1
-Style: Titel,Segoe UI,104,&H00FFFFFF,&H000000FF,&H00402010,&H00000000,1,0,0,0,100,100,2,0,1,4,0,5,80,80,80,1
-Style: TitelJa,Yu Gothic UI,64,&H00E0F0FF,&H000000FF,&H00402010,&H00000000,1,0,0,0,100,100,6,0,1,3,0,5,80,80,80,1
+Style: Default,${WIN ? 'Segoe UI' : 'Noto Sans'},58,&H00FFFFFF,&H000000FF,&H00101010,&H96000000,1,0,0,0,100,100,0,0,1,3.2,1.2,2,120,120,60,1
+Style: Titel,${WIN ? 'Segoe UI' : 'Noto Sans'},104,&H00FFFFFF,&H000000FF,&H00402010,&H00000000,1,0,0,0,100,100,2,0,1,4,0,5,80,80,80,1
+Style: TitelJa,${WIN ? 'Yu Gothic UI' : 'Noto Sans CJK JP'},64,&H00E0F0FF,&H000000FF,&H00402010,&H00000000,1,0,0,0,100,100,6,0,1,3,0,5,80,80,80,1
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text

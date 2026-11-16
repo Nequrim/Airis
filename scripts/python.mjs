@@ -16,7 +16,30 @@ const run = (cmd, cwd) => { console.log(`> ${cmd}`); execSync(cmd, { cwd, stdio:
 
 export function pythonDir() { return py; }
 
+const LINUX_URL = 'https://github.com/astral-sh/python-build-standalone/releases/download/20261110/cpython-3.12.16+20261110-x86_64-unknown-linux-gnu-install_only.tar.gz';
+
+/** Linux: eigenständiges Python (python-build-standalone) + Pakete mit dessen pip. */
+async function bereiteLinux() {
+  if (existsSync(marker) && readFileSync(marker, 'utf8') === PAKETE.join(',')) return py;
+  mkdirSync(cache, { recursive: true });
+  if (!existsSync(join(py, 'bin', 'python3'))) {
+    const tgz = join(cache, 'python-linux.tar.gz');
+    if (!existsSync(tgz)) {
+      console.log(`Lade ${LINUX_URL}`);
+      const r = await fetch(LINUX_URL);
+      if (!r.ok) throw new Error(`Python-Download fehlgeschlagen: ${r.status}`);
+      writeFileSync(tgz, Buffer.from(await r.arrayBuffer()));
+    }
+    rmSync(py, { recursive: true, force: true });
+    run(`tar -xzf "${tgz}" -C "${cache}"`);          // entpackt nach <cache>/python
+  }
+  run(`"${join(py, 'bin', 'python3')}" -m pip install --disable-pip-version-check --no-warn-script-location --only-binary=:all: ${PAKETE.join(' ')}`);
+  writeFileSync(marker, PAKETE.join(','));
+  return py;
+}
+
 export async function bereite() {
+  if (process.platform !== 'win32') return bereiteLinux();
   if (existsSync(marker) && readFileSync(marker, 'utf8') === PAKETE.join(',')) return py;
   mkdirSync(cache, { recursive: true });
 
@@ -49,5 +72,5 @@ export async function bereite() {
 
 if (process.argv[1] && process.argv[1].endsWith('python.mjs')) {
   await bereite();
-  run(`"${join(py, 'python.exe')}" -c "import numpy, PIL, docx, openpyxl, pptx, reportlab, matplotlib; print('Python OK', numpy.__version__)"`);
+  run(`"${process.platform === 'win32' ? join(py, 'python.exe') : join(py, 'bin', 'python3')}" -c "import numpy, PIL, docx, openpyxl, pptx, reportlab, matplotlib; print('Python OK', numpy.__version__)"`);
 }

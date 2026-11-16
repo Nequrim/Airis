@@ -6,6 +6,7 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { DATA_DIR } from './env.js';
+import { wachProzess } from './plattform.js';
 import type { Aufwand, Dauerlauf } from './protocol.js';
 import { fortschrittFertig, rundenPrompt, FORTSCHRITT_DATEI } from './dauerlaufLogik.js';
 
@@ -25,11 +26,9 @@ export function dauerlaufVerbinden(r: Runner, s: Stopper) { runner = r; stopper 
 
 /** Hält Windows wach, solange ein Dauerlauf arbeitet (Bildschirm darf aus, PC schläft nicht ein). */
 function wachHalten(an: boolean) {
-  if (process.platform !== 'win32') return;
   if (an && !wach) {
-    const ps = `Add-Type -Namespace W -Name S -MemberDefinition '[DllImport("kernel32.dll")] public static extern uint SetThreadExecutionState(uint f);'; while ($true) { [W.S]::SetThreadExecutionState(0x80000001) | Out-Null; Start-Sleep -Seconds 50 }`;
-    wach = spawn('powershell.exe', ['-NoProfile', '-Command', ps], { windowsHide: true, stdio: 'ignore' });
-    wach.on('exit', () => { wach = null; });
+    wach = wachProzess();
+    wach?.on('exit', () => { wach = null; });
   } else if (!an && wach && !liste.some((d) => d.laeuft)) { wach.kill(); wach = null; }
 }
 

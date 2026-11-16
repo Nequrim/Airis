@@ -11,6 +11,7 @@ import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { EventEmitter } from 'node:events';
 import { DATA_DIR, OLLAMA } from './env.js';
+import { WIN, exe, entpacken } from './plattform.js';
 import type { Paket } from './protocol.js';
 
 const ORDNER = join(DATA_DIR, 'bildki');
@@ -41,13 +42,16 @@ let erzeugt: { laeuft: boolean; schritt: number; schritte: number; text: string 
 let abbrechen: AbortController | null = null;
 
 export function sdExe(): string | null {
+  // Linux-Paket bringt sd-cli (Vulkan, passend gebaut) selbst mit
+  const mit = process.env.AIRIS_SD_DIR;
+  if (mit && existsSync(join(mit, exe('sd-cli')))) return join(mit, exe('sd-cli'));
   const bin = join(ORDNER, 'sd');
   if (!existsSync(bin)) return null;
   const suche = (d: string): string | null => {
     for (const e of readdirSync(d, { withFileTypes: true })) {
       const p = join(d, e.name);
       if (e.isDirectory()) { const r = suche(p); if (r) return r; }
-      else if (/^sd(-cli)?\.exe$/i.test(e.name)) return p;
+      else if (/^sd(-cli)?(\.exe)?$/i.test(e.name)) return p;
     }
     return null;
   };
@@ -109,15 +113,13 @@ async function lade(url: string, ziel: string, signal: AbortSignal) {
 async function installiereSd(signal: AbortSignal) {
   installation.datei = 'stable-diffusion.cpp (Vulkan)';
   const rel = await (await fetch('https://api.github.com/repos/leejet/stable-diffusion.cpp/releases/latest', { headers: { 'user-agent': 'AIRIS' } })).json() as { assets: { name: string; browser_download_url: string }[] };
+  if (!WIN) throw new Error('Unter Linux bringt AIRIS stable-diffusion.cpp (Vulkan) selbst mit – bitte AIRIS neu installieren.');
   const asset = rel.assets.find((a) => /bin-win-vulkan-x64\.zip$/.test(a.name));
   if (!asset) throw new Error('Kein Windows-Vulkan-Paket im aktuellen stable-diffusion.cpp-Release gefunden');
   const zip = join(ORDNER, 'sd.zip');
   await lade(asset.browser_download_url, zip, signal);
   rmSync(join(ORDNER, 'sd'), { recursive: true, force: true });
-  await new Promise<void>((res, rej) => {
-    const p = spawn('powershell.exe', ['-NoProfile', '-Command', `Expand-Archive -Force '${zip}' '${join(ORDNER, 'sd')}'`], { windowsHide: true });
-    p.on('exit', (c) => (c === 0 ? res() : rej(new Error('Entpacken fehlgeschlagen'))));
-  });
+  await entpacken(zip, join(ORDNER, 'sd'));
   rmSync(zip, { force: true });
   kannVideoCache = null;
 }

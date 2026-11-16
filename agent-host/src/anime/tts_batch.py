@@ -17,8 +17,11 @@ def melde(**kw):
     print("AIRIS " + json.dumps(kw, ensure_ascii=False), flush=True)
 
 
+GERAET = "cuda:0" if torch.cuda.is_available() else "cpu"   # AMD ohne ROCm (z. B. RX 580) → CPU
+
+
 def laden(name):
-    return Qwen3TTSModel.from_pretrained(name, device_map="cuda:0", dtype=torch.bfloat16, attn_implementation="sdpa")
+    return Qwen3TTSModel.from_pretrained(name, device_map=GERAET, dtype=torch.bfloat16 if GERAET != "cpu" else torch.float32, attn_implementation="sdpa")
 
 
 def main():

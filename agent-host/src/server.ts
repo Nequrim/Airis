@@ -32,6 +32,7 @@ import { SessionManager } from './session.js';
 import { listModels, status, warmup, getProjects, setProjects, pickFolder, pickFile } from './system.js';
 import type { ClientMsg, ServerMsg } from './protocol.js';
 import { liveEvents } from './blender.js';
+import { zeigeImOrdner } from './plattform.js';
 import { teamEvents, type TeamStand } from './team/ablauf.js';
 import { animeEvents, projekteListe, projektAnlegen, drehbuchErstellen, drehbuchSpeichern, produzieren, produktionStoppen, projektLoeschen } from './anime/produktion.js';
 import { pruefeDrehbuch } from './anime/drehbuchLogik.js';
@@ -344,7 +345,7 @@ wss.on('connection', (ws) => {
         case 'artefakte': return reply({ type: 'artefakte', liste: artefakteListe() });
         case 'imOrdnerZeigen': {
           const f = erlaubteDatei(m.pfad);
-          if (f) execFile('explorer.exe', [`/select,${f}`], () => {});
+          if (f) zeigeImOrdner(f);
           return;
         }
         case 'dateiWaehlen': {

@@ -4,13 +4,17 @@
 
 use std::fs::{self, File};
 use std::net::{TcpListener, TcpStream};
+#[cfg(windows)]
 use std::os::windows::process::CommandExt;
+#[cfg(unix)]
+use std::os::unix::process::CommandExt;
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 use tauri::{Manager, RunEvent, WebviewUrl, WebviewWindowBuilder};
 
+#[cfg(windows)]
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
 struct Sidecar(Mutex<Option<Child>>);
@@ -39,10 +43,14 @@ fn wait_for_port(port: u16, timeout: Duration) -> bool {
 
 fn kill_tree(child: &mut Child) {
     // /T beendet auch die von Node gestarteten claude.exe-Prozesse
+    #[cfg(windows)]
     let _ = Command::new("taskkill")
         .args(["/T", "/F", "/PID", &child.id().to_string()])
         .creation_flags(CREATE_NO_WINDOW)
         .status();
+    // Linux: das Backend läuft in einer eigenen Prozessgruppe → ganze Gruppe beenden (Node, claude, Python …)
+    #[cfg(unix)]
+    let _ = Command::new("kill").args(["-TERM", &format!("-{}", child.id())]).status();
     let _ = child.kill();
 }
 
@@ -83,17 +91,25 @@ fn main() {
             let log = File::create(data.join("backend.log")).ok();
             let version = app.package_info().version.to_string();
 
-            let mut cmd = Command::new(res.join("sidecar").join("node.exe"));
+            #[cfg(windows)]
+            let (node, python) = (res.join("sidecar").join("node.exe"), res.join("python").join("python.exe"));
+            #[cfg(unix)]
+            let (node, python) = (res.join("sidecar").join("node"), res.join("python").join("bin").join("python3"));
+            let mut cmd = Command::new(node);
             cmd.arg(res.join("sidecar").join("server.mjs"))
                 .current_dir(res.join("sidecar"))
                 .env("AIRIS_PORT", port.to_string())
                 .env("AIRIS_UI", res.join("ui"))
-                .env("AIRIS_PYTHON", res.join("python").join("python.exe"))
+                .env("AIRIS_PYTHON", python)
+                .env("AIRIS_SD_DIR", res.join("sd"))
                 .env("AIRIS_KID_DIR", res.join("kid"))
                 .env("AIRIS_VERSION", &version)
                 .env("AIRIS_EXE", std::env::current_exe().unwrap_or_default())
-                .creation_flags(CREATE_NO_WINDOW)
                 .stdin(Stdio::null());
+            #[cfg(windows)]
+            cmd.creation_flags(CREATE_NO_WINDOW);
+            #[cfg(unix)]
+            cmd.process_group(0);
             if let Some(f) = log {
                 if let Ok(f2) = f.try_clone() {
                     cmd.stdout(f).stderr(f2);

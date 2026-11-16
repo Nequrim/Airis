@@ -2,7 +2,8 @@
 // Basis laut musubi-Doku: ostris' Z-Image-De-Turbo (für Turbo-LoRAs empfohlen), Qwen3-4B als Text-Encoder, Z-Image-VAE.
 import { EventEmitter } from 'node:events';
 import { spawn, type ChildProcess } from 'node:child_process';
-import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { exe, venvPython, entpacken, hatNvidia } from '../plattform.js';
 import { basename, extname, join } from 'node:path';
 import { ladeDatei } from '../bildki.js';
 import { WERKZEUG_ORDNER } from '../werkzeuge.js';
@@ -12,15 +13,14 @@ import { JURY_MODELL, juryEntladen } from '../team/ki.js';
 
 const TR = join(WERKZEUG_ORDNER, 'training');
 const MUSUBI = join(TR, 'musubi-tuner');
-const UV = join(WERKZEUG_ORDNER, 'uv', 'uv.exe');
-const TAR = join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'tar.exe');
+const UV = [join(WERKZEUG_ORDNER, 'uv', exe('uv')), join(WERKZEUG_ORDNER, 'uv', 'uv-x86_64-unknown-linux-gnu', 'uv')].find((p) => existsSync(p)) ?? join(WERKZEUG_ORDNER, 'uv', exe('uv'));
 const DATEIEN = [
   { name: 'z_image_de_turbo_v1_bf16.safetensors', url: 'https://huggingface.co/ostris/Z-Image-De-Turbo/resolve/main/z_image_de_turbo_v1_bf16.safetensors', gb: 12.31 },
   { name: 'qwen_3_4b.safetensors', url: 'https://huggingface.co/Comfy-Org/z_image/resolve/main/split_files/text_encoders/qwen_3_4b.safetensors', gb: 8.04 },
 ];
 const VAE = join(DATA_DIR, 'bildki', 'ae.safetensors');
-const python = () => join(MUSUBI, '.venv', 'Scripts', 'python.exe');
-export const trainingBereit = () => existsSync(python()) && DATEIEN.every((d) => existsSync(join(TR, d.name))) && existsSync(VAE);
+const python = () => venvPython(join(MUSUBI, '.venv'));
+export const trainingBereit = () => hatNvidia() && existsSync(python()) && DATEIEN.every((d) => existsSync(join(TR, d.name))) && existsSync(VAE);
 
 import type { TrainingStand } from '../protocol.js';
 export type { TrainingStand };
@@ -46,6 +46,7 @@ function lauf(exe: string, args: string[], cwd: string, zeile?: (z: string) => v
 /** musubi-tuner + Modelle installieren (~20 GB). */
 export async function trainingInstallieren() {
   if (stand.installiertLaeuft) return;
+  if (!hatNvidia()) { melde({ fehler: 'Training braucht eine NVIDIA-Grafikkarte (CUDA). AMD-Karten wie die RX 580 werden von den Trainingswerkzeugen nicht unterstützt.' }); return; }
   melde({ installiertLaeuft: true, fehler: undefined, text: 'Training wird eingerichtet …' });
   try {
     mkdirSync(TR, { recursive: true });
@@ -55,8 +56,8 @@ export async function trainingInstallieren() {
       const zip = join(TR, 'musubi.zip');
       await ladeDatei('https://codeload.github.com/kohya-ss/musubi-tuner/zip/refs/heads/main', zip, () => {});
       const tmp = join(TR, 'tmp'); rmSync(tmp, { recursive: true, force: true }); mkdirSync(tmp, { recursive: true });
-      await lauf(TAR, ['-xf', zip, '-C', tmp], TR);
-      await lauf('powershell.exe', ['-NoProfile', '-Command', `Move-Item -LiteralPath '${join(tmp, readdirSync(tmp)[0])}' -Destination '${MUSUBI}'`], TR);
+      await entpacken(zip, tmp);
+      renameSync(join(tmp, readdirSync(tmp)[0]), MUSUBI);
       rmSync(tmp, { recursive: true, force: true }); rmSync(zip, { force: true });
     }
     if (!existsSync(python())) {

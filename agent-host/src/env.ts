@@ -1,4 +1,5 @@
 import { homedir } from 'node:os';
+import { WIN, pfadListe } from './plattform.js';
 import { join, dirname } from 'node:path';
 import { mkdirSync } from 'node:fs';
 import { ausgabeGrenze } from './kontextLogik.js';
@@ -38,7 +39,7 @@ export const LOCAL_PROMPT_APPEND = [
 ].join('\n');
 
 /** Eingebettetes Python (im Installer resources/python, in der Entwicklung der Build-Cache). */
-export const PYTHON_EXE = process.env.AIRIS_PYTHON ?? join(homedir(), 'airis-cache', 'python', 'python.exe');
+export const PYTHON_EXE = process.env.AIRIS_PYTHON ?? (WIN ? join(homedir(), 'airis-cache', 'python', 'python.exe') : join(homedir(), 'airis-cache', 'python', 'bin', 'python3'));
 const PYTHON_DIR = dirname(PYTHON_EXE);
 
 /** Vom Server gesetzt: eigener Durchleiter (für Aufwand „Niedrig“, siehe proxy.ts). */
@@ -53,8 +54,8 @@ export function claudeEnv(model: string, ohneDenken = false, extraPfade: string[
   return {
     ...env,
     // Beide Schreibweisen setzen: Windows-Programme lesen „Path“, Git-Bash/MSYS liest „PATH“
-    Path: [...extraPfade, PYTHON_DIR, pfad].join(';'),
-    PATH: [...extraPfade, PYTHON_DIR, pfad].join(';'),
+    Path: pfadListe(...extraPfade, PYTHON_DIR, pfad),
+    PATH: pfadListe(...extraPfade, PYTHON_DIR, pfad),
     MCP_TOOL_TIMEOUT: '1800000',
     ANTHROPIC_BASE_URL: ueberProxy ? durchleiter.url : OLLAMA,
     ANTHROPIC_AUTH_TOKEN: ueberProxy ? durchleiter.token : 'ollama',

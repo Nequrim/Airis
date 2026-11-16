@@ -2,31 +2,33 @@
 // Beide bekommen eigene Python-Umgebungen unter ~/.airis/werkzeuge (CUDA-PyTorch 2.7.1+cu128, wie ACE-Step es vorgibt).
 import { EventEmitter } from 'node:events';
 import { spawn, type ChildProcess } from 'node:child_process';
-import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { WIN, exe, venvPython, entpacken, archivName, hatNvidia } from '../plattform.js';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ladeDatei } from '../bildki.js';
 import { WERKZEUG_ORDNER } from '../werkzeuge.js';
 import { OLLAMA } from '../env.js';
 
-const TAR = join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'tar.exe');   // Windows-tar (bsdtar) – Git-Bash-tar hält „C:“ für einen Rechnernamen
 const UV_ORDNER = join(WERKZEUG_ORDNER, 'uv');
 const TTS_ENV = join(WERKZEUG_ORDNER, 'tts-env');
 const ACE_ORDNER = join(WERKZEUG_ORDNER, 'acestep');
 const HF_HOME = join(WERKZEUG_ORDNER, 'hf');
-const UV_URL = 'https://github.com/astral-sh/uv/releases/download/0.13.8/uv-x86_64-pc-windows-msvc.zip';
+const UV_URL = WIN ? 'https://github.com/astral-sh/uv/releases/download/0.13.8/uv-x86_64-pc-windows-msvc.zip' : 'https://github.com/astral-sh/uv/releases/download/0.13.8/uv-x86_64-unknown-linux-gnu.tar.gz';
 const ACE_ZIP = 'https://codeload.github.com/ace-step/ACE-Step-1.5/zip/refs/heads/main';
-const TORCH = ['torch==2.7.1+cu128', 'torchaudio==2.7.1+cu128'];
+// NVIDIA → CUDA-PyTorch; sonst (z. B. AMD RX 580 unter Linux, kein ROCm) → CPU-PyTorch
+const TORCH = () => (hatNvidia() ? ['torch==2.7.1+cu128', 'torchaudio==2.7.1+cu128'] : ['torch==2.7.1', 'torchaudio==2.7.1']);
+const TORCH_INDEX = () => (hatNvidia() ? 'https://download.pytorch.org/whl/cu128' : 'https://download.pytorch.org/whl/cpu');
 
 export type TonPaket = 'stimmen' | 'musik';
 export const tonEvents = new EventEmitter();
 const stand: Record<TonPaket, { laeuft: boolean; text: string; fehler?: string }> = { stimmen: { laeuft: false, text: '' }, musik: { laeuft: false, text: '' } };
 export const tonStand = () => ({ stimmen: { ...stand.stimmen, bereit: stimmenBereit() }, musik: { ...stand.musik, bereit: musikBereit() } });
 
-const uvExe = () => join(UV_ORDNER, 'uv.exe');
-const ttsPython = () => join(TTS_ENV, 'Scripts', 'python.exe');
+const uvExe = () => [join(UV_ORDNER, exe('uv')), join(UV_ORDNER, 'uv-x86_64-unknown-linux-gnu', 'uv')].find((p) => existsSync(p)) ?? join(UV_ORDNER, exe('uv'));
+const ttsPython = () => venvPython(TTS_ENV);
 export const stimmenBereit = () => existsSync(ttsPython()) && existsSync(join(TTS_ENV, 'Lib', 'site-packages', 'qwen_tts'));
-export const musikBereit = () => existsSync(join(ACE_ORDNER, '.venv', 'Scripts', 'python.exe'));
+export const musikBereit = () => existsSync(venvPython(join(ACE_ORDNER, '.venv')));
 const umgebung = () => ({ ...process.env, HF_HOME, UV_CACHE_DIR: join(WERKZEUG_ORDNER, 'uv-cache'), UV_PYTHON_INSTALL_DIR: join(WERKZEUG_ORDNER, 'uv-python'), PYTHONIOENCODING: 'utf-8', PYTHONUTF8: '1' });
 
 function lauf(exe: string, args: string[], cwd?: string, zeile?: (z: string) => void): Promise<void> {
@@ -43,11 +45,12 @@ function lauf(exe: string, args: string[], cwd?: string, zeile?: (z: string) => 
 async function uvSicher(melde: (t: string) => void) {
   if (existsSync(uvExe())) return;
   melde('uv wird geladen (15 MB) …');
-  const zip = join(UV_ORDNER, 'uv.zip');
+  const zip = join(UV_ORDNER, archivName('uv', UV_URL));
   await ladeDatei(UV_URL, zip, () => {});
-  await lauf(TAR, ['-xf', zip, '-C', UV_ORDNER]);
+  await entpacken(zip, UV_ORDNER);
+  if (!WIN) chmodSync(uvExe(), 0o755);
   rmSync(zip, { force: true });
-  if (!existsSync(uvExe())) throw new Error('uv.exe nach dem Entpacken nicht gefunden.');
+  if (!existsSync(uvExe())) throw new Error('uv nach dem Entpacken nicht gefunden.');
 }
 
 /** Installiert ein Ton-Paket (im Hintergrund, Fortschritt über tonEvents). */
@@ -61,8 +64,8 @@ export async function tonInstallieren(paket: TonPaket) {
     await uvSicher(melde);
     if (paket === 'stimmen') {
       if (!existsSync(ttsPython())) { melde('Python 3.12 wird eingerichtet …'); await lauf(uvExe(), ['venv', '--python', '3.12', TTS_ENV], undefined, melde); }
-      melde('PyTorch (CUDA) wird installiert – ca. 3 GB …');
-      await lauf(uvExe(), ['pip', 'install', '--python', ttsPython(), ...TORCH, '--index-url', 'https://download.pytorch.org/whl/cu128'], undefined, melde);
+      melde(hatNvidia() ? 'PyTorch (CUDA) wird installiert – ca. 3 GB …' : 'PyTorch (CPU – keine NVIDIA-Karte) wird installiert …');
+      await lauf(uvExe(), ['pip', 'install', '--python', ttsPython(), ...TORCH(), '--index-url', TORCH_INDEX()], undefined, melde);
       melde('Qwen3-TTS wird installiert …');
       await lauf(uvExe(), ['pip', 'install', '--python', ttsPython(), 'qwen-tts', 'soundfile'], undefined, melde);
       melde('Fertig – die Stimm-Modelle (~8 GB) werden beim ersten Gebrauch geladen');
@@ -73,10 +76,10 @@ export async function tonInstallieren(paket: TonPaket) {
         await ladeDatei(ACE_ZIP, zip, () => {});
         const tmp = join(WERKZEUG_ORDNER, 'acestep-tmp');
         rmSync(tmp, { recursive: true, force: true }); mkdirSync(tmp, { recursive: true });
-        await lauf(TAR, ['-xf', zip, '-C', tmp]);
+        await entpacken(zip, tmp);
         const innen = readdirSync(tmp)[0];
         rmSync(ACE_ORDNER, { recursive: true, force: true });
-        await lauf('powershell.exe', ['-NoProfile', '-Command', `Move-Item -LiteralPath '${join(tmp, innen)}' -Destination '${ACE_ORDNER}'`]);
+        renameSync(join(tmp, innen), ACE_ORDNER);
         rmSync(tmp, { recursive: true, force: true }); rmSync(zip, { force: true });
       }
       melde('Abhängigkeiten werden installiert (uv sync, mehrere GB) …');

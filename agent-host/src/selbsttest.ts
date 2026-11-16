@@ -29,7 +29,15 @@ export async function selbsttest(): Promise<Pruefung[]> {
     const fa = ollamaUmgebung('OLLAMA_FLASH_ATTENTION'), kv = ollamaUmgebung('OLLAMA_KV_CACHE_TYPE');
     const gut = fa === '1' && /^q(8|4)_0$/i.test(kv ?? '');
     add('Ollama-Tempo', gut ? true : 'info', gut ? `Flash Attention an, Cache ${kv} – großer Kontext passt in die Grafikkarte`
-      : 'Tipp: Benutzer-Umgebungsvariablen OLLAMA_FLASH_ATTENTION=1 und OLLAMA_KV_CACHE_TYPE=q8_0 setzen und Ollama neu starten – verdoppelt den möglichen Kontext.');
+      : process.platform === 'win32'
+        ? 'Tipp: Benutzer-Umgebungsvariablen OLLAMA_FLASH_ATTENTION=1 und OLLAMA_KV_CACHE_TYPE=q8_0 setzen und Ollama neu starten – verdoppelt den möglichen Kontext.'
+        : 'Tipp: sudo systemctl edit ollama → [Service] Environment="OLLAMA_FLASH_ATTENTION=1" Environment="OLLAMA_KV_CACHE_TYPE=q8_0" eintragen, dann sudo systemctl restart ollama.');
+  }
+  if (process.platform === 'linux') {
+    // AMD-Karten ohne ROCm-Unterstützung (z. B. RX 580/Polaris) laufen in Ollama nur über Vulkan
+    const vk = ollamaUmgebung('OLLAMA_VULKAN');
+    add('Ollama-Grafikkarte', vk === '1' ? true : 'info', vk === '1' ? 'Vulkan aktiv – alle Grafikkarten werden genutzt'
+      : 'AMD-Karte (z. B. RX 580)? Dann Vulkan einschalten: sudo systemctl edit ollama → [Service] Environment="OLLAMA_VULKAN=1" eintragen, dann sudo systemctl restart ollama. Sonst rechnet Ollama nur auf dem Prozessor.');
   }
 
   // Ollama und Modelle

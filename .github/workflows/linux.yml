@@ -1,0 +1,91 @@
+# AIRIS Linux-Version: baut .deb + AppImage (Ubuntu 24.04 / Pop!_OS), signiert sie und hängt sie an dasselbe private Release.
+# Läuft automatisch, sobald scripts/release.mjs ein Release veröffentlicht – oder von Hand mit einem Tag.
+# Kosten: keine – private Repos haben freie Actions-Minuten; ohne hinterlegte Zahlungsart wird nie etwas berechnet.
+name: Linux-Version
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release-Tag (z. B. v0.9.1)'
+        required: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: linux-${{ github.event.release.tag_name || inputs.tag }}
+  cancel-in-progress: false
+
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    env:
+      TAG: ${{ github.event.release.tag_name || inputs.tag }}
+      SD_TAG: master-1106-532d2c1
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.release.tag_name || inputs.tag }}
+
+      - name: System-Pakete (Tauri, Vulkan, Build-Werkzeuge)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev patchelf \
+            build-essential cmake ninja-build libvulkan-dev glslc spirv-headers file libfuse2 xdg-utils
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: stable-diffusion.cpp mit Vulkan bauen (passend zu Ubuntu 24.04 / Pop!_OS)
+        run: |
+          git clone --depth 1 --branch "$SD_TAG" --recursive https://github.com/leejet/stable-diffusion.cpp sd
+          cmake -S sd -B sd/build -G Ninja -DCMAKE_BUILD_TYPE=Release -DSD_VULKAN=ON -DSD_BUILD_SHARED_LIBS=ON -DGGML_NATIVE=OFF \
+            -DSD_BUILD_SHARED_GGML_LIB=ON -DGGML_BACKEND_DL=ON -DGGML_CPU_ALL_VARIANTS=ON -DCMAKE_BUILD_WITH_INSTALL_RPATH=ON -DCMAKE_INSTALL_RPATH='$ORIGIN'
+          cmake --build sd/build --config Release -j "$(nproc)"
+          mkdir -p "$HOME/sd-bin"
+          cp -a sd/build/bin/* "$HOME/sd-bin/"
+          ls -la "$HOME/sd-bin"
+          "$HOME/sd-bin/sd-cli" --help | grep -q vid_gen && echo "sd-cli mit Video-Unterstützung OK"
+
+      - name: Abhängigkeiten
+        run: |
+          npm ci --no-audit --no-fund
+          (cd agent-host && npm ci --no-audit --no-fund)
+          (cd ui && npm ci --no-audit --no-fund)
+
+      - name: Prüfen (Typen + Tests)
+        run: |
+          (cd agent-host && npx tsc --noEmit -p .)
+          (cd ui && npx tsc --noEmit -p . && npx vitest run)
+
+      - name: Bauen und signieren
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          export AIRIS_SD_BUILD="$HOME/sd-bin"
+          node scripts/build.mjs
+          ls -la release
+
+      - name: Rauchtest (Backend startet unter Linux)
+        run: |
+          cd "$HOME/airis-stage/sidecar"
+          AIRIS_PORT=47999 AIRIS_UI="$HOME/airis-stage/ui" AIRIS_PYTHON="$HOME/airis-stage/python/bin/python3" AIRIS_SD_DIR="$HOME/airis-stage/sd" \
+            ./node server.mjs > /tmp/backend.log 2>&1 &
+          for i in $(seq 1 30); do curl -sf http://127.0.0.1:47999/api/info && break; sleep 1; done
+          curl -sf http://127.0.0.1:47999/api/info | grep -q version || (cat /tmp/backend.log; exit 1)
+          "$HOME/airis-stage/python/bin/python3" -c "import numpy, PIL, docx; print('Python OK')"
+          "$HOME/airis-stage/sd/sd-cli" --help | head -2
+
+      - name: An das Release hängen
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release upload "$TAG" release/*.deb release/*.deb.sig release/*.AppImage release/*.AppImage.sig --clobber --repo "$GITHUB_REPOSITORY"

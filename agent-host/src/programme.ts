@@ -22,14 +22,34 @@ export function starte(exe: string, args: string[], cwd: string, ms = 10 * 60_00
   });
 }
 
+/** Linux: installierte Programme aus den .desktop-Dateien (Exec-Zeile → Programmpfad). */
+function desktopProgramme(): Programm[] {
+  const r: Programm[] = [];
+  for (const d of ['/usr/share/applications', '/var/lib/flatpak/exports/share/applications', join(process.env.HOME ?? '', '.local', 'share', 'applications')]) {
+    for (const f of (() => { try { return readdirSync(d).filter((x) => x.endsWith('.desktop')); } catch { return []; } })()) {
+      try {
+        const t = readFileSync(join(d, f), 'utf8');
+        const name = /^Name=(.+)$/m.exec(t)?.[1]; const ex = /^Exec=(\S+)/m.exec(t)?.[1];
+        if (!name || !ex || /^NoDisplay=true/m.test(t)) continue;
+        let pfad = ex.replace(/^"|"$/g, '');
+        if (!pfad.startsWith('/')) { try { pfad = execFileSync('which', [pfad], { encoding: 'utf8' }).trim(); } catch { /* nicht im PATH */ } }
+        r.push({ name, exe: pfad, art: 'programm' });
+      } catch { /* unlesbar */ }
+    }
+  }
+  return r;
+}
+
 function unterordner(dir: string): string[] { try { return readdirSync(dir, { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name); } catch { return []; } }
 
 /** Unity-Editoren (Unity Hub legt sie unter Program Files\Unity\Hub\Editor\<version> ab). */
 export function unityEditoren(): Programm[] {
-  const basen = ['C:\\Program Files\\Unity\\Hub\\Editor', 'D:\\Program Files\\Unity\\Hub\\Editor', join(process.env.ProgramFiles ?? 'C:\\Program Files', 'Unity', 'Hub', 'Editor')];
+  const basen = process.platform === 'win32'
+    ? ['C:\\Program Files\\Unity\\Hub\\Editor', 'D:\\Program Files\\Unity\\Hub\\Editor', join(process.env.ProgramFiles ?? 'C:\\Program Files', 'Unity', 'Hub', 'Editor')]
+    : [join(process.env.HOME ?? '', 'Unity', 'Hub', 'Editor')];
   const r: Programm[] = [];
   for (const b of new Set(basen)) for (const v of unterordner(b)) {
-    const exe = join(b, v, 'Editor', 'Unity.exe');
+    const exe = join(b, v, 'Editor', process.platform === 'win32' ? 'Unity.exe' : 'Unity');
     if (existsSync(exe) && !r.some((x) => x.exe === exe)) r.push({ name: 'Unity', version: v, exe, art: 'unity' });
   }
   return r.sort((a, b) => (b.version ?? '').localeCompare(a.version ?? '', undefined, { numeric: true }));
@@ -37,6 +57,15 @@ export function unityEditoren(): Programm[] {
 
 /** Unreal-Editoren (Epic Launcher: Program Files\Epic Games\UE_5.x). */
 export function unrealEditoren(): Programm[] {
+  if (process.platform !== 'win32') {
+    // Linux: Unreal wird meist aus dem Quellcode gebaut, z. B. ~/UnrealEngine
+    const r: Programm[] = [];
+    for (const b of [join(process.env.HOME ?? '', 'UnrealEngine'), '/opt/UnrealEngine']) {
+      const exe = join(b, 'Engine', 'Binaries', 'Linux', 'UnrealEditor-Cmd');
+      if (existsSync(exe)) r.push({ name: 'Unreal Engine', version: 'Linux', exe, art: 'unreal' });
+    }
+    return r;
+  }
   const basen = ['C:\\Program Files\\Epic Games', 'D:\\Program Files\\Epic Games', 'D:\\Epic Games', 'C:\\Epic Games'];
   const r: Programm[] = [];
   for (const b of basen) for (const v of unterordner(b).filter((n) => /^UE_\d/.test(n))) {
@@ -50,7 +79,7 @@ let regCache: Programm[] | null = null;
 /** Installierte Programme laut Windows (Deinstallations-Einträge), mit Programmdatei, wo bekannt. */
 function registerProgramme(): Programm[] {
   if (regCache) return regCache;
-  if (process.platform !== 'win32') return (regCache = []);
+  if (process.platform !== 'win32') return (regCache = desktopProgramme());
   const ps = `$k='HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*','HKLM:\\SOFTWARE\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*','HKCU:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*';
 Get-ItemProperty $k -EA SilentlyContinue | ? { $_.DisplayName -and -not $_.SystemComponent } | % { [pscustomobject]@{ n=$_.DisplayName; v=$_.DisplayVersion; i=$_.DisplayIcon; l=$_.InstallLocation } } | ConvertTo-Json -Compress`;
   try {
@@ -160,7 +189,7 @@ export async function unrealAusfuehren(a: { uproject: string; skript_datei: stri
 export async function programmAusfuehren(a: { programm: string; argumente: string[]; sekunden?: number }, cwd: string) {
   let exe = a.programm;
   if (!/[\\/]/.test(exe) || !existsSync(exe)) {
-    const p = programmeFinden(a.programm).find((x) => /\.exe$/i.test(x.exe) && existsSync(x.exe));
+    const p = programmeFinden(a.programm).find((x) => (process.platform === 'win32' ? /\.exe$/i.test(x.exe) : !x.exe.endsWith('/')) && existsSync(x.exe));
     if (!p) return { ok: false, text: `Programm „${a.programm}“ nicht gefunden. Erst mit programme_suchen den Pfad ermitteln.` };
     exe = p.exe;
   }

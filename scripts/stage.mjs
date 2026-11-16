@@ -4,7 +4,7 @@
 //   stage/sidecar/node_modules/    – Claude Agent SDK (inkl. claude.exe) + ws + Peer-Abhängigkeiten
 //   stage/ui/                      – gebaute Oberfläche
 import { execSync } from 'node:child_process';
-import { cpSync, rmSync, mkdirSync, writeFileSync, readFileSync, copyFileSync, existsSync } from 'node:fs';
+import { cpSync, rmSync, mkdirSync, writeFileSync, readFileSync, copyFileSync, existsSync, chmodSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { homedir } from 'node:os';
 import { fileURLToPath } from 'node:url';
@@ -31,7 +31,9 @@ cpSync(join(root, 'kid'), join(stage, 'kid'), {
   recursive: true,
   filter: (q) => !/(__pycache__|\.venv|selbsttest\.py|build_exe\.bat|install\.bat|start[^\\/]*\.bat|requirements\.txt)$/.test(q),
 });
-cpSync(await pythonBereit(), join(stage, 'python'), { recursive: true });
+cpSync(await pythonBereit(), join(stage, 'python'), { recursive: true, verbatimSymlinks: true });
+// Linux: stable-diffusion.cpp (Vulkan) wird im CI passend zur Distribution gebaut und mitgeliefert
+if (process.env.AIRIS_SD_BUILD && existsSync(process.env.AIRIS_SD_BUILD)) cpSync(process.env.AIRIS_SD_BUILD, join(stage, 'sd'), { recursive: true });
 
 // 2) Backend bündeln (eigener Code in eine Datei, Pakete bleiben extern)
 run(`npx esbuild src/server.ts --bundle --platform=node --format=esm --target=node22 --outfile="${join(side, 'server.mjs')}" --external:@anthropic-ai/* --external:ws`, host);
@@ -51,13 +53,17 @@ for (const junk of ['.bin', '@esbuild', '@typescript', '@types', 'typescript', '
 }
 
 // 3b) Öffentlicher Update-Schlüssel (zur Signaturprüfung von Updates) neben das Backend
-const pub = join(homedir(), '.airis-signing', 'airis.key.pub');
-if (existsSync(pub)) copyFileSync(pub, join(side, 'update-pubkey.txt'));
+const pub = [join(homedir(), '.airis-signing', 'airis.key.pub'), join(root, 'src-tauri', 'update-pubkey.txt')].find((p) => existsSync(p));
+if (pub) copyFileSync(pub, join(side, 'update-pubkey.txt'));
 
 // 4) Node-Laufzeit
+const WIN = process.platform === 'win32';
 const nodeExe = process.execPath;
-copyFileSync(nodeExe, join(side, 'node.exe'));
+copyFileSync(nodeExe, join(side, WIN ? 'node.exe' : 'node'));
+if (!WIN) chmodSync(join(side, 'node'), 0o755);
 
-const claudeExe = join(side, 'node_modules', '@anthropic-ai', 'claude-agent-sdk-win32-x64', 'claude.exe');
-if (!existsSync(claudeExe)) throw new Error('claude.exe fehlt im SDK-Paket');
+const claudeExe = WIN
+  ? join(side, 'node_modules', '@anthropic-ai', 'claude-agent-sdk-win32-x64', 'claude.exe')
+  : join(side, 'node_modules', '@anthropic-ai', 'claude-agent-sdk-linux-x64', 'claude');
+if (!existsSync(claudeExe)) throw new Error(`Claude-Programm fehlt im SDK-Paket: ${claudeExe}`);
 console.log(`\nStage fertig: ${stage}`);

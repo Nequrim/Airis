@@ -1,8 +1,9 @@
 // Ollama-Modelle, GPU-Status, Projektliste.
 import { execFile, execFileSync } from 'node:child_process';
+import { WIN, linuxDialog } from './plattform.js';
 import { MODELLE_18 } from './modelle18.js';
 import { bemesseKontext, kleinereStufe, KONTEXT_GROSSE_MODELLE, type KontextModus } from './kontextLogik.js';
-import { readFileSync, writeFileSync, existsSync } from 'node:fs';
+import { readFileSync, writeFileSync, existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { OLLAMA, DATA_DIR } from './env.js';
 import type { ModelInfo, StatusInfo } from './protocol.js';
@@ -44,7 +45,18 @@ export const aktuellerKontextModus = () => kontextModus;
 let kvTypCache: string | undefined | null = null;
 export function ollamaUmgebung(name: string): string | undefined {
   if (process.env[name]) return process.env[name];
-  if (process.platform !== 'win32') return undefined;
+  if (!WIN) {
+    // Linux: Ollama läuft als systemd-Dienst – Variablen stehen in dessen Override-Dateien
+    for (const d of ['/etc/systemd/system/ollama.service.d', '/etc/systemd/system']) {
+      try {
+        for (const f of readdirSync(d).filter((x) => x.startsWith('ollama') || x.endsWith('.conf'))) {
+          const m = new RegExp(`${name}=([^"\\s]+)`).exec(readFileSync(join(d, f), 'utf8'));
+          if (m) return m[1];
+        }
+      } catch { /* Ordner fehlt */ }
+    }
+    return undefined;
+  }
   try {
     const out = execFileSync('reg', ['query', 'HKCU\Environment', '/v', name], { encoding: 'utf8', windowsHide: true });
     return out.match(new RegExp(`${name}\s+REG_\w+\s+(\S+)`))?.[1];
@@ -212,6 +224,7 @@ export async function warmup(model: string) {
 
 /** Nativer Windows-Ordnerdialog (läuft im Backend, funktioniert daher auch im Tauri-Fenster). */
 export function pickFolder(): Promise<string | null> {
+  if (!WIN) return linuxDialog('ordner');
   const ps = [
     'Add-Type -AssemblyName System.Windows.Forms;',
     '$d = New-Object System.Windows.Forms.FolderBrowserDialog;',
@@ -226,6 +239,7 @@ export function pickFolder(): Promise<string | null> {
 
 /** Nativer Datei-Öffnen-Dialog. */
 export function pickFile(nurBilder = false): Promise<string | null> {
+  if (!WIN) return linuxDialog(nurBilder ? 'bild' : 'datei');
   const filter = nurBilder ? 'Bilder|*.png;*.jpg;*.jpeg;*.webp;*.gif;*.bmp' : 'Alle Dateien|*.*|Bilder|*.png;*.jpg;*.jpeg;*.webp;*.gif';
   const ps = [
     'Add-Type -AssemblyName System.Windows.Forms;',

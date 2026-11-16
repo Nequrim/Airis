@@ -13,6 +13,7 @@ import { HELFER_KURZ } from './blenderHelfer.js';
 import { blenderAusfuehren, blenderVorschau, blenderExport } from './blender.js';
 import { videoInfo, videoEinzelbilder, ffmpegAusfuehren, transkribieren } from './video.js';
 import { fuehreAus } from './chatWerkzeuge.js';
+import { WIN } from './plattform.js';
 import { programmeText, programmAusfuehren, unityAusfuehren, godotAusfuehren, unrealAusfuehren } from './programme.js';
 
 const text = (t: string, fehler = false) => ({ content: [{ type: 'text' as const, text: t }], isError: fehler });
@@ -41,25 +42,25 @@ function bauplan(ordner: string): { typ: string; befehl: string; ergebnisse: () 
   const deps = { ...pkg?.dependencies, ...pkg?.devDependencies };
   const ziel = join(ordner, 'airis-build');
   if (existsSync(join(ordner, 'src-tauri'))) {
-    return { typ: 'Tauri-App', befehl: 'npm install && npx tauri build', ergebnisse: () => suchDateien(join(ordner, 'src-tauri', 'target', 'release', 'bundle'), /\.(exe|msi)$/i) };
+    return { typ: 'Tauri-App', befehl: 'npm install && npx tauri build', ergebnisse: () => suchDateien(join(ordner, 'src-tauri', 'target', 'release', 'bundle'), WIN ? /\.(exe|msi)$/i : /\.(deb|AppImage|rpm)$/i) };
   }
   if (pkg && (deps['electron-builder'] || deps.electron)) {
-    return { typ: 'Electron-App', befehl: 'npm install && npx electron-builder --win --publish never', ergebnisse: () => suchDateien(join(ordner, 'dist'), /\.(exe|msi)$/i, 2) };
+    return { typ: 'Electron-App', befehl: `npm install && npx electron-builder ${WIN ? '--win' : '--linux AppImage deb'} --publish never`, ergebnisse: () => suchDateien(join(ordner, 'dist'), WIN ? /\.(exe|msi)$/i : /\.(deb|AppImage)$/i, 2) };
   }
   if (pkg && pkg.scripts?.build && (deps.vite || deps.react || deps.vue || deps.svelte || deps.next || deps.astro)) {
     const out = deps.next ? 'out' : 'dist';
-    return { typ: 'Web-App (statisch, als ZIP)', befehl: `npm install && npm run build && powershell -NoProfile -Command "Compress-Archive -Force '${out}\\*' '${ziel}\\${basename(ordner)}-web.zip'"`, ergebnisse: () => suchDateien(ziel, /\.zip$/i, 0) };
+    return { typ: 'Web-App (statisch, als ZIP)', befehl: WIN ? `npm install && npm run build && powershell -NoProfile -Command "Compress-Archive -Force '${out}\\*' '${ziel}\\${basename(ordner)}-web.zip'"` : `npm install && npm run build && mkdir -p "${ziel}" && cd ${out} && zip -qr "${join(ziel, basename(ordner) + '-web.zip')}" .`, ergebnisse: () => suchDateien(ziel, /\.zip$/i, 0) };
   }
   if (pkg && (pkg.bin || pkg.main)) {
     const einstieg = typeof pkg.bin === 'string' ? pkg.bin : pkg.bin ? Object.values(pkg.bin)[0] : pkg.main;
-    return { typ: 'Node-Programm (Einzel-Exe)', befehl: `npm install && npx --yes @yao-pkg/pkg "${einstieg}" --targets node22-win-x64 --output "${ziel}\\${basename(ordner)}.exe"`, ergebnisse: () => suchDateien(ziel, /\.exe$/i, 0) };
+    return { typ: 'Node-Programm (Einzel-Exe)', befehl: `npm install && npx --yes @yao-pkg/pkg "${einstieg}" --targets ${WIN ? 'node22-win-x64' : 'node22-linux-x64'} --output "${join(ziel, basename(ordner) + (WIN ? '.exe' : ''))}"`, ergebnisse: () => suchDateien(ziel, WIN ? /\.exe$/i : /^[^.]+$/, 0) };
   }
   const py = ['main.py', 'app.py', '__main__.py'].find((f) => existsSync(join(ordner, f))) ?? readdirSync(ordner).find((f) => f.endsWith('.py'));
   if (py) {
-    return { typ: 'Python-Programm (PyInstaller)', befehl: `py -m pip install --disable-pip-version-check -q pyinstaller && py -m PyInstaller --noconfirm --onefile --distpath "${ziel}" --workpath "${join(ordner, 'build', 'airis')}" "${py}"`, ergebnisse: () => suchDateien(ziel, /\.exe$/i, 0) };
+    return { typ: 'Python-Programm (PyInstaller)', befehl: `${WIN ? 'py' : 'python3'} -m pip install --disable-pip-version-check -q pyinstaller && ${WIN ? 'py' : 'python3'} -m PyInstaller --noconfirm --onefile --distpath "${ziel}" --workpath "${join(ordner, 'build', 'airis')}" "${py}"`, ergebnisse: () => suchDateien(ziel, WIN ? /\.exe$/i : /^[^.]+$/, 0) };
   }
   if (existsSync(join(ordner, 'index.html'))) {
-    return { typ: 'Statische Webseite (ZIP)', befehl: `powershell -NoProfile -Command "Compress-Archive -Force '*' '${ziel}\\${basename(ordner)}-web.zip'"`, ergebnisse: () => suchDateien(ziel, /\.zip$/i, 0) };
+    return { typ: 'Statische Webseite (ZIP)', befehl: WIN ? `powershell -NoProfile -Command "Compress-Archive -Force '*' '${ziel}\\${basename(ordner)}-web.zip'"` : `mkdir -p "${ziel}" && zip -qr "${join(ziel, basename(ordner) + '-web.zip')}" . -x 'airis-build/*'`, ergebnisse: () => suchDateien(ziel, /\.zip$/i, 0) };
   }
   return null;
 }

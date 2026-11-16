@@ -11,7 +11,7 @@ const here = dirname(fileURLToPath(import.meta.url));
 /** Ordner mit app.py – im Installer neben dem Sidecar, in der Entwicklung localcode/kid */
 export const KID_DIR = resolve(process.env.AIRIS_KID_DIR ?? join(here, '..', '..', 'kid'));
 /** Eingebettetes Python – im Installer resources/python, in der Entwicklung der Build-Cache */
-export const PYTHON = resolve(process.env.AIRIS_PYTHON ?? join(homedir(), 'airis-cache', 'python', 'python.exe'));
+export const PYTHON = resolve(process.env.AIRIS_PYTHON ?? (process.platform === 'win32' ? join(homedir(), 'airis-cache', 'python', 'python.exe') : join(homedir(), 'airis-cache', 'python', 'bin', 'python3')));
 
 type Status = 'aus' | 'startet' | 'läuft' | 'fehler';
 let child: ChildProcess | null = null;

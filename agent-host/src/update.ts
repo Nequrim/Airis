@@ -13,6 +13,7 @@ const VERSION = process.env.AIRIS_VERSION ?? '0.0.0';
 const here = dirname(fileURLToPath(import.meta.url));
 
 function ghPfad(): string {
+  if (process.platform !== 'win32') return 'gh';
   const kandidaten = [join(process.env.ProgramFiles ?? 'C:\\Program Files', 'GitHub CLI', 'gh.exe'), join(process.env.LOCALAPPDATA ?? '', 'Programs', 'GitHub CLI', 'gh.exe')];
   return kandidaten.find((k) => existsSync(k)) ?? 'gh';
 }
@@ -37,11 +38,17 @@ export function neuer(a: string, b: string) {
   return false;
 }
 
+/** Linux: AppImage (ersetzt sich selbst) oder .deb (Installation über pkexec). Windows: NSIS-Setup. */
+const LINUX = process.platform === 'linux';
+const IST_APPIMAGE = LINUX && !!process.env.APPIMAGE;
+const MUSTER = !LINUX ? /-setup\.exe$/i : IST_APPIMAGE ? /\.AppImage$/i : /\.deb$/i;
+export const installerMuster = () => MUSTER;
+
 export interface UpdateInfo { aktuell: string; neueste: string | null; verfuegbar: boolean; notizen: string; installer: string | null }
 
 export async function pruefe(): Promise<UpdateInfo> {
   const j = JSON.parse(await gh(['release', 'view', '--repo', UPDATE_REPO, '--json', 'tagName,body,assets'])) as { tagName: string; body: string; assets: { name: string }[] };
-  const installer = j.assets.find((a) => /-setup\.exe$/i.test(a.name))?.name ?? null;
+  const installer = j.assets.find((a) => MUSTER.test(a.name))?.name ?? null;
   const neueste = j.tagName.replace(/^v/, '');
   return { aktuell: VERSION, neueste, verfuegbar: !!installer && neuer(neueste, VERSION), notizen: j.body ?? '', installer };
 }
@@ -78,12 +85,24 @@ export async function installiere(): Promise<{ ok: true; version: string }> {
     const ordner = join(tmpdir(), 'airis-update');
     rmSync(ordner, { recursive: true, force: true });
     mkdirSync(ordner, { recursive: true });
-    await gh(['release', 'download', `v${info.neueste}`, '--repo', UPDATE_REPO, '--pattern', '*-setup.exe', '--pattern', '*-setup.exe.sig', '--dir', ordner], 900_000);
-    const setup = readdirSync(ordner).find((f) => /-setup\.exe$/i.test(f));
+    const muster = !LINUX ? '*-setup.exe' : IST_APPIMAGE ? '*.AppImage' : '*.deb';
+    await gh(['release', 'download', `v${info.neueste}`, '--repo', UPDATE_REPO, '--pattern', muster, '--pattern', `${muster}.sig`, '--dir', ordner], 900_000);
+    const setup = readdirSync(ordner).find((f) => MUSTER.test(f));
     if (!setup || !existsSync(join(ordner, setup + '.sig'))) throw new Error('Installer oder Signatur fehlt im Release.');
     const ok = pruefeSignatur(readFileSync(join(ordner, setup)), readFileSync(join(ordner, setup + '.sig'), 'utf8').trim(), oeffentlicherSchluessel());
     if (!ok) { rmSync(ordner, { recursive: true, force: true }); throw new Error('Signatur ungültig – Update wurde verworfen.'); }
 
+    if (LINUX) {
+      const neu = join(ordner, setup);
+      // Hilfsskript: wartet kurz auf das Ende von AIRIS, ersetzt die AppImage bzw. installiert das .deb, startet neu
+      const skript = join(ordner, 'installieren.sh');
+      const zeilen = IST_APPIMAGE
+        ? [`ziel='${process.env.APPIMAGE}'`, 'sleep 3', `cp -f '${neu}' "$ziel.neu" && chmod +x "$ziel.neu" && mv -f "$ziel.neu" "$ziel"`, 'nohup "$ziel" >/dev/null 2>&1 &']
+        : ['sleep 3', `pkexec apt-get install -y '${neu}' || pkexec dpkg -i '${neu}'`, 'nohup airis >/dev/null 2>&1 &'];
+      writeFileSync(skript, ['#!/bin/sh', ...zeilen, ''].join('\n'), { mode: 0o755 });
+      spawn('/bin/sh', [skript], { detached: true, stdio: 'ignore' }).unref();
+      return { ok: true, version: info.neueste };
+    }
     // Hilfsskript: wartet auf das Ende von AIRIS, installiert leise (/P) und startet AIRIS neu.
     const exe = process.env.AIRIS_EXE ?? join(process.env.LOCALAPPDATA ?? '', 'AIRIS', 'airis.exe');
     const skript = join(ordner, 'installieren.ps1');
