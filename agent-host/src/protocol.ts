@@ -1,7 +1,13 @@
 // Gemeinsames Protokoll zwischen agent-host und UI (WebSocket, JSON).
 export type PermissionMode = 'default' | 'acceptEdits' | 'plan';
 
-export interface ModelInfo { name: string; sizeGB: number; ctx: number | null; recommended?: 'default' | 'quality' }
+export interface ModelInfo { name: string; sizeGB: number; ctx: number | null; recommended?: 'default' | 'quality'; denkt?: boolean; sieht?: boolean; werkzeuge?: boolean }
+/** Aufwand = wie viel das Modell vor der Antwort nachdenken darf. */
+export type Aufwand = 'niedrig' | 'mittel' | 'hoch' | 'max';
+export interface ChatInfo { id: string; titel: string; aktualisiert: number; modell?: string }
+export interface ChatNachricht { rolle: 'user' | 'assistant'; text: string; denken?: string; bilder?: string[]; tps?: number; sekunden?: number; modell?: string; fehler?: string }
+export interface GalerieBild { datei: string; prompt: string; seed: number; breite: number; hoehe: number; schritte: number; erstellt: number }
+export interface Artefakt { pfad: string; projekt: string; werkzeug: string; zeit: number }
 export interface SessionInfo { sessionId: string; title: string; updatedAt: number; cwd?: string }
 export interface StatusInfo {
   ollama: boolean;
@@ -17,7 +23,7 @@ export type ClientMsg =
   | { type: 'removeProject'; path: string }
   | { type: 'listSessions'; cwd: string }
   | { type: 'loadSession'; cwd: string; sessionId: string }
-  | { type: 'send'; key: string; cwd: string; text: string; model: string; mode: PermissionMode; resume?: string }
+  | { type: 'send'; key: string; cwd: string; text: string; model: string; mode: PermissionMode; resume?: string; effort?: Aufwand }
   | { type: 'interrupt'; key: string }
   | { type: 'setMode'; key: string; mode: PermissionMode }
   | { type: 'permissionResponse'; id: string; decision: 'allow' | 'allowSession' | 'deny'; message?: string }
@@ -34,7 +40,20 @@ export type ClientMsg =
   | { type: 'bildStatus' }
   | { type: 'bildInstallieren' }
   | { type: 'bildAbbrechen' }
-  | { type: 'bildErzeugen'; prompt: string; datei: string; breite?: number; hoehe?: number };
+  | { type: 'bildErzeugen'; prompt: string; datei: string; breite?: number; hoehe?: number }
+  // v0.3: Chat-Modus, Galerie, Artefakte
+  | { type: 'chatListe' }
+  | { type: 'chatLaden'; id: string }
+  | { type: 'chatSenden'; id: string; text: string; modell: string; aufwand: Aufwand; bilder?: string[]; neuErzeugen?: boolean }
+  | { type: 'chatStopp'; id: string }
+  | { type: 'chatUmbenennen'; id: string; titel: string }
+  | { type: 'chatLoeschen'; id: string }
+  | { type: 'bilderListe' }
+  | { type: 'bildSerie'; prompt: string; anzahl: number; breite: number; hoehe: number; schritte?: number; seed?: number }
+  | { type: 'bildLoeschen'; datei: string }
+  | { type: 'imOrdnerZeigen'; pfad: string }
+  | { type: 'artefakte' }
+  | { type: 'dateiWaehlen'; zweck: string; nurBilder?: boolean };
 
 export interface ProzessInfo {
   id: string; titel: string; befehl: string; ordner: string; art: 'vorschau' | 'build';
@@ -45,6 +64,8 @@ export interface BildStatus {
   installiert: boolean; fehlend: string[]; ordner: string; groesseGB: number;
   installation: { laeuft: boolean; datei: string; geladen: number; gesamt: number; fehler: string };
   erzeugt: { laeuft: boolean; schritt: number; schritte: number; text: string };
+  /** Bilder in der Galerie-Warteschlange (inkl. dem laufenden) */
+  warteschlange?: number;
 }
 
 export type ServerMsg =
@@ -62,4 +83,12 @@ export type ServerMsg =
   | { type: 'files'; cwd: string; files: string[] }
   | { type: 'prozesse'; prozesse: ProzessInfo[] }
   | { type: 'bildStatus'; status: BildStatus }
-  | { type: 'bildFertig'; datei?: string; fehler?: string };
+  | { type: 'bildFertig'; datei?: string; fehler?: string }
+  | { type: 'chatListe'; chats: ChatInfo[] }
+  | { type: 'chatVerlauf'; id: string; nachrichten: ChatNachricht[] }
+  | { type: 'chatDelta'; id: string; text?: string; denken?: string }
+  | { type: 'chatEnde'; id: string; nachricht?: ChatNachricht; fehler?: string }
+  | { type: 'bilder'; bilder: GalerieBild[] }
+  | { type: 'artefakte'; liste: Artefakt[] }
+  /** original = gewählte Datei, kopie = Kopie in ~/.airis/anhaenge (für Vorschau und Chat-Bilder) */
+  | { type: 'dateiGewaehlt'; zweck: string; original: string; kopie: string };

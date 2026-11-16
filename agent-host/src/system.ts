@@ -58,6 +58,9 @@ async function tags() {
 }
 
 const ctxCache = new Map<string, number | null>();
+const capCache = new Map<string, string[]>();
+/** Fähigkeiten laut Ollama (completion, tools, thinking, vision …). */
+export function faehigkeiten(model: string) { return capCache.get(model) ?? []; }
 
 export async function listModels(): Promise<ModelInfo[]> {
   let models = await tags();
@@ -70,13 +73,19 @@ export async function listModels(): Promise<ModelInfo[]> {
     let ctx: number | null = ctxCache.get(m.name) ?? null;
     if (!ctxCache.has(m.name)) {
       try {
-        const s = (await (await fetch(`${OLLAMA}/api/show`, { method: 'POST', body: JSON.stringify({ model: m.name }) })).json()) as { parameters?: string };
+        const s = (await (await fetch(`${OLLAMA}/api/show`, { method: 'POST', body: JSON.stringify({ model: m.name }) })).json()) as { parameters?: string; capabilities?: string[]; model_info?: Record<string, unknown> };
         const hit = s.parameters?.match(/num_ctx\s+(\d+)/);
-        ctx = hit ? Number(hit[1]) : null;
+        const max = Object.entries(s.model_info ?? {}).find(([k]) => k.endsWith('.context_length'))?.[1];
+        ctx = hit ? Number(hit[1]) : max ? Number(max) : null;
         ctxCache.set(m.name, ctx);
+        capCache.set(m.name, s.capabilities ?? []);
       } catch { /* ignore */ }
     }
-    return { name: m.name, sizeGB: +(m.size / 1e9).toFixed(1), ctx, recommended: RECOMMENDED[m.name] ?? RECOMMENDED[m.name.replace(/:latest$/, '')] };
+    const cap = capCache.get(m.name) ?? [];
+    return {
+      name: m.name, sizeGB: +(m.size / 1e9).toFixed(1), ctx, recommended: RECOMMENDED[m.name] ?? RECOMMENDED[m.name.replace(/:latest$/, '')],
+      denkt: cap.includes('thinking'), sieht: cap.includes('vision'), werkzeuge: cap.includes('tools'),
+    };
   }));
   // AIRIS-Varianten (lc-*) und Empfehlungen zuerst
   return out.sort((a, b) => Number(!!b.recommended) - Number(!!a.recommended) || Number(b.name.startsWith('lc-')) - Number(a.name.startsWith('lc-')) || a.name.localeCompare(b.name));
@@ -118,6 +127,21 @@ export function pickFolder(): Promise<string | null> {
     "$d.Description = 'Projektordner für AIRIS wählen'; $d.UseDescriptionForTitle = $true;",
     '$f = New-Object System.Windows.Forms.Form -Property @{TopMost=$true};',
     'if ($d.ShowDialog($f) -eq [System.Windows.Forms.DialogResult]::OK) { [Console]::OutputEncoding = [Text.Encoding]::UTF8; $d.SelectedPath }',
+  ].join(' ');
+  return new Promise((resolve) => {
+    execFile('powershell.exe', ['-NoProfile', '-STA', '-Command', ps], { windowsHide: true }, (err, out) => resolve(err ? null : out.trim() || null));
+  });
+}
+
+/** Nativer Datei-Öffnen-Dialog. */
+export function pickFile(nurBilder = false): Promise<string | null> {
+  const filter = nurBilder ? 'Bilder|*.png;*.jpg;*.jpeg;*.webp;*.gif;*.bmp' : 'Alle Dateien|*.*|Bilder|*.png;*.jpg;*.jpeg;*.webp;*.gif';
+  const ps = [
+    'Add-Type -AssemblyName System.Windows.Forms;',
+    '$d = New-Object System.Windows.Forms.OpenFileDialog;',
+    `$d.Filter = '${filter}'; $d.Title = 'Datei an AIRIS anhängen';`,
+    '$f = New-Object System.Windows.Forms.Form -Property @{TopMost=$true};',
+    'if ($d.ShowDialog($f) -eq [System.Windows.Forms.DialogResult]::OK) { [Console]::OutputEncoding = [Text.Encoding]::UTF8; $d.FileName }',
   ].join(' ');
   return new Promise((resolve) => {
     execFile('powershell.exe', ['-NoProfile', '-STA', '-Command', ps], { windowsHide: true }, (err, out) => resolve(err ? null : out.trim() || null));

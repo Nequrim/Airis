@@ -93,3 +93,20 @@ body { background: var(--color-bg); color: var(--color-fg); font-family: var(--f
 .hljs-title, .hljs-function .hljs-title, .hljs-class .hljs-title { color: var(--color-plan); }
 .hljs-type, .hljs-params, .hljs-variable { color: var(--color-fg); }
 .hljs-meta, .hljs-tag { color: var(--color-err); }
+
+/* v0.3: Maskottchen, Menüs, Claude-artige Bedienelemente */
+@keyframes wippen { 0%, 100% { transform: translateY(0) rotate(0); } 25% { transform: translateY(-2px) rotate(-4deg); } 75% { transform: translateY(-1px) rotate(4deg); } }
+@keyframes einblenden { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+.maskottchen-ruhig { animation: atmen 3.5s ease-in-out infinite; }
+.maskottchen-arbeitet { animation: wippen .7s ease-in-out infinite; }
+@layer components {
+  .navpunkt { @apply w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg text-[13.5px] text-fg/90 hover:bg-hover transition-colors text-left; }
+  .navpunkt-an { @apply bg-hover text-fg; }
+  .menue { @apply absolute z-40 min-w-56 bg-panel border border-line rounded-xl p-1; animation: einblenden .12s ease-out; box-shadow: 0 0 0 1px color-mix(in oklab, var(--color-accent) 18%, transparent), 0 14px 40px -12px rgb(0 0 0 / .6); }
+  .menuepunkt { @apply w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg text-[13px] hover:bg-hover text-left disabled:opacity-40 disabled:hover:bg-transparent; }
+  .chip { @apply inline-flex items-center gap-1.5 px-2 py-1 rounded-lg text-[12.5px] text-muted hover:text-fg hover:bg-hover transition-colors; }
+  .segment { @apply inline-flex items-center gap-1.5 px-2.5 h-7 rounded-lg text-[12.5px] text-muted hover:text-fg transition-colors; }
+  .segment-an { @apply bg-panel text-fg shadow-sm border border-line; }
+  .eingabefeld { @apply bg-panel border border-line rounded-2xl transition-colors focus-within:border-accent/60; box-shadow: 0 6px 24px -14px color-mix(in oklab, var(--color-accent) 40%, transparent); }
+  .rundknopf { @apply w-8 h-8 rounded-full grid place-items-center transition disabled:opacity-30; }
+}

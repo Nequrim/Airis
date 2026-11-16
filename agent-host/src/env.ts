@@ -30,7 +30,11 @@ export const LOCAL_PROMPT_APPEND = [
 /** Eingebettetes Python (im Installer resources/python, in der Entwicklung der Build-Cache). */
 const PYTHON_DIR = dirname(process.env.AIRIS_PYTHON ?? join(homedir(), 'airis-cache', 'python', 'python.exe'));
 
-export function claudeEnv(model: string): Record<string, string> {
+/** Vom Server gesetzt: eigener Durchleiter (für Aufwand „Niedrig“, siehe proxy.ts). */
+export const durchleiter = { url: '', token: '' };
+
+export function claudeEnv(model: string, ohneDenken = false): Record<string, string> {
+  const ueberProxy = ohneDenken && !!durchleiter.url;
   const env: Record<string, string> = {};
   for (const [k, v] of Object.entries(process.env)) if (v !== undefined) env[k] = v;
   const pfad = env.Path ?? env.PATH ?? '';
@@ -38,8 +42,8 @@ export function claudeEnv(model: string): Record<string, string> {
     ...env,
     Path: `${PYTHON_DIR};${pfad}`,
     MCP_TOOL_TIMEOUT: '1800000',
-    ANTHROPIC_BASE_URL: OLLAMA,
-    ANTHROPIC_AUTH_TOKEN: 'ollama',
+    ANTHROPIC_BASE_URL: ueberProxy ? durchleiter.url : OLLAMA,
+    ANTHROPIC_AUTH_TOKEN: ueberProxy ? durchleiter.token : 'ollama',
     ANTHROPIC_API_KEY: '',
     ANTHROPIC_MODEL: model,
     ANTHROPIC_SMALL_FAST_MODEL: model,

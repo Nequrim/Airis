@@ -1,50 +1,97 @@
-// Haupt-Hülle: schmale Navigationsleiste links, Tabs bleiben gemountet (Chats laufen weiter).
-import { useEffect, useState } from 'react';
-import CodeTab from './App';
+// Haupt-Hülle im Stil der Claude-App: Titelzeile mit Modus-Umschalter (Chat · Code · Bilder), einklappbare
+// Seitenleiste, Bereiche (AIRIS-KID, Vorschau, Anpassungen, Artefakte). Alles bleibt gemountet (Antworten laufen weiter).
+import { useEffect, useState, type ReactNode } from 'react';
+import CodeTab, { Palette, type PaletteEintrag } from './App';
+import { ChatTab } from './chat/ChatTab';
+import { BilderTab } from './bilder/BilderTab';
 import { KidTab } from './kid/KidTab';
 import { VorschauTab } from './vorschau/VorschauTab';
 import { EinstellungenTab } from './settings/EinstellungenTab';
 import { UpdateBanner } from './settings/Updates';
+import { AppProvider, useApp, neuerSchluessel, ordnerName, vor, type Modus } from './shell/app';
+import { Seitenleiste } from './shell/Seitenleiste';
+import { Artefakte } from './shell/Artefakte';
+import { SlaveAnzeige, SlaveProvider } from './code/SlaveMode';
+import { IBild, IChat, ICode, IPfote, IRakete, ISeitenleiste } from './ui/icons';
+import { socket } from './lib/socket';
 
-type Tab = 'code' | 'kid' | 'vorschau' | 'einstellungen';
-const TABS: { id: Tab; icon: string; name: string }[] = [
-  { id: 'code', icon: '⌨️', name: 'Code' },
-  { id: 'kid', icon: '🐺', name: 'AIRIS-KID' },
-  { id: 'vorschau', icon: '🚀', name: 'Vorschau' },
-  { id: 'einstellungen', icon: '⚙️', name: 'Einstellungen' },
+const MODI: { id: Modus; name: string; icon: ReactNode }[] = [
+  { id: 'chat', name: 'Chat', icon: <IChat groesse={15} /> },
+  { id: 'code', name: 'Code', icon: <ICode groesse={15} /> },
+  { id: 'bilder', name: 'Bilder', icon: <IBild groesse={15} /> },
 ];
 
-export default function AppShell() {
-  const [tab, setTab] = useState<Tab>(() => { try { return (localStorage.getItem('airis.tab') as Tab) || 'code'; } catch { return 'code'; } });
-  useEffect(() => { try { localStorage.setItem('airis.tab', tab); } catch { /* egal */ } }, [tab]);
+function Huelle() {
+  const app = useApp();
+  const [suche, setSuche] = useState(false);
+
   useEffect(() => {
-    const k = (e: KeyboardEvent) => { if (e.ctrlKey && /^[1-4]$/.test(e.key)) { e.preventDefault(); setTab(TABS[+e.key - 1].id); } };
+    const k = (e: KeyboardEvent) => {
+      if (!e.ctrlKey || e.altKey) return;
+      const t = e.key.toLowerCase();
+      if (/^[1-3]$/.test(t)) { e.preventDefault(); app.setModus(MODI[+t - 1].id); }
+      if (t === 'n') { e.preventDefault(); if (app.modus === 'chat') app.setChatAktiv(neuerSchluessel('c')); if (app.modus === 'code') app.setCodeAktiv(neuerSchluessel()); app.setModus(app.modus); }
+      if (t === 'f' && !(e.target as HTMLElement)?.closest?.('input, textarea')) { e.preventDefault(); setSuche(true); }
+      if (t === 'b') { e.preventDefault(); app.setSeitenleiste(!app.seitenleiste); }
+    };
     window.addEventListener('keydown', k);
     return () => window.removeEventListener('keydown', k);
-  }, []);
+  }, [app]);
+
+  // Suche über Chats, Code-Sitzungen aller Projekte und Bild-Prompts
+  const eintraege: PaletteEintrag[] = suche ? [
+    ...app.chats.map((c) => ({ titel: c.titel, info: `Chat · ${vor(c.aktualisiert)}`, aktion: () => { app.setChatAktiv(c.id); app.setModus('chat'); } })),
+    ...Object.entries(app.sitzungen).flatMap(([cwd, liste]) => liste.map((s) => ({
+      titel: s.title, info: `Code · ${ordnerName(cwd)} · ${vor(s.updatedAt)}`,
+      aktion: () => { if (cwd !== app.projekt) app.setProjekt(cwd); setTimeout(() => app.setCodeAktiv(s.sessionId), 0); app.setModus('code'); },
+    }))),
+    ...app.bilder.map((b) => ({ titel: b.prompt, info: `Bild · ${vor(b.erstellt)}`, aktion: () => app.schickeAn('bilder', { text: b.prompt }) })),
+  ] : [];
+  useEffect(() => { if (suche) for (const p of app.projekte) socket.send({ type: 'listSessions', cwd: p }); }, [suche]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const sichtbar = (m: Modus) => !app.bereich && app.modus === m;
+  const bereich = app.bereich;
 
   return (
     <div className="h-screen flex flex-col bg-bg text-fg">
       <UpdateBanner />
-      <div className="flex-1 flex min-h-0">
-        <nav className="w-14 shrink-0 bg-side border-r border-line flex flex-col items-center py-2 gap-1">
-          <div className="w-9 h-9 mb-2 rounded-xl bg-kid pixelrand grid place-items-end overflow-hidden" title="AIRIS">
-            <img src="/kid/avatar/frames/01_neutral.png" alt="" className="pixelig w-9 translate-y-0.5" onError={(e) => { (e.target as HTMLImageElement).style.display = 'none'; }} />
-          </div>
-          {TABS.map((t, i) => (
-            <button key={t.id} onClick={() => setTab(t.id)} title={`${t.name} (Strg+${i + 1})`}
-              className={`w-10 h-10 rounded-xl grid place-items-center text-lg transition ${tab === t.id ? 'bg-accent/20 fell' : 'hover:bg-hover opacity-70 hover:opacity-100'}`}>
-              {t.icon}
-            </button>
+      <header className="h-11 shrink-0 flex items-center gap-2 px-2 border-b border-line bg-side">
+        <button className="rundknopf hover:bg-hover text-muted hover:text-fg" title="Seitenleiste (Strg+B)" onClick={() => app.setSeitenleiste(!app.seitenleiste)}><ISeitenleiste /></button>
+        <div className="flex items-center gap-0.5 bg-bg/70 rounded-xl p-0.5 border border-line/60">
+          {MODI.map((m, i) => (
+            <button key={m.id} title={`${m.name} (Strg+${i + 1})`} onClick={() => app.setModus(m.id)}
+              className={`segment ${!bereich && app.modus === m.id ? 'segment-an' : ''}`}>{m.icon}{m.name}</button>
           ))}
-        </nav>
-        <div className="flex-1 min-w-0 relative">
-          <div className={`absolute inset-0 ${tab === 'code' ? '' : 'hidden'}`}><CodeTab /></div>
-          <div className={`absolute inset-0 ${tab === 'kid' ? '' : 'hidden'}`}><KidTab sichtbar={tab === 'kid'} /></div>
-          <div className={`absolute inset-0 ${tab === 'vorschau' ? '' : 'hidden'}`}><VorschauTab sichtbar={tab === 'vorschau'} /></div>
-          <div className={`absolute inset-0 ${tab === 'einstellungen' ? '' : 'hidden'}`}><EinstellungenTab /></div>
         </div>
+        <div className="ml-2 text-[13px] text-muted truncate min-w-0">{app.titel}</div>
+        <div className="ml-auto flex items-center gap-1.5">
+          {!bereich && app.modus !== 'bilder' && <SlaveAnzeige />}
+          <button title="AIRIS-KID" onClick={() => app.setBereich(bereich === 'kid' ? null : 'kid')} className={`chip ${bereich === 'kid' ? '!bg-hover !text-fg' : ''}`}><IPfote groesse={15} />KID</button>
+          <button title="Vorschau & Prozesse" onClick={() => app.setBereich(bereich === 'vorschau' ? null : 'vorschau')} className={`chip ${bereich === 'vorschau' ? '!bg-hover !text-fg' : ''}`}><IRakete groesse={15} />Vorschau</button>
+        </div>
+      </header>
+      <div className="flex-1 flex min-h-0">
+        {app.seitenleiste && <Seitenleiste onSuche={() => setSuche(true)} />}
+        <main className="flex-1 min-w-0 relative">
+          <div className={`absolute inset-0 ${sichtbar('chat') ? '' : 'hidden'}`}><ChatTab /></div>
+          <div className={`absolute inset-0 ${sichtbar('code') ? '' : 'hidden'}`}><CodeTab /></div>
+          <div className={`absolute inset-0 ${sichtbar('bilder') ? '' : 'hidden'}`}><BilderTab /></div>
+          <div className={`absolute inset-0 ${bereich === 'kid' ? '' : 'hidden'}`}><KidTab sichtbar={bereich === 'kid'} /></div>
+          <div className={`absolute inset-0 ${bereich === 'vorschau' ? '' : 'hidden'}`}><VorschauTab sichtbar={bereich === 'vorschau'} /></div>
+          <div className={`absolute inset-0 ${bereich === 'einstellungen' ? '' : 'hidden'}`}><EinstellungenTab /></div>
+          {bereich === 'artefakte' && <div className="absolute inset-0"><Artefakte /></div>}
+        </main>
       </div>
+      {suche && <Palette eintraege={eintraege} zu={() => setSuche(false)} platzhalter="Chats, Code-Sitzungen und Bilder durchsuchen …" />}
     </div>
   );
+}
+
+function MitSlave() {
+  const app = useApp();
+  return <SlaveProvider maxTps={app.maxTps}><Huelle /></SlaveProvider>;
+}
+
+export default function AppShell() {
+  return <AppProvider><MitSlave /></AppProvider>;
 }

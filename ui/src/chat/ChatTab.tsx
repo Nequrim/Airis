@@ -1,0 +1,135 @@
+// Chat-Modus: normales Gespräch mit dem lokalen Modell (ohne Werkzeuge), Verläufe in ~/.airis/chats.
+import { useEffect, useRef, useState } from 'react';
+import type { ChatNachricht } from '../../../agent-host/src/protocol';
+import { socket } from '../lib/socket';
+import { Composer } from '../components/Composer';
+import { AntwortText } from '../code/Md';
+import { PeitschenFlaeche, useSlave } from '../code/SlaveMode';
+import { useApp, dateiUrl } from '../shell/app';
+import { Maskottchen } from '../ui/Maskottchen';
+import { IHaken, IKopieren, INochmal } from '../ui/icons';
+import { useUi } from '../lib/ui';
+
+interface Laufend { text: string; denken: string }
+
+function Gedanken({ text, offen }: { text: string; offen?: boolean }) {
+  return (
+    <details className="my-1 text-muted text-sm group" open={offen}>
+      <summary className="cursor-pointer select-none italic list-none flex items-center gap-1.5"><span className="group-open:rotate-90 transition-transform">›</span>✻ Gedanken</summary>
+      <div className="whitespace-pre-wrap pl-4 mt-1 border-l border-line max-h-72 overflow-y-auto">{text}</div>
+    </details>
+  );
+}
+
+function Kopieren({ text }: { text: string }) {
+  const [ok, setOk] = useState(false);
+  return (
+    <button className="chip !px-1.5" title="Kopieren" onClick={() => { void navigator.clipboard.writeText(text); setOk(true); setTimeout(() => setOk(false), 1200); }}>
+      {ok ? <IHaken groesse={14} /> : <IKopieren groesse={14} />}
+    </button>
+  );
+}
+
+export function ChatTab() {
+  const app = useApp();
+  const ui = useUi();
+  const slave = useSlave();
+  const id = app.chatAktiv;
+  const [verlaeufe, setVerlaeufe] = useState<Record<string, ChatNachricht[]>>({});
+  const [laufend, setLaufend] = useState<Record<string, Laufend>>({});
+  const scroller = useRef<HTMLDivElement>(null);
+  const stick = useRef(true);
+  const nachrichten = verlaeufe[id] ?? [];
+  const live = laufend[id];
+  const busy = !!live;
+
+  useEffect(() => socket.on((m) => {
+    if (m.type === 'chatVerlauf') setVerlaeufe((v) => ({ ...v, [m.id]: m.nachrichten }));
+    if (m.type === 'chatDelta') setLaufend((l) => {
+      const alt = l[m.id] ?? { text: '', denken: '' };
+      return { ...l, [m.id]: { text: alt.text + (m.text ?? ''), denken: alt.denken + (m.denken ?? '') } };
+    });
+    if (m.type === 'chatEnde') {
+      setLaufend((l) => { const n = { ...l }; delete n[m.id]; return n; });
+      if (m.nachricht && (m.nachricht.text || m.nachricht.denken || m.nachricht.fehler)) setVerlaeufe((v) => ({ ...v, [m.id]: [...(v[m.id] ?? []), m.nachricht!] }));
+      else if (m.fehler) ui.toast(m.fehler, true);
+    }
+  }), [ui]);
+
+  // Gespeicherten Chat laden, wenn er gewählt wird
+  useEffect(() => {
+    if (!verlaeufe[id] && app.chats.some((c) => c.id === id)) socket.send({ type: 'chatLaden', id });
+  }, [id, app.chats]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const meldeTps = app.meldeTps;
+  const letzte = nachrichten[nachrichten.length - 1];
+  useEffect(() => { if (letzte?.tps) meldeTps(letzte.tps); }, [letzte?.tps, meldeTps]);
+
+  useEffect(() => {
+    const t = setInterval(() => { const el = scroller.current; if (el && stick.current) el.scrollTop = el.scrollHeight; }, 120);
+    return () => clearInterval(t);
+  }, []);
+
+  const senden = (text: string, bilder: string[] = [], neuErzeugen = false) => {
+    stick.current = true;
+    if (!neuErzeugen) setVerlaeufe((v) => ({ ...v, [id]: [...(v[id] ?? []), { rolle: 'user', text, bilder: bilder.length ? bilder : undefined }] }));
+    else setVerlaeufe((v) => { const l = [...(v[id] ?? [])]; while (l.length && l[l.length - 1].rolle === 'assistant') l.pop(); return { ...v, [id]: l }; });
+    setLaufend((l) => ({ ...l, [id]: { text: '', denken: '' } }));
+    socket.send({ type: 'chatSenden', id, text, modell: app.modell('chat'), aufwand: app.aufwand('chat'), bilder, neuErzeugen });
+  };
+
+  const modell = app.modell('chat');
+  const info = app.models.find((m) => m.name === modell);
+
+  return (
+    <div className="h-full flex flex-col">
+      <div className="flex-1 min-h-0">
+        <PeitschenFlaeche>
+          <div ref={scroller} className="h-full overflow-y-auto" onScroll={(e) => { const el = e.currentTarget; stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40; }}>
+            <div className="max-w-3xl mx-auto px-5 py-6">
+              {!nachrichten.length && !busy && (
+                <div className="mt-[18vh] flex flex-col items-center text-center">
+                  <Maskottchen groesse={56} />
+                  <div className="text-2xl mt-5 mb-1.5 font-medium tracking-tight">Worüber wollen wir reden?</div>
+                  <div className="text-sm text-muted">Chat ohne Werkzeuge – lokal mit {modell || '…'}{info?.sieht ? ', versteht auch Bilder' : ''}.</div>
+                  {slave.an && <div className="text-sm mt-3 text-err">Slave Mode: Drück P und schwing die Maus schnell.</div>}
+                </div>
+              )}
+              {nachrichten.map((n, i) => n.rolle === 'user' ? (
+                <div key={i} className="my-4 flex flex-col items-end gap-1.5">
+                  {n.bilder?.length ? <div className="flex gap-1.5 flex-wrap justify-end">{n.bilder.map((b) => <img key={b} src={dateiUrl(b)} alt="" className="h-28 rounded-xl border border-line" />)}</div> : null}
+                  {n.text && <div className="max-w-[85%] bg-user rounded-2xl px-4 py-2.5 whitespace-pre-wrap">{n.text}</div>}
+                </div>
+              ) : (
+                <div key={i} className="my-2 group">
+                  {n.denken && <Gedanken text={n.denken} />}
+                  {n.text && <AntwortText id={`chat:${id}:${i}`} text={n.text} />}
+                  {n.fehler && <div className="my-2 text-sm text-warn">⚠ {n.fehler}</div>}
+                  <div className="flex items-center gap-1 text-[11.5px] text-muted opacity-60 group-hover:opacity-100 transition-opacity">
+                    {n.text && <Kopieren text={n.text} />}
+                    {i === nachrichten.length - 1 && !busy && <button className="chip !px-1.5" title="Neu erzeugen" onClick={() => senden('', [], true)}><INochmal groesse={14} /></button>}
+                    <span className="font-mono ml-1">{n.modell?.replace(/:latest$/, '')}{n.sekunden ? ` · ${n.sekunden} s` : ''}{n.tps ? ` · ≈${n.tps} tok/s` : ''}</span>
+                  </div>
+                </div>
+              ))}
+              {live && (
+                <div className="my-2">
+                  {live.denken && <Gedanken text={live.denken} offen={!live.text} />}
+                  {live.text
+                    ? <AntwortText id={`chat:${id}:${nachrichten.length}`} text={live.text} />
+                    : <div className="my-3 flex items-center gap-2 text-accent text-sm"><Maskottchen groesse={20} arbeitet />{live.denken ? 'denkt nach …' : 'schreibt …'}</div>}
+                </div>
+              )}
+            </div>
+          </div>
+        </PeitschenFlaeche>
+      </div>
+      <div className="max-w-3xl w-full mx-auto px-5 pb-4">
+        <Composer modus="chat" busy={busy} disabled={!modell} placeholder="Schreib eine Nachricht …"
+          onSend={(t, anh) => senden(t, anh.filter((a) => a.bild).map((a) => a.pfad))}
+          onStop={() => socket.send({ type: 'chatStopp', id })}
+          info={letzte?.tps ? <>≈{letzte.tps} tok/s</> : null} />
+      </div>
+    </div>
+  );
+}

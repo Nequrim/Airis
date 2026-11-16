@@ -4,7 +4,10 @@ import { readFileSync, existsSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { claudeEnv, TOOLS, LOCAL_PROMPT_APPEND } from './env.js';
 import { airisTools } from './tools.js';
-import type { PermissionMode, ServerMsg } from './protocol.js';
+import type { Aufwand, PermissionMode, ServerMsg } from './protocol.js';
+import { merkeArtefakte } from './galerie.js';
+
+const DENKBUDGET: Record<Exclude<Aufwand, 'niedrig'>, number> = { mittel: 4096, hoch: 16384, max: 32768 };
 
 type Send = (m: ServerMsg) => void;
 interface Pending { resolve: (r: PermissionResult) => void; key: string; toolName: string; input: Record<string, unknown> }
@@ -22,7 +25,7 @@ export class SessionManager {
 
   isRunning(key: string) { return this.running.has(key); }
 
-  async run(opts: { key: string; cwd: string; text: string; model: string; mode: PermissionMode; resume?: string }) {
+  async run(opts: { key: string; cwd: string; text: string; model: string; mode: PermissionMode; resume?: string; effort?: Aufwand }) {
     const { key } = opts;
     if (this.running.has(key)) { this.send({ type: 'error', message: 'Es läuft bereits eine Anfrage in diesem Chat.' }); return; }
     const abort = new AbortController();
@@ -31,7 +34,7 @@ export class SessionManager {
       options: {
         cwd: opts.cwd,
         model: opts.model,
-        env: claudeEnv(opts.model),
+        env: claudeEnv(opts.model, opts.effort === 'niedrig'),
         resume: opts.resume,
         permissionMode: opts.mode,
         allowedTools: [...READ_ONLY],
@@ -42,6 +45,11 @@ export class SessionManager {
         includePartialMessages: true,
         abortController: abort,
         maxTurns: 60,
+        // Optional: claude.exe von einem kurzen Pfad starten (Windows-Pfadgrenze von 260 Zeichen)
+        ...(process.env.AIRIS_CLAUDE_EXE ? { pathToClaudeCodeExecutable: process.env.AIRIS_CLAUDE_EXE } : {}),
+        // Aufwand → Denkbudget (Ollama reicht das als „think“ an qwen3.x weiter; niedrig = gar nicht denken)
+        ...(opts.effort === 'niedrig' ? { thinking: { type: 'disabled' as const } }
+          : opts.effort ? { maxThinkingTokens: DENKBUDGET[opts.effort] } : {}),
         systemPrompt: { type: 'preset', preset: 'claude_code', append: LOCAL_PROMPT_APPEND },
         canUseTool: (toolName, input, { signal }) => this.ask(key, opts.cwd, toolName, input, signal),
       },
@@ -49,7 +57,7 @@ export class SessionManager {
     this.running.set(key, { q, abort });
     let error: string | undefined;
     try {
-      for await (const msg of q) this.send({ type: 'sdk', key, msg });
+      for await (const msg of q) { merkeArtefakte(opts.cwd, msg); this.send({ type: 'sdk', key, msg }); }
     } catch (e) {
       error = abort.signal.aborted ? undefined : String((e as Error)?.message ?? e);
     } finally {

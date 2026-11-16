@@ -1,0 +1,130 @@
+// Gemeinsamer App-Zustand für Hülle, Seitenleiste und die drei Modi (Chat · Code · Bilder).
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import type { Artefakt, Aufwand, BildStatus, ChatInfo, GalerieBild, ModelInfo, SessionInfo, StatusInfo } from '../../../agent-host/src/protocol';
+import { socket } from '../lib/socket';
+
+export type Modus = 'chat' | 'code' | 'bilder';
+export type Bereich = 'kid' | 'vorschau' | 'einstellungen' | 'artefakte' | null;
+/** Etwas, das in das Eingabefeld eines Modus übernommen werden soll (z. B. Bild aus der Galerie). */
+export interface Einfuegen { ziel: 'chat' | 'code' | 'bilder'; text?: string; bild?: string; n: number }
+
+const lies = <T,>(k: string, std: T): T => { try { const v = localStorage.getItem(k); return v === null ? std : JSON.parse(v); } catch { return std; } };
+const schreib = (k: string, v: unknown) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* egal */ } };
+export const neuerSchluessel = (p = 'chat') => `${p}-${Math.random().toString(36).slice(2, 10)}`;
+
+interface AppKontext {
+  modus: Modus; setModus: (m: Modus) => void;
+  bereich: Bereich; setBereich: (b: Bereich) => void;
+  seitenleiste: boolean; setSeitenleiste: (b: boolean) => void;
+  verbunden: boolean; models: ModelInfo[]; status?: StatusInfo;
+  modell: (m: Modus) => string; setModell: (m: Modus, name: string) => void;
+  aufwand: (m: Modus) => Aufwand; setAufwand: (m: Modus, a: Aufwand) => void;
+  projekte: string[]; projekt?: string; setProjekt: (p?: string) => void;
+  sitzungen: Record<string, SessionInfo[]>;
+  codeAktiv: string; setCodeAktiv: (k: string) => void;
+  chats: ChatInfo[]; chatAktiv: string; setChatAktiv: (id: string) => void;
+  bilder: GalerieBild[]; bildStatus?: BildStatus; artefakte: Artefakt[];
+  einfuegen: Einfuegen | null; schickeAn: (ziel: Einfuegen['ziel'], e: { text?: string; bild?: string }) => void;
+  maxTps: number; meldeTps: (tps: number) => void;
+  /** Titel des aktuell offenen Gesprächs (für die Titelzeile) */
+  titel: string;
+}
+const Ctx = createContext<AppKontext>(null!);
+export const useApp = () => useContext(Ctx);
+
+export function AppProvider({ children }: { children: ReactNode }) {
+  const [modus, setModusRoh] = useState<Modus>(() => lies('airis.modus', 'code'));
+  const [bereich, setBereich] = useState<Bereich>(null);
+  const [seitenleiste, setSeitenleiste] = useState(() => lies('airis.seitenleiste', true));
+  const [verbunden, setVerbunden] = useState(false);
+  const [models, setModels] = useState<ModelInfo[]>([]);
+  const [status, setStatus] = useState<StatusInfo>();
+  const [modelle, setModelle] = useState<Record<string, string>>(() => lies('airis.modelle', { code: lies('lc.model', '') }));
+  const [aufwaende, setAufwaende] = useState<Record<string, Aufwand>>(() => lies('airis.aufwand', { chat: 'mittel', code: 'mittel' }));
+  const [projekte, setProjekte] = useState<string[]>([]);
+  const [projekt, setProjektRoh] = useState<string | undefined>(() => lies<string | undefined>('airis.projekt', undefined) ?? (localStorage.getItem('lc.project') ?? undefined));
+  const [sitzungen, setSitzungen] = useState<Record<string, SessionInfo[]>>({});
+  const [codeAktiv, setCodeAktiv] = useState(() => neuerSchluessel());
+  const [chats, setChats] = useState<ChatInfo[]>([]);
+  const [chatAktiv, setChatAktiv] = useState(() => neuerSchluessel('c'));
+  const [bilder, setBilder] = useState<GalerieBild[]>([]);
+  const [bildStatus, setBildStatus] = useState<BildStatus>();
+  const [artefakte, setArtefakte] = useState<Artefakt[]>([]);
+  const [einfuegen, setEinfuegen] = useState<Einfuegen | null>(null);
+  const [maxTps, setMaxTps] = useState(() => lies('airis.maxTps', 60));
+  const projektRef = useRef(projekt); projektRef.current = projekt;
+
+  const setModus = useCallback((m: Modus) => { setModusRoh(m); setBereich(null); schreib('airis.modus', m); }, []);
+  const setProjekt = useCallback((p?: string) => { setProjektRoh(p); schreib('airis.projekt', p ?? null); setCodeAktiv(neuerSchluessel()); }, []);
+  useEffect(() => { schreib('airis.seitenleiste', seitenleiste); }, [seitenleiste]);
+
+  useEffect(() => {
+    const offConn = socket.onConn((ok) => {
+      setVerbunden(ok);
+      if (ok) for (const t of ['listModels', 'listProjects', 'status', 'chatListe', 'bilderListe', 'bildStatus', 'artefakte'] as const) socket.send({ type: t });
+    });
+    const off = socket.on((m) => {
+      switch (m.type) {
+        case 'models': setModels(m.models); break;
+        case 'projects':
+          setProjekte(m.projects);
+          if (m.selected) setProjekt(m.selected);
+          // Noch kein (gültiges) Projekt gewählt → erstes nehmen
+          else setProjektRoh((cur) => (cur && m.projects.includes(cur) ? cur : m.projects[0]));
+          for (const p of m.projects) socket.send({ type: 'listSessions', cwd: p });
+          break;
+        case 'sessions': setSitzungen((s) => ({ ...s, [m.cwd]: m.sessions })); break;
+        case 'status': setStatus(m.status); break;
+        case 'chatListe': setChats(m.chats); break;
+        case 'bilder': setBilder(m.bilder); break;
+        case 'bildStatus': setBildStatus(m.status); break;
+        case 'artefakte': setArtefakte(m.liste); break;
+        case 'turnEnd': if (projektRef.current) socket.send({ type: 'listSessions', cwd: projektRef.current }); break;
+      }
+    });
+    socket.start();
+    const t = setInterval(() => { if (!document.hidden) socket.send({ type: 'status' }); }, 4000);
+    return () => { off(); offConn(); clearInterval(t); };
+  }, [setProjekt]);
+
+  // Ungültig gewordenes Modell → Empfehlung
+  const modell = useCallback((m: Modus) => {
+    const w = modelle[m];
+    if (w && models.some((x) => x.name === w)) return w;
+    return models.find((x) => x.recommended === 'default')?.name ?? models[0]?.name ?? '';
+  }, [modelle, models]);
+  const setModell = useCallback((m: Modus, name: string) => setModelle((x) => { const n = { ...x, [m]: name }; schreib('airis.modelle', n); return n; }), []);
+  const aufwand = useCallback((m: Modus) => aufwaende[m] ?? 'mittel', [aufwaende]);
+  const setAufwand = useCallback((m: Modus, a: Aufwand) => setAufwaende((x) => { const n = { ...x, [m]: a }; schreib('airis.aufwand', n); return n; }), []);
+
+  const schickeAn = useCallback((ziel: Einfuegen['ziel'], e: { text?: string; bild?: string }) => {
+    setEinfuegen({ ziel, ...e, n: Date.now() });
+    setModus(ziel);
+  }, [setModus]);
+  const meldeTps = useCallback((tps: number) => setMaxTps((x: number) => { if (tps > x) { schreib('airis.maxTps', tps); return tps; } return x; }), []);
+
+  const titel = useMemo(() => {
+    if (bereich) return { kid: 'AIRIS-KID', vorschau: 'Vorschau & Prozesse', einstellungen: 'Anpassungen', artefakte: 'Artefakte' }[bereich];
+    if (modus === 'chat') return chats.find((c) => c.id === chatAktiv)?.titel ?? 'Neuer Chat';
+    if (modus === 'code') return (projekt && sitzungen[projekt]?.find((s) => s.sessionId === codeAktiv)?.title) || (projekt ? projekt.split(/[\\/]/).pop()! : 'Code');
+    return 'Bilder';
+  }, [bereich, modus, chats, chatAktiv, projekt, sitzungen, codeAktiv]);
+
+  const wert: AppKontext = {
+    modus, setModus, bereich, setBereich, seitenleiste, setSeitenleiste, verbunden, models, status,
+    modell, setModell, aufwand, setAufwand, projekte, projekt, setProjekt, sitzungen, codeAktiv, setCodeAktiv,
+    chats, chatAktiv, setChatAktiv, bilder, bildStatus, artefakte, einfuegen, schickeAn, maxTps, meldeTps, titel,
+  };
+  return <Ctx.Provider value={wert}>{children}</Ctx.Provider>;
+}
+
+export function vor(ms: number) {
+  const s = (Date.now() - ms) / 1000;
+  if (s < 60) return 'gerade eben';
+  if (s < 3600) return `vor ${Math.round(s / 60)} min`;
+  if (s < 86400) return `vor ${Math.round(s / 3600)} h`;
+  if (s < 86400 * 7) return `vor ${Math.round(s / 86400)} T`;
+  return new Date(ms).toLocaleDateString('de-DE');
+}
+export const ordnerName = (p: string) => p.split(/[\\/]/).filter(Boolean).pop() ?? p;
+export const dateiUrl = (p: string) => `/api/datei?pfad=${encodeURIComponent(p)}`;

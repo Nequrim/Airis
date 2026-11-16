@@ -1,8 +1,13 @@
 // HTTP (liefert die gebaute UI aus) + WebSocket (Agent-Protokoll) auf 127.0.0.1.
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
-import { readFileSync, writeFileSync, existsSync, statSync, readdirSync, createReadStream, type Dirent } from 'node:fs';
+import { readFileSync, writeFileSync, existsSync, statSync, readdirSync, createReadStream, copyFileSync, mkdirSync, type Dirent } from 'node:fs';
+import { execFile } from 'node:child_process';
+import { basename } from 'node:path';
+import { chatListe, chatVerlauf, chatSenden, chatStopp, chatUmbenennen, chatLoeschen } from './chat.js';
+import { bilderListe, bildSerie, bildLoeschen, warteschlange, galerieEvents, artefakteListe } from './galerie.js';
 import { sep } from 'node:path';
-import { DATA_DIR } from './env.js';
+import { DATA_DIR, durchleiter } from './env.js';
+import { PROXY_PREFIX, leiteWeiter } from './proxy.js';
 import { starteKid, stoppeKid, proxyKid, kidStatus } from './kid.js';
 import { ladeTheme, speichereTheme } from './theme.js';
 import { liste as prozessListe, starte as prozessStarten, stoppe as prozessStoppen, entferne as prozessEntfernen, stoppeAlle, prozessEvents } from './prozesse.js';
@@ -14,7 +19,7 @@ import { randomBytes } from 'node:crypto';
 import { WebSocketServer, type WebSocket } from 'ws';
 import { listSessions, getSessionMessages, renameSession, deleteSession } from '@anthropic-ai/claude-agent-sdk';
 import { SessionManager } from './session.js';
-import { listModels, status, warmup, getProjects, setProjects, pickFolder } from './system.js';
+import { listModels, status, warmup, getProjects, setProjects, pickFolder, pickFile } from './system.js';
 import type { ClientMsg, ServerMsg } from './protocol.js';
 
 const PORT = Number(process.env.AIRIS_PORT ?? 4317);
@@ -53,6 +58,13 @@ const json = (res: ServerResponse, code: number, d: unknown) =>
 const http = createServer(async (req, res) => {
   const url = new URL(req.url ?? '/', 'http://x');
   const p = url.pathname;
+
+  // --- Durchleiter für Claude Code → Ollama (nur mit Schlüssel) ---
+  if (p.startsWith(PROXY_PREFIX + '/')) {
+    const auth = req.headers.authorization ?? '', key = req.headers['x-api-key'];
+    if (auth !== `Bearer ${TOKEN}` && key !== TOKEN) return json(res, 401, { type: 'error', error: { type: 'authentication_error', message: 'nicht erlaubt' } });
+    return void leiteWeiter(req, res, p.slice(PROXY_PREFIX.length) + url.search);
+  }
 
   // --- geschützte Endpunkte ---
   if (p.startsWith('/kid/') || p.startsWith('/api/')) {
@@ -140,7 +152,14 @@ function erlaubteDatei(pfad: string): string | null {
 
 prozessEvents.on('aenderung', () => broadcast({ type: 'prozesse', prozesse: prozessListe() }));
 let bildTimer: NodeJS.Timeout | undefined;
-bildEvents.on('status', () => { clearTimeout(bildTimer); bildTimer = setTimeout(() => broadcast({ type: 'bildStatus', status: bildStatus() }), 250); });
+const bildStand = () => ({ ...bildStatus(), warteschlange: warteschlange() });
+const bildMelden = () => { clearTimeout(bildTimer); bildTimer = setTimeout(() => broadcast({ type: 'bildStatus', status: bildStand() }), 250); };
+bildEvents.on('status', bildMelden);
+galerieEvents.on('status', bildMelden);
+galerieEvents.on('bilder', () => broadcast({ type: 'bilder', bilder: bilderListe() }));
+galerieEvents.on('fertig', (datei: string) => broadcast({ type: 'bildFertig', datei }));
+galerieEvents.on('fehler', (fehler: string) => broadcast({ type: 'bildFertig', fehler }));
+galerieEvents.on('artefakte', () => broadcast({ type: 'artefakte', liste: artefakteListe() }));
 
 wss.on('connection', (ws) => {
   clients.add(ws);
@@ -168,6 +187,30 @@ wss.on('connection', (ws) => {
         case 'listSessions': return reply(await sitzungen(m.cwd));
         case 'loadSession': return reply({ type: 'history', sessionId: m.sessionId, messages: await getSessionMessages(m.sessionId, { dir: m.cwd }) });
         case 'send': void sessions.run(m); return;
+        case 'chatListe': return reply({ type: 'chatListe', chats: chatListe() });
+        case 'chatLaden': return reply({ type: 'chatVerlauf', id: m.id, nachrichten: chatVerlauf(m.id) });
+        case 'chatSenden': void chatSenden(m, broadcast).catch((e) => reply({ type: 'chatEnde', id: m.id, fehler: String(e.message) })); return;
+        case 'chatStopp': chatStopp(m.id); return;
+        case 'chatUmbenennen': chatUmbenennen(m.id, m.titel); return reply({ type: 'chatListe', chats: chatListe() });
+        case 'chatLoeschen': chatLoeschen(m.id); return reply({ type: 'chatListe', chats: chatListe() });
+        case 'bilderListe': return reply({ type: 'bilder', bilder: bilderListe() });
+        case 'bildSerie': bildSerie(m); return;
+        case 'bildLoeschen': bildLoeschen(m.datei); return;
+        case 'artefakte': return reply({ type: 'artefakte', liste: artefakteListe() });
+        case 'imOrdnerZeigen': {
+          const f = erlaubteDatei(m.pfad);
+          if (f) execFile('explorer.exe', [`/select,${f}`], () => {});
+          return;
+        }
+        case 'dateiWaehlen': {
+          const f = await pickFile(m.nurBilder);
+          if (!f) return;
+          const ordner = join(DATA_DIR, 'anhaenge');
+          mkdirSync(ordner, { recursive: true });
+          const kopie = join(ordner, `${Date.now()}_${basename(f)}`);
+          copyFileSync(f, kopie);
+          return reply({ type: 'dateiGewaehlt', zweck: m.zweck, original: f, kopie });
+        }
         case 'interrupt': return sessions.interrupt(m.key);
         case 'setMode': return sessions.setMode(m.key, m.mode);
         case 'permissionResponse': return sessions.answer(m.id, m.decision, m.message);
@@ -180,7 +223,7 @@ wss.on('connection', (ws) => {
         case 'prozessStarten': void prozessStarten({ befehl: m.befehl, ordner: m.ordner, art: 'vorschau' }).catch((e) => reply({ type: 'error', message: String(e.message) })); return;
         case 'prozessStoppen': prozessStoppen(m.id); return;
         case 'prozessEntfernen': prozessEntfernen(m.id); return;
-        case 'bildStatus': return reply({ type: 'bildStatus', status: bildStatus() });
+        case 'bildStatus': return reply({ type: 'bildStatus', status: bildStand() });
         case 'bildInstallieren': void installiere(); return;
         case 'bildAbbrechen': installationAbbrechen(); return;
         case 'bildErzeugen':
@@ -196,6 +239,7 @@ wss.on('connection', (ws) => {
 });
 
 http.listen(PORT, '127.0.0.1', () => {
+  durchleiter.url = `http://127.0.0.1:${PORT}${PROXY_PREFIX}`; durchleiter.token = TOKEN;
   console.log(`AIRIS agent-host: http://127.0.0.1:${PORT}`);
   void starteKid();
 });

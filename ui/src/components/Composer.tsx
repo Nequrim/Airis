@@ -1,10 +1,23 @@
-import { useEffect, useRef, useState } from 'react';
-import type { PermissionMode } from '../../../agent-host/src/protocol';
+// Eingabefeld im Stil der Claude-App: großes Feld, „+“-Menü, Modell- und Aufwand-Auswahl, runder Senden-Knopf.
+// Wird von Chat und Code benutzt; Code bekommt zusätzlich Ordnerwahl, Rechte-Modus, /Befehle und @Dateien.
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import type { Aufwand, ModelInfo, PermissionMode } from '../../../agent-host/src/protocol';
+import { socket } from '../lib/socket';
+import { useApp, dateiUrl, ordnerName, type Modus } from '../shell/app';
+import { Aufklapp, MenueTitel } from '../ui/Aufklapp';
+import { IBild, IBlitz, IComputer, IDatei, IGehirn, IHaken, IOrdner, IPfeilHoch, IPlus, IRunter, IStopp, IX } from '../ui/icons';
 
 const MODES: { id: PermissionMode; label: string; hint: string }[] = [
-  { id: 'default', label: 'Fragen', hint: 'fragt vor Änderungen und Befehlen' },
+  { id: 'default', label: 'Fragen', hint: 'Fragt vor Änderungen und Befehlen' },
   { id: 'acceptEdits', label: 'Edits automatisch', hint: 'Dateiänderungen ohne Nachfrage' },
-  { id: 'plan', label: 'Plan-Modus', hint: 'nur lesen und planen, nichts ändern' },
+  { id: 'plan', label: 'Plan-Modus', hint: 'Nur lesen und planen, nichts ändern' },
+];
+
+export const AUFWAND: { id: Aufwand; label: string; hint: string }[] = [
+  { id: 'niedrig', label: 'Niedrig', hint: 'Antwortet sofort, ohne nachzudenken' },
+  { id: 'mittel', label: 'Mittel', hint: 'Denkt kurz nach (bis ~4K Tokens)' },
+  { id: 'hoch', label: 'Hoch', hint: 'Denkt gründlich (bis ~16K Tokens)' },
+  { id: 'max', label: 'Max', hint: 'So gründlich wie möglich (bis ~32K)' },
 ];
 
 export const SLASH = [
@@ -14,74 +27,216 @@ export const SLASH = [
   { cmd: '/init', desc: 'CLAUDE.md für dieses Projekt erstellen' },
 ];
 
+const kurzName = (n: string) => n.replace(/:latest$/, '');
+
+export function ModellWahl({ modus }: { modus: Modus }) {
+  const app = useApp();
+  const aktuell = app.modell(modus);
+  const info = app.models.find((m) => m.name === aktuell);
+  return (
+    <Aufklapp ausrichtung="rechts" titel="Modell wählen" knopf={<><span className="text-fg/90">{kurzName(aktuell) || 'Kein Modell'}</span><IRunter groesse={13} /></>}>
+      {(zu) => <>
+        <MenueTitel>Lokale Modelle (Ollama)</MenueTitel>
+        <div className="max-h-80 overflow-y-auto">
+          {app.models.map((m: ModelInfo) => (
+            <button key={m.name} className="menuepunkt" onClick={() => { app.setModell(modus, m.name); zu(); }}>
+              <span className="flex-1 min-w-0">
+                <span className="flex items-center gap-1.5">
+                  <span className="truncate">{kurzName(m.name)}</span>
+                  {m.recommended === 'default' && <span className="pille !border-accent/50 text-accent">empfohlen</span>}
+                  {m.recommended === 'quality' && <span className="pille text-plan !border-plan/50">gründlich</span>}
+                </span>
+                <span className="block text-[11px] text-muted">
+                  {m.sizeGB} GB{m.ctx ? ` · ${Math.round(m.ctx / 1024)}K Kontext` : ''}{m.denkt ? ' · denkt' : ''}{m.sieht ? ' · sieht Bilder' : ''}
+                  {modus === 'code' && m.werkzeuge === false ? ' · kann keine Werkzeuge' : ''}
+                </span>
+              </span>
+              {m.name === aktuell && <IHaken className="text-accent shrink-0" />}
+            </button>
+          ))}
+          {!app.models.length && <div className="px-2.5 py-2 klein">Keine Modelle – läuft Ollama?</div>}
+        </div>
+        {info && <div className="px-2.5 py-1.5 border-t border-line mt-1 klein">Alles läuft lokal auf deinem PC.</div>}
+      </>}
+    </Aufklapp>
+  );
+}
+
+export function AufwandWahl({ modus }: { modus: Modus }) {
+  const app = useApp();
+  const info = app.models.find((m) => m.name === app.modell(modus));
+  const denkt = info?.denkt !== false;
+  const a = AUFWAND.find((x) => x.id === app.aufwand(modus))!;
+  return (
+    <Aufklapp ausrichtung="rechts" deaktiviert={!denkt} titel={denkt ? 'Aufwand: wie lange das Modell nachdenkt' : 'Dieses Modell kann nicht nachdenken'}
+      knopf={<>{a.id === 'niedrig' ? <IBlitz groesse={14} /> : <IGehirn groesse={14} />}<span className="text-muted">{denkt ? a.label : 'Aus'}</span></>}>
+      {(zu) => <>
+        <MenueTitel>Aufwand</MenueTitel>
+        {AUFWAND.map((x) => (
+          <button key={x.id} className="menuepunkt" onClick={() => { app.setAufwand(modus, x.id); zu(); }}>
+            <span className="flex-1"><span className="block">{x.label}</span><span className="block text-[11px] text-muted">{x.hint}</span></span>
+            {x.id === a.id && <IHaken className="text-accent" />}
+          </button>
+        ))}
+      </>}
+    </Aufklapp>
+  );
+}
+
+export function OrdnerWahl() {
+  const app = useApp();
+  return (
+    <Aufklapp richtung="oben" titel="Projektordner" knopf={<><IOrdner groesse={14} /><span className="max-w-48 truncate">{app.projekt ? ordnerName(app.projekt) : 'Ordner auswählen'}</span><IRunter groesse={13} /></>}>
+      {(zu) => <>
+        <MenueTitel>Projekte</MenueTitel>
+        <div className="max-h-72 overflow-y-auto">
+          {app.projekte.map((p) => (
+            <div key={p} className="group flex items-center">
+              <button className="menuepunkt flex-1 min-w-0" title={p} onClick={() => { app.setProjekt(p); zu(); }}>
+                <IOrdner groesse={14} className="text-muted shrink-0" /><span className="truncate flex-1">{ordnerName(p)}</span>
+                {p === app.projekt && <IHaken className="text-accent shrink-0" />}
+              </button>
+              <button title="Aus der Liste entfernen" className="opacity-0 group-hover:opacity-100 px-1.5 text-muted hover:text-err"
+                onClick={() => { socket.send({ type: 'removeProject', path: p }); if (p === app.projekt) app.setProjekt(undefined); }}><IX groesse={13} /></button>
+            </div>
+          ))}
+        </div>
+        <button className="menuepunkt border-t border-line mt-1" onClick={() => { socket.send({ type: 'pickFolder' }); zu(); }}><IPlus groesse={14} />Ordner hinzufügen …</button>
+      </>}
+    </Aufklapp>
+  );
+}
+
+export interface Anhang { pfad: string; original: string; bild: boolean }
+const istBild = (p: string) => /\.(png|jpe?g|webp|gif|bmp)$/i.test(p);
+
 export function Composer(props: {
-  busy: boolean; mode: PermissionMode; disabled?: boolean;
-  onMode: (m: PermissionMode) => void; onSend: (t: string) => void; onStop: () => void;
-  /** @datei-Vervollständigung: Anfrage stellen + aktuelle Treffer */
+  modus: 'chat' | 'code';
+  busy: boolean; disabled?: boolean; placeholder?: string;
+  onSend: (t: string, anhaenge: Anhang[]) => void; onStop: () => void;
+  // nur Code:
+  mode?: PermissionMode; onMode?: (m: PermissionMode) => void;
   onFileQuery?: (q: string) => void; files?: string[];
+  /** kleine Info rechts unter dem Feld (Kontext, tok/s) */
+  info?: ReactNode;
 }) {
+  const app = useApp();
   const [text, setText] = useState('');
+  const [anhaenge, setAnhaenge] = useState<Anhang[]>([]);
   const [dateiAuswahl, setDateiAuswahl] = useState(0);
   const ref = useRef<HTMLTextAreaElement>(null);
-  const suggestions = text.startsWith('/') && !text.includes(' ') ? SLASH.filter((s) => s.cmd.startsWith(text)) : [];
-  const mode = MODES.find((m) => m.id === props.mode)!;
-  // @-Wort direkt vor dem Ende des Textes (z. B. „schau dir @src/ap“)
-  const at = /(?:^|\s)@([^\s@]*)$/.exec(text);
+  const code = props.modus === 'code';
+  const suggestions = code && text.startsWith('/') && !text.includes(' ') ? SLASH.filter((s) => s.cmd.startsWith(text)) : [];
+  const mode = MODES.find((m) => m.id === (props.mode ?? 'default'))!;
+  const at = code ? /(?:^|\s)@([^\s@]*)$/.exec(text) : null;
   const dateien = at && props.files ? props.files.slice(0, 8) : [];
   useEffect(() => { if (at) props.onFileQuery?.(at[1]); setDateiAuswahl(0); }, [at?.[1]]); // eslint-disable-line react-hooks/exhaustive-deps
   const nimmDatei = (f: string) => { setText(text.replace(/@([^\s@]*)$/, `@${f} `)); ref.current?.focus(); };
 
+  // Anhänge aus dem Datei-Dialog und aus der Galerie („An Chat“/„An Code“)
+  useEffect(() => socket.on((m) => {
+    if (m.type === 'dateiGewaehlt' && m.zweck === props.modus) {
+      if (code) setText((t) => `${t}${t && !t.endsWith(' ') ? ' ' : ''}${m.original} `);
+      else setAnhaenge((a) => [...a, { pfad: m.kopie, original: m.original, bild: istBild(m.kopie) }]);
+      ref.current?.focus();
+    }
+  }), [code, props.modus]);
+  useEffect(() => {
+    const e = app.einfuegen;
+    if (!e || e.ziel !== props.modus) return;
+    if (e.text) setText((t) => (t ? `${t}\n${e.text}` : e.text!));
+    if (e.bild) {
+      if (code) setText((t) => `${t}${t ? ' ' : ''}${e.bild} `);
+      else setAnhaenge((a) => [...a, { pfad: e.bild!, original: e.bild!, bild: true }]);
+    }
+    setTimeout(() => ref.current?.focus(), 50);
+  }, [app.einfuegen?.n]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const submit = () => {
     const t = text.trim();
-    if (!t || props.busy || props.disabled) return;
-    props.onSend(t); setText('');
+    if ((!t && !anhaenge.length) || props.busy || props.disabled) return;
+    props.onSend(t, anhaenge); setText(''); setAnhaenge([]);
   };
+  const naechsterModus = () => props.onMode?.(MODES[(MODES.indexOf(mode) + 1) % MODES.length].id);
 
   return (
     <div className="relative">
       {dateien.length > 0 && (
-        <div className="absolute bottom-full mb-1 left-0 right-0 bg-panel border border-line rounded-md overflow-hidden text-sm font-mono z-10">
+        <div className="menue bottom-full mb-1.5 left-0 right-0 font-mono text-[13px]">
           {dateien.map((f, i) => (
-            <button key={f} className={`block w-full px-3 py-1 text-left truncate ${i === dateiAuswahl ? 'bg-accent/15 text-accent' : 'hover:bg-hover'}`} onMouseDown={(e) => { e.preventDefault(); nimmDatei(f); }}>📄 {f}</button>
+            <button key={f} className={`menuepunkt ${i === dateiAuswahl ? 'bg-hover text-accent' : ''}`} onMouseDown={(e) => { e.preventDefault(); nimmDatei(f); }}><IDatei groesse={14} />{f}</button>
           ))}
         </div>
       )}
       {suggestions.length > 0 && (
-        <div className="absolute bottom-full mb-1 left-0 right-0 bg-panel border border-line rounded-md overflow-hidden text-sm font-mono">
+        <div className="menue bottom-full mb-1.5 left-0 right-0 text-[13px]">
           {suggestions.map((s) => (
-            <button key={s.cmd} className="flex gap-3 w-full px-3 py-1 hover:bg-hover text-left" onClick={() => { setText(s.cmd + ' '); ref.current?.focus(); }}>
-              <span className="text-accent">{s.cmd}</span><span className="text-muted">{s.desc}</span>
+            <button key={s.cmd} className="menuepunkt" onClick={() => { setText(s.cmd + ' '); ref.current?.focus(); }}>
+              <span className="text-accent font-mono">{s.cmd}</span><span className="text-muted">{s.desc}</span>
             </button>
           ))}
         </div>
       )}
-      <div className={`border rounded-lg bg-panel ${props.busy ? 'border-line' : 'border-line focus-within:border-accent/70'}`}>
+      <div className="eingabefeld">
+        {anhaenge.length > 0 && (
+          <div className="flex flex-wrap gap-2 px-3 pt-3">
+            {anhaenge.map((a, i) => (
+              <div key={a.pfad} className="relative group">
+                {a.bild ? <img src={dateiUrl(a.pfad)} alt="" className="h-16 w-16 object-cover rounded-lg border border-line" />
+                  : <div className="h-16 px-3 rounded-lg border border-line grid place-items-center text-xs text-muted max-w-40 truncate"><IDatei />{a.original.split(/[\\/]/).pop()}</div>}
+                <button className="absolute -top-1.5 -right-1.5 w-5 h-5 rounded-full bg-bg border border-line grid place-items-center opacity-0 group-hover:opacity-100"
+                  onClick={() => setAnhaenge((x) => x.filter((_, k) => k !== i))}><IX groesse={11} /></button>
+              </div>
+            ))}
+          </div>
+        )}
         <textarea
-          ref={ref} value={text} rows={Math.min(10, Math.max(2, text.split('\n').length))}
+          ref={ref} value={text} rows={Math.min(12, Math.max(1, text.split('\n').length))}
           disabled={props.disabled}
-          placeholder={props.disabled ? 'Erst links ein Projekt wählen …' : 'Frag etwas oder beschreibe eine Aufgabe …  (/ Befehle · @ Datei · Strg+K Palette)'}
+          placeholder={props.placeholder ?? 'Beschreibe eine Aufgabe oder stelle eine Frage'}
           onChange={(e) => setText(e.target.value)}
           onKeyDown={(e) => {
             if (dateien.length && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) { e.preventDefault(); setDateiAuswahl((i) => (i + (e.key === 'ArrowDown' ? 1 : dateien.length - 1)) % dateien.length); return; }
-            if (dateien.length && (e.key === 'Tab' && !e.shiftKey || e.key === 'Enter')) { e.preventDefault(); nimmDatei(dateien[dateiAuswahl]); return; }
+            if (dateien.length && ((e.key === 'Tab' && !e.shiftKey) || e.key === 'Enter')) { e.preventDefault(); nimmDatei(dateien[dateiAuswahl]); return; }
             if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); submit(); }
-            if (e.key === 'Tab' && e.shiftKey) { e.preventDefault(); props.onMode(MODES[(MODES.indexOf(mode) + 1) % MODES.length].id); }
+            if (code && e.key === 'Tab' && e.shiftKey) { e.preventDefault(); naechsterModus(); }
             if (e.key === 'Escape' && props.busy) props.onStop();
           }}
-          className="w-full bg-transparent px-3 pt-2.5 pb-1 resize-none outline-none text-[14px] placeholder:text-muted"
+          className="w-full bg-transparent px-4 pt-3.5 pb-1.5 resize-none outline-none text-[14.5px] placeholder:text-muted/80 min-h-[52px]"
         />
-        <div className="flex items-center gap-2 px-2 pb-2 text-xs">
-          <button title="Shift+Tab wechselt den Modus" onClick={() => props.onMode(MODES[(MODES.indexOf(mode) + 1) % MODES.length].id)}
-            className={`px-2 py-0.5 rounded border ${mode.id === 'default' ? 'border-line text-muted' : mode.id === 'plan' ? 'border-plan text-plan' : 'border-accent text-accent'}`}>
-            {mode.label}
-          </button>
-          <span className="text-muted hidden sm:inline">{mode.hint} · Shift+Tab</span>
-          <div className="ml-auto">
+        <div className="flex items-center gap-1 px-2 pb-2">
+          <Aufklapp className="rundknopf hover:bg-hover text-muted hover:text-fg" titel="Hinzufügen" knopf={<IPlus groesse={18} />}>
+            {(zu) => <>
+              <button className="menuepunkt" onClick={() => { socket.send({ type: 'dateiWaehlen', zweck: props.modus, nurBilder: !code }); zu(); }}>
+                {code ? <><IDatei groesse={15} />Datei anhängen (Pfad einfügen)</> : <><IBild groesse={15} />Bild vom PC anhängen</>}
+              </button>
+              <button className="menuepunkt" disabled={!app.bilder.length} onClick={() => { app.setModus('bilder'); zu(); }}><IBild groesse={15} />Bild aus der Galerie …</button>
+              {code && <>
+                <div className="border-t border-line my-1" />
+                <button className="menuepunkt" onClick={() => { props.onSend('/compact', []); zu(); }}><span className="font-mono text-accent w-[15px]">/</span>Verlauf komprimieren</button>
+                <button className="menuepunkt" onClick={() => { props.onSend('/init', []); zu(); }}><span className="font-mono text-accent w-[15px]">/</span>CLAUDE.md erstellen</button>
+              </>}
+            </>}
+          </Aufklapp>
+          {code && (
+            <button type="button" title={`${mode.hint} · Shift+Tab`} onClick={naechsterModus}
+              className={`chip !text-[12px] ${mode.id === 'plan' ? '!text-plan' : mode.id === 'acceptEdits' ? '!text-accent' : ''}`}>
+              {mode.label}
+            </button>
+          )}
+          <div className="ml-auto flex items-center gap-0.5">
+            <AufwandWahl modus={props.modus} />
+            <ModellWahl modus={props.modus} />
             {props.busy
-              ? <button className="btn" onClick={props.onStop}>■ Stopp <kbd>Esc</kbd></button>
-              : <button className="btn-primary" disabled={!text.trim() || props.disabled} onClick={submit}>Senden ↵</button>}
+              ? <button className="rundknopf bg-fg text-bg ml-1" title="Stopp (Esc)" onClick={props.onStop}><IStopp groesse={14} /></button>
+              : <button className="rundknopf bg-accent text-on-accent ml-1 hover:brightness-110" title="Senden (Enter)" disabled={(!text.trim() && !anhaenge.length) || props.disabled} onClick={submit}><IPfeilHoch groesse={17} /></button>}
           </div>
         </div>
+      </div>
+      <div className="flex items-center gap-1 mt-1.5 px-1 text-muted">
+        <span className="chip !cursor-default hover:!bg-transparent"><IComputer groesse={14} />Dieser Computer</span>
+        {code && <OrdnerWahl />}
+        <span className="ml-auto text-[11.5px] font-mono">{props.info}</span>
       </div>
     </div>
   );
