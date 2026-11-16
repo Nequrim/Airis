@@ -35,7 +35,7 @@ export function bildLoeschen(datei: string) {
   galerieEvents.emit('bilder');
 }
 
-interface Auftrag { art: 'bild' | 'video'; prompt: string; breite: number; hoehe: number; schritte: number; seed: number; erwachsen: boolean; frames?: number; startbild?: string }
+interface Auftrag { art: 'bild' | 'video'; prompt: string; breite: number; hoehe: number; schritte: number; seed: number; erwachsen: boolean; frames?: number; startbild?: string; staerke?: number }
 const schlange: Auftrag[] = [];
 let laeuft = false;
 export const warteschlange = () => schlange.length + (laeuft ? 1 : 0);
@@ -49,9 +49,9 @@ function vorbereiten(prompt: string, erwachsen: boolean): string {
   return erwachsen ? p + ERWACHSEN_ZUSATZ : p;
 }
 
-export function bildSerie(o: { prompt: string; anzahl: number; breite: number; hoehe: number; schritte?: number; seed?: number }, erwachsen: boolean) {
+export function bildSerie(o: { prompt: string; anzahl: number; breite: number; hoehe: number; schritte?: number; seed?: number; startbild?: string; staerke?: number }, erwachsen: boolean) {
   const prompt = vorbereiten(o.prompt, erwachsen);
-  for (const seed of seedsFuer(o.anzahl, o.seed)) schlange.push({ art: 'bild', prompt, breite: o.breite, hoehe: o.hoehe, schritte: o.schritte ?? 8, seed, erwachsen });
+  for (const seed of seedsFuer(o.anzahl, o.seed)) schlange.push({ art: 'bild', prompt, breite: o.breite, hoehe: o.hoehe, schritte: o.schritte ?? 8, seed, erwachsen, startbild: o.startbild, staerke: o.staerke });
   galerieEvents.emit('status');
   void abarbeiten();
 }
@@ -78,10 +78,10 @@ async function abarbeiten() {
       try {
         const datei = a.art === 'video'
           ? await erzeugeVideo({ prompt: lp.prompt, loraOrdner: lo, breite: a.breite, hoehe: a.hoehe, frames: a.frames ?? 49, seed: a.seed, startbild: a.startbild, schritte: a.schritte, datei: ziel })
-          : await erzeugeBild({ prompt: lp.prompt, loraOrdner: lo, breite: a.breite, hoehe: a.hoehe, schritte: a.schritte, seed: a.seed, datei: ziel, erwachsen: a.erwachsen });
+          : await erzeugeBild({ prompt: lp.prompt, loraOrdner: lo, breite: a.breite, hoehe: a.hoehe, schritte: a.schritte, seed: a.seed, datei: ziel, erwachsen: a.erwachsen, startbild: a.startbild, staerke: a.staerke });
         const meta: GalerieBild = {
           datei, prompt: a.prompt.replace(ERWACHSEN_ZUSATZ, ''), seed: a.seed, breite: a.breite, hoehe: a.hoehe, schritte: a.schritte, erstellt: Date.now(),
-          art: a.art, ...(a.erwachsen ? { erwachsen: true } : {}), ...(lp.benutzt.length ? { loras: lp.benutzt } : {}), ...(a.frames ? { frames: a.frames } : {}),
+          art: a.art, ...(a.erwachsen ? { erwachsen: true } : {}), ...(lp.benutzt.length ? { loras: lp.benutzt } : {}), ...(a.art === 'bild' && a.startbild ? { quelle: a.startbild } : {}), ...(a.frames ? { frames: a.frames } : {}),
         };
         writeFileSync(datei.replace(/.(png|webm)$/i, '.json'), JSON.stringify(meta, null, 2));
         galerieEvents.emit('fertig', datei);
@@ -100,7 +100,7 @@ async function abarbeiten() {
 // ---------- Artefakte ----------
 const ARTEFAKTE = join(DATA_DIR, 'artefakte.json');
 let artefakte: Artefakt[] = (() => { try { return JSON.parse(readFileSync(ARTEFAKTE, 'utf8')); } catch { return []; } })();
-const SCHREIBEND = new Set(['Write', 'Edit', 'MultiEdit', 'NotebookEdit', 'mcp__airis__bild_erzeugen']);
+const SCHREIBEND = new Set(['Write', 'Edit', 'MultiEdit', 'NotebookEdit', 'mcp__airis__bild_erzeugen', 'mcp__airis__blender_export']);
 
 export function artefakteListe(): Artefakt[] {
   return artefakte.filter((a) => existsSync(a.pfad));
@@ -116,6 +116,7 @@ export function merkeArtefakte(cwd: string, msg: any) {
     if (typeof roh !== 'string' || !roh) continue;
     let pfad = resolve(cwd, roh);
     if (b.name === 'mcp__airis__bild_erzeugen' && !/\.png$/i.test(pfad)) pfad += '.png';
+    if (b.name === 'mcp__airis__blender_export') pfad = pfad.replace(/\.blend$/i, '') + '.' + String(b.input?.format ?? 'glb').toLowerCase();
     artefakte = [{ pfad, projekt: cwd, werkzeug: b.name.replace('mcp__airis__', ''), zeit: Date.now() }, ...artefakte.filter((a) => a.pfad !== pfad)].slice(0, 500);
     neu = true;
   }

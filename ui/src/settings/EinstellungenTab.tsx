@@ -5,6 +5,8 @@ import { UpdatesBereich } from './Updates';
 import { BildKiBereich } from './BildKi';
 import { ErwachsenBereich } from './Erwachsen';
 import { GedaechtnisBereich } from './Gedaechtnis';
+import { SelbsttestBereich } from './Selbsttest';
+import { AuftraegeBereich } from './Auftraege';
 
 interface Abschnitt { id: string; titel: string; icon: string; inhalt: ReactNode; gefahr?: boolean }
 
@@ -14,6 +16,8 @@ const ABSCHNITTE: Abschnitt[] = [
     <DesignEditor />
   </> },
   { id: 'updates', titel: 'Updates', icon: '🔄', inhalt: <UpdatesBereich /> },
+  { id: 'selbsttest', titel: 'Selbsttest', icon: '🩺', inhalt: <SelbsttestBereich /> },
+  { id: 'auftraege', titel: 'Geplante Aufträge', icon: '⏰', inhalt: <AuftraegeBereich /> },
   { id: 'gedaechtnis', titel: 'Gedächtnis', icon: '🧠', inhalt: <GedaechtnisBereich /> },
   { id: 'bildki', titel: 'Bild-KI', icon: '🖼️', inhalt: <BildKiBereich /> },
   { id: 'erwachsen', titel: '18+-Modus', icon: '🔞', inhalt: <ErwachsenBereich />, gefahr: true },

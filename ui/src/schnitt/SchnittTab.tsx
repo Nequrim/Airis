@@ -7,6 +7,7 @@ import { addError, addUser, emptyChat, reduceSdk, type ChatState } from '../lib/
 import { ausSrt, alsSrt, type Segment } from '../../../agent-host/src/befehlLogik';
 import { useApp, dateiUrl, vor } from '../shell/app';
 import { Composer } from '../components/Composer';
+import { Zeitleiste } from './Zeitleiste';
 import { ToolCard } from '../components/ToolCard';
 import { PermissionPrompt, type PermissionReq } from '../components/PermissionPrompt';
 import { AntwortText } from '../code/Md';
@@ -38,6 +39,7 @@ export function SchnittTab({ sichtbar }: { sichtbar: boolean }) {
   const [perms, setPerms] = useState<PermissionReq[]>([]);
   const [segmente, setSegmente] = useState<Segment[] | null>(null);
   const [srtGeaendert, setSrtGeaendert] = useState(false);
+  const [bereich, setBereich] = useState<[number, number] | null>(null);
   const video = useRef<HTMLVideoElement>(null);
   const key = aktivId ? `schnitt-${aktivId}` : '';
   const chat = chats[key] ?? emptyChat();
@@ -130,7 +132,22 @@ export function SchnittTab({ sichtbar }: { sichtbar: boolean }) {
                 <button className="chip ml-auto" onClick={() => anzeige && socket.send({ type: 'imOrdnerZeigen', pfad: anzeige })}><IOrdner groesse={14} />Im Ordner zeigen</button>
               </div>
               <div className="px-3">
-                {anzeige && <video ref={video} key={anzeige} src={dateiUrl(anzeige)} controls className="w-full max-h-[44vh] bg-black rounded-xl" />}
+                {anzeige && <video ref={video} key={anzeige} src={dateiUrl(anzeige)} controls className="w-full max-h-[40vh] bg-black rounded-xl" />}
+                {anzeige && <div className="mt-2"><Zeitleiste datei={anzeige} video={video} segmente={segmente} onBereich={setBereich} /></div>}
+                {bereich && (
+                  <div className="mt-1.5 flex flex-wrap gap-1.5 text-xs">
+                    {([
+                      ['✂️ Bereich herausschneiden', 'Schneide den Bereich {B} aus dem neuesten Video heraus.'],
+                      ['📌 Nur Bereich behalten', 'Behalte nur den Bereich {B} des neuesten Videos.'],
+                      ['🐢 Zeitlupe', 'Mach den Bereich {B} im neuesten Video in Zeitlupe (halbe Geschwindigkeit), der Rest bleibt normal.'],
+                      ['🔍 Zoom-Effekt', 'Füge im Bereich {B} einen langsamen Zoom-In-Effekt ein.'],
+                      ['🔤 Text einblenden', 'Blende im Bereich {B} einen gut lesbaren Titeltext ein: '],
+                    ] as const).map(([l, t]) => (
+                      <button key={l} className="pille hover:border-accent hover:text-accent" disabled={chat.busy}
+                        onClick={() => { const b = `${bereich[0].toFixed(1)}–${bereich[1].toFixed(1)} s`; const txt = t.replace('{B}', b); if (txt.endsWith(': ')) { const z = window.prompt('Welcher Text?'); if (z) senden(txt + '„' + z + '“'); } else senden(txt); }}>{l}</button>
+                    ))}
+                  </div>
+                )}
               </div>
               <div className="flex-1 min-h-0 overflow-y-auto px-4 py-2">
                 {!chat.items.length && !chat.busy && (

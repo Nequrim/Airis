@@ -32,9 +32,9 @@ export class SessionManager {
 
   isRunning(key: string) { return this.running.has(key); }
 
-  async run(opts: { key: string; cwd: string; text: string; model: string; mode: PermissionMode; resume?: string; effort?: Aufwand; erwachsen?: boolean; nurAeste?: string[] }) {
+  async run(opts: { key: string; cwd: string; text: string; model: string; mode: PermissionMode; resume?: string; effort?: Aufwand; erwachsen?: boolean; nurAeste?: string[]; unbeaufsichtigt?: boolean }): Promise<{ text: string; fehler?: string }> {
     const { key } = opts;
-    if (this.running.has(key)) { this.send({ type: 'error', message: 'Es läuft bereits eine Anfrage in diesem Chat.' }); return; }
+    if (this.running.has(key)) { this.send({ type: 'error', message: 'Es läuft bereits eine Anfrage in diesem Chat.' }); return { text: '', fehler: 'läuft bereits' }; }
     const abort = new AbortController();
     // Skill-Tree: nur freie + aktive Skills (und ihre Werkzeuge) geben – kleine Modelle nicht überfordern
     const sk = fuerSitzung(opts.nurAeste);
@@ -62,18 +62,24 @@ export class SessionManager {
           : opts.effort ? { maxThinkingTokens: DENKBUDGET[opts.effort] } : {}),
         systemPrompt: { type: 'preset', preset: 'claude_code', append: opts.erwachsen ? `${LOCAL_PROMPT_APPEND}
 ${ERWACHSEN_SYSTEM}` : LOCAL_PROMPT_APPEND },
-        canUseTool: (toolName, input, { signal }) => this.ask(key, opts.cwd, toolName, input, signal),
+        canUseTool: (toolName, input, { signal }) => opts.unbeaufsichtigt
+          // Geplanter Auftrag: niemand kann antworten → nur sichere Werkzeuge, alles andere ablehnen
+          ? Promise.resolve(/^(Edit|Write|MultiEdit|NotebookEdit|TodoWrite|Skill|mcp__airis__(blender_|video_|ffmpeg|transkribieren|bild_erzeugen|web_suche|webseite_lesen))/.test(toolName)
+            ? { behavior: 'allow' as const, updatedInput: input }
+            : { behavior: 'deny' as const, message: 'Unbeaufsichtigter Auftrag: Shell-Befehle und Programmstarts sind nicht erlaubt. Arbeite nur mit Dateien und den AIRIS-Werkzeugen.' })
+          : this.ask(key, opts.cwd, toolName, input, signal),
       },
     });
     this.running.set(key, { q, abort });
     let error: string | undefined;
+    let ergebnisText = '';
     const aufrufe: WerkzeugAufruf[] = [];
     let erfolgreich = false;
     try {
       for await (const msg of q) {
         merkeArtefakte(opts.cwd, msg);
         if (msg.type === 'assistant') for (const b of (msg.message?.content ?? []) as any[]) if (b?.type === 'tool_use') aufrufe.push({ name: b.name, input: b.input });
-        if (msg.type === 'result') erfolgreich = msg.subtype === 'success' && !(msg as any).is_error;
+        if (msg.type === 'result') { erfolgreich = msg.subtype === 'success' && !(msg as any).is_error; ergebnisText = String((msg as any).result ?? ''); }
         this.send({ type: 'sdk', key, msg });
       }
     } catch (e) {
@@ -84,6 +90,7 @@ ${ERWACHSEN_SYSTEM}` : LOCAL_PROMPT_APPEND },
       for (const [id, p] of this.pending) if (p.key === key) { this.pending.delete(id); this.send({ type: 'permissionCancelled', id }); }
       this.send({ type: 'turnEnd', key, error });
     }
+    return { text: ergebnisText, fehler: error };
   }
 
   private ask(key: string, cwd: string, toolName: string, input: Record<string, unknown>, signal: AbortSignal): Promise<PermissionResult> {

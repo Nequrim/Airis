@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import type { Item } from '../lib/chat';
 import { DiffView, diffFor } from './DiffView';
+import { IST_3D, Modell3D } from '../ui/Modell3D';
 
 type Tool = Extract<Item, { kind: 'tool' }>;
 
@@ -48,6 +49,7 @@ const ANZEIGE: Record<string, string> = {
 export function ToolCard({ t }: { t: Tool }) {
   const isEdit = ['Edit', 'Write', 'MultiEdit'].includes(t.name);
   const bild = bildPfad(t);
+  const modell = t.name === 'mcp__airis__blender_export' && t.done && !t.isError ? /\(Pfad: ([^)]+)\)/.exec(t.result ?? '')?.[1] : undefined;
   // Änderungen erst nach Abschluss aufklappen – solange die Rechte-Abfrage offen ist, zeigt sie den Diff (sonst doppelt)
   const [gewaehlt, setOpen] = useState<boolean | null>(null);
   const open = gewaehlt ?? (isEdit && t.done);
@@ -79,6 +81,7 @@ export function ToolCard({ t }: { t: Tool }) {
       </button>
       {!open && resultPreview(t) && <div className="ml-5 text-muted text-xs truncate">⎿ {resultPreview(t)}</div>}
       {bild && <img src={`/api/datei?pfad=${encodeURIComponent(bild)}`} alt={bild} className="ml-5 mt-1.5 max-w-xs max-h-64 rounded-lg border border-line bg-[repeating-conic-gradient(#8882_0_25%,transparent_0_50%)] bg-[length:16px_16px]" />}
+      {modell && IST_3D.test(modell) && <div className="ml-5 mt-1.5 max-w-xl"><Modell3D url={`/api/datei?pfad=${encodeURIComponent(modell)}`} endung={modell.split('.').pop()!} hoehe={300} /></div>}
       {open && (
         <div className="ml-5 mt-1 border border-line rounded-md overflow-hidden bg-panel">
           {t.name === 'Bash' && <div className="px-3 py-1.5 border-b border-line text-accent whitespace-pre-wrap">$ {String(t.input.command)}</div>}

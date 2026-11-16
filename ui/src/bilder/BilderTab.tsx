@@ -36,6 +36,8 @@ export function BilderTab() {
   const [vFormat, setVFormat] = useState('16:9');
   const [frames, setFrames] = useState(49);
   const [startbild, setStartbild] = useState<string | null>(null);
+  const [bearbeiten, setBearbeiten] = useState<string | null>(null);
+  const [staerke, setStaerke] = useState(0.65);
 
   useEffect(() => socket.on((m) => {
     if (m.type === 'bildFertig' && m.fehler) ui.toast(m.fehler, true);
@@ -51,7 +53,8 @@ export function BilderTab() {
       return;
     }
     const fm = FORMATE.find((x) => x.id === f) ?? FORMATE[0];
-    socket.send({ type: 'bildSerie', prompt: p.trim(), anzahl: n, breite: fm.b, hoehe: fm.h, schritte, seed: s ?? (seed.trim() ? Number(seed) : undefined) });
+    const quelle = bearbeiten ? app.bilder.find((b) => b.datei === bearbeiten) : undefined;
+    socket.send({ type: 'bildSerie', prompt: p.trim(), anzahl: n, breite: quelle?.breite ?? fm.b, hoehe: quelle?.hoehe ?? fm.h, schritte: bearbeiten ? Math.max(schritte, 12) : schritte, seed: s ?? (seed.trim() ? Number(seed) : undefined), startbild: bearbeiten ?? undefined, staerke: bearbeiten ? staerke : undefined });
   };
   const wiederverwenden = (b: GalerieBild) => {
     setPrompt(b.prompt);
@@ -59,6 +62,7 @@ export function BilderTab() {
     setSchritte(b.schritte);
     setGross(null);
   };
+  const bearbeite = (b: GalerieBild) => { setArt('bild'); setBearbeiten(b.datei); setPrompt(b.prompt); setGross(null); };
   const animieren = (b: GalerieBild) => {
     setArt('video'); setStartbild(b.datei); setPrompt(b.prompt);
     setVFormat(b.breite > b.hoehe ? '16:9' : b.breite < b.hoehe ? '9:16' : '1:1');
@@ -132,6 +136,19 @@ export function BilderTab() {
             <div className="max-w-3xl mx-auto mb-3 karte !py-2.5 !border-err/50 flex items-center gap-3 text-sm">
               <span className="flex-1">18+-Modus ist an, aber der ungefilterte Bild-Encoder fehlt noch (~2,5 GB).{inst.laeuft && st.paket === 'bild18' ? ` Lade … ${mb(inst.geladen)}${inst.gesamt ? ` / ${mb(inst.gesamt)}` : ''}` : ''}</span>
               {!(inst.laeuft && st.paket === 'bild18') && <button className="btn" disabled={inst.laeuft} onClick={() => socket.send({ type: 'paketInstallieren', paket: 'bild18' })}><IDownload />Laden</button>}
+            </div>
+          )}
+          {art === 'bild' && bearbeiten && (
+            <div className="max-w-3xl mx-auto mb-2 flex flex-wrap items-center gap-3 text-sm karte !py-2">
+              <img src={dateiUrl(bearbeiten)} alt="" className="h-14 w-14 object-cover rounded-md border border-line" />
+              <div className="flex-1 min-w-48">
+                <div>Bild bearbeiten – beschreibe, wie das Ergebnis aussehen soll</div>
+                <label className="klein flex items-center gap-2">Veränderung {Math.round(staerke * 100)} %
+                  <input type="range" min={0.2} max={0.9} step={0.05} value={staerke} onChange={(e) => setStaerke(+e.target.value)} className="w-32" />
+                  <span>{staerke < 0.45 ? 'leicht (Farben, Details)' : staerke < 0.7 ? 'mittel (Stil, Teile ändern)' : 'stark (fast neues Bild)'}</span>
+                </label>
+              </div>
+              <button className="chip !px-1.5" title="Bearbeiten beenden" onClick={() => setBearbeiten(null)}><IX groesse={13} /></button>
             </div>
           )}
           {art === 'video' && startbild && (
@@ -243,6 +260,7 @@ export function BilderTab() {
             </div>
             <div className="grid gap-1.5 mt-2">
               {!istVideo(aktiv) && <button className="btn justify-start" onClick={() => app.schickeAn('chat', { bild: aktiv.datei })}><IChat />An Chat schicken</button>}
+              {!istVideo(aktiv) && <button className="btn justify-start" onClick={() => bearbeite(aktiv)}><IStift />Bearbeiten (Bild → Bild)</button>}
               {!istVideo(aktiv) && <button className="btn justify-start" onClick={() => animieren(aktiv)}><IVideo />Animieren (Bild → Video)</button>}
               <button className="btn justify-start" onClick={() => app.schickeAn('code', { bild: aktiv.datei })}><ICode />An Code schicken (Pfad)</button>
               <button className="btn justify-start" onClick={() => wiederverwenden(aktiv)}><IStift />Prompt wiederverwenden</button>

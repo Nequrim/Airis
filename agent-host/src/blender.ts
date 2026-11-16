@@ -101,6 +101,8 @@ const EXPORT: Record<string, string> = {
   fbx: "bpy.ops.export_scene.fbx(filepath=ZIEL, apply_scale_options='FBX_SCALE_ALL', use_mesh_modifiers=True)",
   obj: 'bpy.ops.wm.obj_export(filepath=ZIEL, apply_modifiers=True)',
   stl: 'bpy.ops.wm.stl_export(filepath=ZIEL, apply_modifiers=True)',
+  // Roblox Studio (3D-Import): FBX, Meter→Studs (1 Stud ≈ 0,28 m), Y oben, Modifikatoren angewendet
+  roblox: "bpy.ops.export_scene.fbx(filepath=ZIEL, apply_scale_options='FBX_SCALE_ALL', global_scale=3.57, axis_forward='-Z', axis_up='Y', use_mesh_modifiers=True, mesh_smooth_type='FACE', add_leaf_bones=False)",
 };
 
 export async function blenderExport(datei: string, format: string, cwd: string) {
@@ -108,8 +110,9 @@ export async function blenderExport(datei: string, format: string, cwd: string) 
   const f = format.toLowerCase().replace(/^\./, '');
   if (!EXPORT[f]) return { ok: false, text: `Unbekanntes Format „${format}“. Möglich: ${Object.keys(EXPORT).join(', ')}` };
   if (!existsSync(d)) return { ok: false, text: `Datei nicht gefunden: ${d}` };
-  const ziel = d.replace(/\.blend$/i, '') + '.' + f;
-  const code = `import bpy\nfor o in bpy.data.objects:\n    if o.name.startswith("AIRIS_Vorschau"): bpy.data.objects.remove(o)\nZIEL = ${JSON.stringify(ziel)}\n${EXPORT[f]}\nprint("Exportiert:", ZIEL)\n`;
+  const ziel = d.replace(/\.blend$/i, '') + (f === 'roblox' ? '_roblox.fbx' : '.' + f);
+  const pruefung = f === 'roblox' ? `\nfor o in bpy.data.objects:\n    if o.type == 'MESH':\n        n = sum(len(p.vertices) - 2 for p in o.data.polygons)\n        if n > 20000: print('WARNUNG: ' + o.name + ' hat ' + str(n) + ' Dreiecke (Roblox erlaubt max. 20.000 pro Mesh) – Decimate verwenden')\n` : '';
+  const code = `import bpy\nfor o in bpy.data.objects:\n    if o.name.startswith("AIRIS_Vorschau"): bpy.data.objects.remove(o)\nZIEL = ${JSON.stringify(ziel)}\n${EXPORT[f]}${pruefung}\nprint("Exportiert:", ZIEL)\n`;
   const r = await mitSkript(code, d);
-  return { ok: r.ok && existsSync(ziel), text: existsSync(ziel) ? `Exportiert: ${rel(cwd, ziel)}` : r.text };
+  return { ok: r.ok && existsSync(ziel), text: existsSync(ziel) ? `Exportiert: ${rel(cwd, ziel)}${/WARNUNG/.test(r.text) ? '\n' + r.text.split('\n').filter((z) => z.includes('WARNUNG')).join('\n') : ''}${f === 'roblox' ? '\nIn Roblox Studio: Start → „3D importieren“ (Import 3D) und diese FBX wählen.' : ''}\n(Pfad: ${ziel})` : r.text };
 }

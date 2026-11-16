@@ -8,7 +8,7 @@ import { PeitschenFlaeche, useSlave } from '../code/SlaveMode';
 import { useApp, dateiUrl } from '../shell/app';
 import { Maskottchen } from '../ui/Maskottchen';
 import { StartHinweis } from '../shell/StartHinweis';
-import { IHaken, IKopieren, INochmal } from '../ui/icons';
+import { IHaken, IKopieren, INochmal, ILautsprecher } from '../ui/icons';
 import { useUi } from '../lib/ui';
 
 /** Erfundene Markdown-Bilder mit fremden URLs nie laden (Datenschutz). */
@@ -47,6 +47,27 @@ function Gedanken({ text, offen }: { text: string; offen?: boolean }) {
       <summary className="cursor-pointer select-none italic list-none flex items-center gap-1.5"><span className="group-open:rotate-90 transition-transform">›</span>✻ Gedanken</summary>
       <div className="whitespace-pre-wrap pl-4 mt-1 border-l border-line max-h-72 overflow-y-auto">{text}</div>
     </details>
+  );
+}
+
+/** Antwort mit der Windows-Sprachausgabe vorlesen (offline). */
+function Vorlesen({ text }: { text: string }) {
+  const [an, setAn] = useState(false);
+  const sprich = () => {
+    const synth = window.speechSynthesis;
+    if (an) { synth.cancel(); setAn(false); return; }
+    const sauber = text.replace(/```[\s\S]*?```/g, ' (Code) ').replace(/\[([^\]]+)\]\([^)]+\)/g, '$1').replace(/https?:\/\/\S+/g, '').replace(/[*_#>`|]/g, '');
+    const u = new SpeechSynthesisUtterance(sauber);
+    u.lang = 'de-DE';
+    const stimme = synth.getVoices().find((v) => v.lang.startsWith('de'));
+    if (stimme) u.voice = stimme;
+    u.onend = u.onerror = () => setAn(false);
+    synth.cancel(); synth.speak(u); setAn(true);
+  };
+  return (
+    <button className={`chip !px-1.5 ${an ? '!text-accent' : ''}`} title={an ? 'Vorlesen stoppen' : 'Vorlesen'} onClick={sprich}>
+      <ILautsprecher groesse={14} />
+    </button>
   );
 }
 
@@ -144,6 +165,7 @@ export function ChatTab() {
                   {n.fehler && <div className="my-2 text-sm text-warn">⚠ {n.fehler}</div>}
                   <div className="flex items-center gap-1 text-[11.5px] text-muted opacity-60 group-hover:opacity-100 transition-opacity">
                     {n.text && <Kopieren text={n.text} />}
+                    {n.text && <Vorlesen text={n.text} />}
                     {i === nachrichten.length - 1 && !busy && <button className="chip !px-1.5" title="Neu erzeugen" onClick={() => senden('', [], true)}><INochmal groesse={14} /></button>}
                     <span className="font-mono ml-1">{n.modell?.replace(/:latest$/, '')}{n.sekunden ? ` · ${n.sekunden} s` : ''}{n.tps ? ` · ≈${n.tps} tok/s` : ''}</span>
                   </div>

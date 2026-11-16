@@ -7,10 +7,13 @@ export type Aufwand = 'niedrig' | 'mittel' | 'hoch' | 'max';
 export interface ChatInfo { id: string; titel: string; aktualisiert: number; modell?: string }
 export interface ChatWerkzeug { name: string; info: string; ok?: boolean; laeuft?: boolean }
 export interface ChatNachricht { rolle: 'user' | 'assistant'; text: string; denken?: string; bilder?: string[]; werkzeuge?: ChatWerkzeug[]; tps?: number; sekunden?: number; modell?: string; fehler?: string }
-export interface GalerieBild { datei: string; prompt: string; seed: number; breite: number; hoehe: number; schritte: number; erstellt: number; art?: 'bild' | 'video'; erwachsen?: boolean; frames?: number; loras?: string[] }
+export interface GalerieBild { datei: string; prompt: string; seed: number; breite: number; hoehe: number; schritte: number; erstellt: number; art?: 'bild' | 'video'; erwachsen?: boolean; frames?: number; loras?: string[]; quelle?: string }
 export interface Einstellungen { erwachsen: boolean; bestaetigt: boolean }
 export interface PullStand { tag: string; groesse: string; laeuft: boolean; text: string; geladen: number; gesamt: number; fehler?: string }
 export type Paket = 'bild' | 'bild18' | 'video';
+/** ok: true = in Ordnung, false = Problem, null = nur Hinweis */
+export interface Pruefung { name: string; ok: boolean | null; info: string }
+export interface Auftrag { id: string; titel: string; prompt: string; projekt: string; uhrzeit: string; wiederholung: 'einmal' | 'taeglich'; aktiv: boolean; zuletzt?: number; laeuft?: boolean; ergebnis?: string; fehler?: string }
 export type Werkzeug = 'blender' | 'ffmpeg' | 'whisper';
 export interface WerkzeugStand { installiert: boolean; laeuft: boolean; text: string; geladen: number; gesamt: number; fehler?: string; gb: number }
 export interface SkillAnsicht { id: string; name: string; ast: string; icon: string; beschreibung: string; eltern?: string; stufeNoetig?: number; wurzel?: boolean; manuell?: boolean; braucht?: string[]; werkzeuge?: string[]; xp: number; stufe: number; aktiv: boolean; frei: boolean; bereit: boolean }
@@ -63,7 +66,7 @@ export type ClientMsg =
   | { type: 'gedaechtnis' }
   | { type: 'gedaechtnisVergessen'; text?: string }
   | { type: 'bilderListe' }
-  | { type: 'bildSerie'; prompt: string; anzahl: number; breite: number; hoehe: number; schritte?: number; seed?: number }
+  | { type: 'bildSerie'; prompt: string; anzahl: number; breite: number; hoehe: number; schritte?: number; seed?: number; startbild?: string; staerke?: number }
   | { type: 'bildLoeschen'; datei: string }
   | { type: 'imOrdnerZeigen'; pfad: string }
   | { type: 'artefakte' }
@@ -84,6 +87,12 @@ export type ClientMsg =
   | { type: 'schnittLaden'; id: string }
   | { type: 'schnittLoeschen'; id: string }
   | { type: 'srtSpeichern'; id: string; srt: string }
+  | { type: 'zeitleiste'; datei: string }
+  | { type: 'selbsttest' }
+  | { type: 'auftraege' }
+  | { type: 'auftragSpeichern'; auftrag: Auftrag }
+  | { type: 'auftragLoeschen'; id: string }
+  | { type: 'auftragJetzt'; id: string }
   | { type: 'lorasListe' }
   | { type: 'loraHinzufuegen'; url: string; ziel: 'bild' | 'video'; staerke: number; erwachsen: boolean }
   | { type: 'loraAendern'; name: string; ziel: 'bild' | 'video'; aktiv?: boolean; staerke?: number; erwachsen?: boolean }
@@ -143,4 +152,7 @@ export type ServerMsg =
   | { type: 'skillXp'; xp: { id: string; name: string; n: number }[]; aufstiege: { id: string; name: string; stufe: number }[]; neuFrei: { id: string; name: string }[] }
   | { type: 'schnittListe'; projekte: SchnittProjekt[] }
   | { type: 'schnittProjekt'; projekt: SchnittProjekt }
+  | { type: 'selbsttest'; ergebnis: Pruefung[] }
+  | { type: 'auftraege'; liste: Auftrag[] }
+  | { type: 'zeitleiste'; datei: string; dauer: number; bilder: { t: number; pfad: string }[] }
   | { type: 'loraFehler'; fehler: string };

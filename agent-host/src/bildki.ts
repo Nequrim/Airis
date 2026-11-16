@@ -172,7 +172,8 @@ async function fuehreAus(exe: string, args: string[], ziel: string, schritte: nu
         const s = d.toString();
         rest = (rest + s).slice(-2000);
         const m = [...s.matchAll(/(\d+)\/(\d+)/g)].pop();
-        if (m && Number(m[2]) === schritte) { erzeugt.schritt = Number(m[1]); erzeugt.text = `${art}: Schritt ${m[1]}/${m[2]}`; bildEvents.emit('status'); }
+        // Bei Bild→Bild laufen nur Stärke × Schritte – daher jede plausible Gesamtzahl übernehmen
+        if (m && Number(m[2]) > 1 && Number(m[2]) <= schritte) { erzeugt.schritte = Number(m[2]); erzeugt.schritt = Number(m[1]); erzeugt.text = `${art}: Schritt ${m[1]}/${m[2]}`; bildEvents.emit('status'); }
         else if (/decod/i.test(s)) { erzeugt.text = `${art}: wird zusammengesetzt …`; bildEvents.emit('status'); }
         else if (/loading|load/i.test(s) && !erzeugt.schritt) { erzeugt.text = 'Modelle werden geladen …'; bildEvents.emit('status'); }
       };
@@ -204,7 +205,7 @@ async function fuehreAus(exe: string, args: string[], ziel: string, schritte: nu
 const rund = (v: number | undefined, std: number, min = 256, max = 1536) => Math.max(min, Math.min(max, Math.round((v ?? std) / 64) * 64));
 
 /** Erzeugt ein Bild. Gibt den absoluten Pfad der PNG-Datei zurück. */
-export async function erzeugeBild(o: { prompt: string; breite?: number; hoehe?: number; datei: string; schritte?: number; seed?: number; erwachsen?: boolean; loraOrdner?: string }): Promise<string> {
+export async function erzeugeBild(o: { prompt: string; breite?: number; hoehe?: number; datei: string; schritte?: number; seed?: number; erwachsen?: boolean; loraOrdner?: string; startbild?: string; staerke?: number }): Promise<string> {
   const exe = sdExe();
   const st = bildStatus();
   if (o.erwachsen) {
@@ -221,8 +222,10 @@ export async function erzeugeBild(o: { prompt: string; breite?: number; hoehe?: 
     '-p', o.prompt, '--cfg-scale', '1.0', '--steps', String(schritte), '-W', String(W), '-H', String(H), '-o', ziel,
     '--seed', String(o.seed ?? Math.floor(Math.random() * 2 ** 31)),
     ...(o.loraOrdner ? ['--lora-model-dir', o.loraOrdner] : []),
+    // Bild bearbeiten: vorhandenes Bild als Ausgang, Stärke = wie stark es verändert wird (0,2 wenig … 0,9 fast neu)
+    ...(o.startbild && existsSync(o.startbild) ? ['-i', o.startbild, '--strength', String(Math.max(0.1, Math.min(0.95, o.staerke ?? 0.6)))] : []),
   ];
-  return fuehreAus(exe, args, ziel, schritte, 'Bild');
+  return fuehreAus(exe, args, ziel, schritte, o.startbild ? 'Bearbeiten' : 'Bild');
 }
 
 /** Erzeugt ein Video (WebM) mit Wan 2.2 TI2V 5B – Text→Video oder Bild→Video (startbild). */

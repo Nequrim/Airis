@@ -3,7 +3,8 @@ import { useEffect, useMemo, useState } from 'react';
 import { socket } from '../lib/socket';
 import { Md } from '../code/Md';
 import { useApp, dateiUrl, ordnerName, vor } from './app';
-import { IBild, IDatei, IOrdner, ISuche } from '../ui/icons';
+import { IBild, IDatei, IOrdner, ISuche, IWuerfel } from '../ui/icons';
+import { IST_3D, Modell3D } from '../ui/Modell3D';
 
 interface Eintrag { pfad: string; titel: string; info: string; zeit: number; bild: boolean }
 const istBild = (p: string) => /\.(png|jpe?g|webp|gif|svg|ico)$/i.test(p);
@@ -54,7 +55,7 @@ export function Artefakte() {
           {eintraege.map((e) => (
             <button key={e.pfad} onClick={() => setWahl(e.pfad)} className={`navpunkt !items-start !py-2 ${wahl === e.pfad ? 'navpunkt-an' : ''}`}>
               {e.bild ? <img src={dateiUrl(e.pfad)} alt="" className="w-9 h-9 rounded-md object-cover border border-line shrink-0" />
-                : <span className="w-9 h-9 rounded-md border border-line grid place-items-center shrink-0 text-muted text-[10px] font-mono uppercase">{endung(e.pfad) || <IDatei />}</span>}
+                : <span className="w-9 h-9 rounded-md border border-line grid place-items-center shrink-0 text-muted text-[10px] font-mono uppercase">{IST_3D.test(e.pfad) ? <IWuerfel groesse={16} /> : endung(e.pfad) || <IDatei />}</span>}
               <span className="min-w-0 flex-1">
                 <span className="block truncate">{e.titel}</span>
                 <span className="block text-[11px] text-muted truncate">{e.info} · {vor(e.zeit)}</span>
@@ -72,7 +73,8 @@ export function Artefakte() {
             <button className="btn ml-auto shrink-0" onClick={() => socket.send({ type: 'imOrdnerZeigen', pfad: aktiv.pfad })}><IOrdner />Im Ordner zeigen</button>
           </div>
           <div className="flex-1 overflow-auto p-5">
-            {aktiv.bild ? <img src={dateiUrl(aktiv.pfad)} alt="" className="max-w-full rounded-xl border border-line mx-auto" />
+            {IST_3D.test(aktiv.pfad) ? <Modell3D url={dateiUrl(aktiv.pfad)} endung={endung(aktiv.pfad)} hoehe={520} />
+              : aktiv.bild ? <img src={dateiUrl(aktiv.pfad)} alt="" className="max-w-full rounded-xl border border-line mx-auto" />
               : <div className="md"><Md text={`\`\`\`${endung(aktiv.pfad)}\n${inhalt}\n\`\`\``} /></div>}
           </div>
         </> : <div className="flex-1 grid place-items-center klein">Links ein Artefakt wählen.</div>}

@@ -1,6 +1,6 @@
 // Video-Werkzeuge für den Agenten: ffprobe-Info, Einzelbilder, ffmpeg, Transkription (faster-whisper).
 import { spawn } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 /** Kurze, relative Pfade in Ausgaben (lange absolute Pfade schreiben kleine Modelle oft falsch ab). */
@@ -54,7 +54,7 @@ export async function videoEinzelbilder(datei: string, anzahl: number, cwd: stri
     const r = await lauf(exe, ['-hide_banner', '-y', '-ss', t.toFixed(2), '-i', d, '-frames:v', '1', '-vf', 'scale=640:-2', '-q:v', '4', ziel], cwd, 60_000);
     if (r.code === 0 && existsSync(ziel)) bilder.push(ziel);
   }
-  return { ok: bilder.length > 0, text: bilder.length ? `${bilder.length} Einzelbilder (Zeit im Dateinamen) – mit Read ansehen:\n${bilder.join('\n')}` : 'Keine Bilder erzeugt.', bilder };
+  return { ok: bilder.length > 0, text: bilder.length ? `${bilder.length} Einzelbilder (Zeit im Dateinamen) – mit Read ansehen:\n${bilder.map((b) => rel(cwd, b)).join('\n')}` : 'Keine Bilder erzeugt.', bilder };
 }
 
 export async function ffmpegAusfuehren(argumente: string | string[], cwd: string) {
@@ -115,4 +115,36 @@ ${kurz(a.aus, 1500)}` };
     const spr = /SPRACHE (\w+)/.exec(r.aus)?.[1];
     return { ok: true, text: `Untertitel gespeichert: ${ziel}\nText mit Zeitstempeln: ${ziel.slice(0, -4)}.txt${spr ? `\nErkannte Sprache: ${spr}` : ''}\nLies die .srt mit Read, bevor du sie einbrennst.` };
   } finally { rmSync(dir, { recursive: true, force: true }); }
+}
+
+/** Diktat: kurze Sprachaufnahme (webm/ogg/wav) → Text. Nutzt dieselbe Spracherkennung wie die Untertitel. */
+export async function diktat(audio: Buffer, sprache?: string): Promise<{ ok: boolean; text: string }> {
+  if (!installiert('whisper') || !ffmpegExe()) return { ok: false, text: 'Für Diktat werden ffmpeg und die Spracherkennung gebraucht – unter „Skills“ installieren.' };
+  const dir = mkdtempSync(join(tmpdir(), 'airis-diktat-'));
+  try {
+    writeFileSync(join(dir, 'aufnahme.webm'), audio);
+    const r = await transkribieren('aufnahme.webm', sprache, dir, 'diktat.srt');
+    if (!r.ok) return r;
+    const text = readFileSync(join(dir, 'diktat.srt'), 'utf8').replace(/\r/g, '').split(/\n\n+/)
+      .map((b) => b.split('\n').slice(2).join(' ').trim()).filter(Boolean).join(' ');
+    return { ok: true, text };
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+}
+
+/** Zeitleiste für die Schnitt-Ansicht: Dauer + kleine Vorschaubilder (zwischengespeichert). */
+export async function zeitleiste(datei: string, anzahl = 14): Promise<{ dauer: number; bilder: { t: number; pfad: string }[] }> {
+  const exe = ffmpegExe(), probe = ffprobeExe();
+  if (!exe || !probe || !existsSync(datei)) return { dauer: 0, bilder: [] };
+  const cwd = dirname(datei);
+  const dauer = Number((await lauf(probe, ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', datei], cwd, 60_000)).aus.trim()) || 0;
+  const ordner = join(dirname(datei).replace(/[\\/]ausgabe$/, ''), 'vorschau', 'zeitleiste'); mkdirSync(ordner, { recursive: true });
+  const stamm = basename(datei).replace(/\.[^.]+$/, '') + '_' + Math.round(statSync(datei).mtimeMs).toString(36);
+  const bilder: { t: number; pfad: string }[] = [];
+  for (let i = 0; i < anzahl; i++) {
+    const t = dauer ? (dauer * (i + 0.5)) / anzahl : i;
+    const ziel = join(ordner, `${stamm}_${i}.jpg`);
+    if (!existsSync(ziel)) await lauf(exe, ['-hide_banner', '-y', '-ss', t.toFixed(2), '-i', datei, '-frames:v', '1', '-vf', 'scale=200:-2', '-q:v', '6', ziel], cwd, 30_000);
+    if (existsSync(ziel)) bilder.push({ t, pfad: ziel });
+  }
+  return { dauer, bilder };
 }

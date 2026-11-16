@@ -11,6 +11,9 @@ import { AUTO, waehleModell } from './modellwahl.js';
 import { lorasListe, loraHinzufuegen, loraAendern, loraLoeschen, loraEvents } from './loras.js';
 import { skillBaum, setzeSkill, skillAnleitung, skillEvents } from './skilltree.js';
 import { installiere as werkzeugInstallieren, werkzeugStaende, werkzeugEvents } from './werkzeuge.js';
+import { diktat, zeitleiste } from './video.js';
+import { selbsttest } from './selbsttest.js';
+import { auftraege, auftragSpeichern, auftragLoeschen, auftragAusfuehren, planerStarten, auftragEvents } from './auftraege.js';
 import { schnittListe, schnittNeu, schnittLaden, schnittLoeschen, srtSpeichern } from './schnitt.js';
 import { sep } from 'node:path';
 import { DATA_DIR, durchleiter } from './env.js';
@@ -88,6 +91,12 @@ const http = createServer(async (req, res) => {
         try { return json(res, 200, await updateInstallieren()); } catch (e) { return json(res, 400, { fehler: String((e as Error).message) }); }
       }
       if (p === '/api/info') return json(res, 200, { version: process.env.AIRIS_VERSION ?? 'dev', token: TOKEN, port: PORT });
+      if (p === '/api/diktat' && req.method === 'POST') {
+        const chunks: Buffer[] = []; let n = 0;
+        for await (const c of req) { n += (c as Buffer).length; if (n > 25_000_000) return json(res, 413, { fehler: 'Aufnahme zu lang' }); chunks.push(c as Buffer); }
+        const r = await diktat(Buffer.concat(chunks), url.searchParams.get('sprache') || undefined);
+        return json(res, r.ok ? 200 : 400, r.ok ? { text: r.text } : { fehler: r.text });
+      }
       if (p === '/api/datei') {
         const f = erlaubteDatei(url.searchParams.get('pfad') ?? '');
         if (!f) return json(res, 404, { fehler: 'nicht gefunden oder nicht erlaubt' });
@@ -180,6 +189,12 @@ const baumMelden = () => { clearTimeout(baumTimer); baumTimer = setTimeout(() =>
 skillEvents.on('aenderung', baumMelden);
 werkzeugEvents.on('aenderung', baumMelden);
 skillEvents.on('xp', (x: { xp: { id: string; name: string; n: number }[]; aufstiege: { id: string; name: string; stufe: number }[]; neuFrei: { id: string; name: string }[] }) => broadcast({ type: 'skillXp', ...x }));
+auftragEvents.on('aenderung', () => broadcast({ type: 'auftraege', liste: auftraege() }));
+planerStarten(async (a) => {
+  const erw = einstellungen().erwachsen;
+  const model = waehleModell(a.prompt, 'hoch', (await listModels()).map((x) => x.name), 'code') ?? 'lc-qwen3.5-9b:latest';
+  return sessions.run({ key: `auftrag-${a.id}`, cwd: a.projekt, text: a.prompt, model, mode: 'acceptEdits', effort: 'mittel', erwachsen: erw, unbeaufsichtigt: true });
+});
 galerieEvents.on('artefakte', () => broadcast({ type: 'artefakte', liste: artefakteListe() }));
 
 wss.on('connection', (ws) => {
@@ -249,6 +264,12 @@ wss.on('connection', (ws) => {
         case 'schnittListe': return reply({ type: 'schnittListe', projekte: schnittListe() });
         case 'schnittLaden': return reply({ type: 'schnittProjekt', projekt: schnittLaden(m.id) });
         case 'schnittLoeschen': schnittLoeschen(m.id); return reply({ type: 'schnittListe', projekte: schnittListe() });
+        case 'selbsttest': return reply({ type: 'selbsttest', ergebnis: await selbsttest() });
+        case 'auftraege': return reply({ type: 'auftraege', liste: auftraege() });
+        case 'auftragSpeichern': try { auftragSpeichern(m.auftrag); } catch (e) { reply({ type: 'error', message: String((e as Error).message) }); } return;
+        case 'auftragLoeschen': auftragLoeschen(m.id); return;
+        case 'auftragJetzt': void auftragAusfuehren(m.id); return;
+        case 'zeitleiste': { const z = await zeitleiste(m.datei); return reply({ type: 'zeitleiste', datei: m.datei, ...z }); }
         case 'srtSpeichern': srtSpeichern(m.id, m.srt); return reply({ type: 'schnittProjekt', projekt: schnittLaden(m.id) });
         case 'schnittNeu': {
           const f = await pickFile(false);

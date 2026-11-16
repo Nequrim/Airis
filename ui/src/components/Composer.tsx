@@ -6,6 +6,7 @@ import { socket } from '../lib/socket';
 import { MODELLE_18, modell18Fuer } from '../../../agent-host/src/modelle18';
 import { useApp, dateiUrl, ordnerName, type Modus } from '../shell/app';
 import { Aufklapp, MenueTitel } from '../ui/Aufklapp';
+import { DiktatKnopf } from './Diktat';
 import { IBild, IBlitz, IComputer, IDatei, IGehirn, IHaken, IOrdner, IPfeilHoch, IPlus, IRunter, IStopp, IX } from '../ui/icons';
 
 const MODES: { id: PermissionMode; label: string; hint: string }[] = [
@@ -243,6 +244,7 @@ export function Composer(props: {
             </button>
           )}
           <div className="ml-auto flex items-center gap-0.5">
+            <DiktatKnopf deaktiviert={props.disabled} onText={(t) => { setText((x) => (x ? `${x} ${t}` : t)); ref.current?.focus(); }} />
             <AufwandWahl modus={props.modus} />
             <ModellWahl modus={props.modus} />
             {props.busy
