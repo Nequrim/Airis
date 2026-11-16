@@ -1,5 +1,5 @@
 // Skill-Tree: Äste mit Skills, Stufen/XP, Freischalten, An/Aus, Werkzeuge installieren, Anleitung lesen.
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { SkillAnsicht, Werkzeug } from '../../../agent-host/src/protocol';
 import { socket } from '../lib/socket';
 import { useApp } from '../shell/app';
@@ -18,15 +18,23 @@ function Sterne({ n }: { n: number }) {
 
 function Knoten({ s, gewaehlt, onClick }: { s: SkillAnsicht; gewaehlt: boolean; onClick: () => void }) {
   const zustand = !s.frei ? 'gesperrt' : !s.bereit ? 'fehlt' : s.aktiv ? 'aktiv' : 'aus';
+  // Stufenaufstieg (oder frisch freigeschaltet): Lichtring um das Symbol
+  const vorher = useRef({ stufe: s.stufe, frei: s.frei });
+  const [aufstieg, setAufstieg] = useState(0);
+  useEffect(() => {
+    if (s.stufe > vorher.current.stufe || (s.frei && !vorher.current.frei)) setAufstieg(Date.now());
+    vorher.current = { stufe: s.stufe, frei: s.frei };
+  }, [s.stufe, s.frei]);
   return (
     <button onClick={onClick} title={s.beschreibung}
       className={`w-full text-left flex items-center gap-2.5 px-2.5 py-2 rounded-xl border transition ${gewaehlt ? 'border-accent bg-accent/10' : 'border-line bg-panel/70 hover:border-accent/50'} ${zustand === 'gesperrt' ? 'opacity-55' : ''}`}>
-      <span className={`w-9 h-9 shrink-0 rounded-full grid place-items-center text-lg border-2 ${zustand === 'aktiv' ? 'border-accent bg-accent/15' : zustand === 'fehlt' ? 'border-warn/60' : 'border-line'}`}>
-        {zustand === 'gesperrt' ? <ISchloss groesse={15} className="text-muted" /> : s.icon}
+      <span className={`relative w-9 h-9 shrink-0 rounded-full grid place-items-center text-lg border-2 ${zustand === 'aktiv' ? 'border-accent bg-accent/15' : zustand === 'fehlt' ? 'border-warn/60' : 'border-line'}`}>
+        {zustand === 'gesperrt' ? <ISchloss groesse={15} className="text-muted" /> : <span key={aufstieg} className={aufstieg ? 'anim-plopp' : ''}>{s.icon}</span>}
+        {aufstieg > 0 && <span key={`r${aufstieg}`} className="anim-ring" />}
       </span>
       <span className="min-w-0 flex-1">
         <span className="flex items-center gap-1.5"><span className="truncate text-[13px] font-medium">{s.name}</span>{s.frei && <Sterne n={s.stufe} />}</span>
-        <span className="block h-1 bg-line rounded overflow-hidden mt-1"><span className="block h-full bg-gradient-to-r from-accent to-gold" style={{ width: `${s.frei ? fortschritt(s.xp, s.stufe) * 100 : 0}%` }} /></span>
+        <span className="block h-1 bg-line rounded overflow-hidden mt-1"><span className="block h-full bg-gradient-to-r from-accent to-gold transition-[width] duration-700 ease-out" style={{ width: `${s.frei ? fortschritt(s.xp, s.stufe) * 100 : 0}%` }} /></span>
         <span className="block text-[10.5px] text-muted mt-0.5">
           {zustand === 'gesperrt' ? (s.manuell ? 'manuell freischalten' : 'gesperrt') : zustand === 'fehlt' ? `braucht ${(s.braucht ?? []).map((b) => WERKZEUG_NAME[b] ?? b).join(', ')}` : zustand === 'aus' ? 'ausgeschaltet' : `${s.xp} XP`}
         </span>
@@ -58,7 +66,7 @@ function WerkzeugKarte({ id }: { id: Werkzeug }) {
         <div className="text-[13px]">{WERKZEUG_NAME[id]} <span className="klein">~{w.gb} GB</span></div>
         {w.laeuft && <>
           <div className="klein truncate">{w.text}{w.gesamt ? ` – ${gb(w.geladen)} / ${gb(w.gesamt)}` : ''}</div>
-          <div className="h-1 bg-line rounded overflow-hidden mt-1"><div className="h-full bg-accent" style={{ width: w.gesamt ? `${(w.geladen / w.gesamt) * 100}%` : '6%' }} /></div>
+          <div className="h-1 bg-line rounded overflow-hidden mt-1"><div className="h-full bg-accent anim-streifen transition-[width] duration-500" style={{ width: w.gesamt ? `${(w.geladen / w.gesamt) * 100}%` : '6%' }} /></div>
         </>}
         {w.fehler && !w.laeuft && <div className="text-err text-xs truncate" title={w.fehler}>⚠ {w.fehler}</div>}
       </div>

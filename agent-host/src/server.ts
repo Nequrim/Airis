@@ -175,6 +175,7 @@ let bildTimer: NodeJS.Timeout | undefined;
 const bildStand = () => ({ ...bildStatus(), warteschlange: warteschlange() });
 const bildMelden = () => { clearTimeout(bildTimer); bildTimer = setTimeout(() => broadcast({ type: 'bildStatus', status: bildStand() }), 250); };
 bildEvents.on('status', bildMelden);
+bildEvents.on('vorschau', (v: { pfad: string; zeit: number; schritt: number; schritte: number }) => broadcast({ type: 'bildVorschau', ...v }));
 galerieEvents.on('status', bildMelden);
 galerieEvents.on('bilder', () => broadcast({ type: 'bilder', bilder: bilderListe() }));
 galerieEvents.on('fertig', (datei: string) => broadcast({ type: 'bildFertig', datei }));

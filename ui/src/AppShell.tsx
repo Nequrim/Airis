@@ -1,6 +1,6 @@
 // Haupt-Hülle im Stil der Claude-App: Titelzeile mit Modus-Umschalter (Chat · Code · Bilder), einklappbare
 // Seitenleiste, Bereiche (AIRIS-KID, Vorschau, Einstellungen, Artefakte). Alles bleibt gemountet (Antworten laufen weiter).
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import CodeTab, { Palette, type PaletteEintrag } from './App';
 import { ChatTab } from './chat/ChatTab';
 import { BilderTab } from './bilder/BilderTab';
@@ -24,6 +24,26 @@ const MODI: { id: Modus; name: string; icon: ReactNode }[] = [
   { id: 'bilder', name: 'Bilder', icon: <IBild groesse={15} /> },
   { id: 'schnitt', name: 'Schnitt', icon: <ISchere groesse={15} /> },
 ];
+
+/** Moduswahl mit gleitender Markierung: die Hervorhebung wandert zum gewählten Modus. */
+function ModusWahl({ aktiv, onWahl }: { aktiv: Modus | null; onWahl: (m: Modus) => void }) {
+  const knoepfe = useRef<Record<string, HTMLButtonElement | null>>({});
+  const [pos, setPos] = useState<{ x: number; w: number } | null>(null);
+  useLayoutEffect(() => {
+    const el = aktiv ? knoepfe.current[aktiv] : null;
+    setPos(el ? { x: el.offsetLeft, w: el.offsetWidth } : null);
+  }, [aktiv]);
+  return (
+    <div className="relative flex items-center gap-0.5 bg-bg/70 rounded-xl p-0.5 border border-line/60">
+      {pos && <span aria-hidden className="absolute top-0.5 bottom-0.5 rounded-lg bg-panel border border-line shadow-sm transition-[left,width] duration-300 ease-[cubic-bezier(.3,.8,.3,1)] motion-reduce:transition-none"
+        style={{ left: pos.x, width: pos.w }} />}
+      {MODI.map((m, i) => (
+        <button key={m.id} ref={(el) => { knoepfe.current[m.id] = el; }} title={`${m.name} (Strg+${m.id === 'schnitt' ? 6 : i + 1})`} onClick={() => onWahl(m.id)}
+          className={`segment relative z-[1] ${aktiv === m.id ? '!text-fg' : ''}`}>{m.icon}{m.name}</button>
+      ))}
+    </div>
+  );
+}
 
 function Huelle() {
   const app = useApp();
@@ -65,12 +85,7 @@ function Huelle() {
       <UpdateBanner />
       <header className="h-11 shrink-0 flex items-center gap-2 px-2 border-b border-line bg-side">
         <button className="rundknopf hover:bg-hover text-muted hover:text-fg" title="Seitenleiste (Strg+B)" onClick={() => app.setSeitenleiste(!app.seitenleiste)}><ISeitenleiste /></button>
-        <div className="flex items-center gap-0.5 bg-bg/70 rounded-xl p-0.5 border border-line/60">
-          {MODI.map((m, i) => (
-            <button key={m.id} title={`${m.name} (Strg+${m.id === 'schnitt' ? 6 : i + 1})`} onClick={() => app.setModus(m.id)}
-              className={`segment ${!bereich && app.modus === m.id ? 'segment-an' : ''}`}>{m.icon}{m.name}</button>
-          ))}
-        </div>
+        <ModusWahl aktiv={bereich ? null : app.modus} onWahl={app.setModus} />
         <div className="ml-2 text-[13px] text-muted truncate min-w-0">{app.titel}</div>
         <div className="ml-auto flex items-center gap-1.5">
           {!bereich && app.modus !== 'bilder' && <SlaveAnzeige />}

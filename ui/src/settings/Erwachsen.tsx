@@ -66,7 +66,7 @@ export function ErwachsenBereich() {
                   <div>{m.name} <span className="klein">· {k === 'klein' ? 'Aufwand Niedrig' : k === 'mittel' ? 'Aufwand Mittel' : 'Aufwand Hoch/Max'} · ~{m.gb} GB</span></div>
                   {pull?.laeuft && <>
                     <div className="klein">{pull.text}{pull.gesamt ? ` – ${gb(pull.geladen)} / ${gb(pull.gesamt)}` : ''}</div>
-                    <div className="h-1 bg-line rounded overflow-hidden mt-1"><div className="h-full bg-err" style={{ width: pull.gesamt ? `${(pull.geladen / pull.gesamt) * 100}%` : '3%' }} /></div>
+                    <div className="h-1 bg-line rounded overflow-hidden mt-1"><div className="h-full bg-err anim-streifen transition-[width] duration-500" style={{ width: pull.gesamt ? `${(pull.geladen / pull.gesamt) * 100}%` : '3%' }} /></div>
                   </>}
                   {pull?.fehler && <div className="text-err text-xs">⚠ {pull.fehler}</div>}
                 </div>
@@ -124,7 +124,7 @@ function PaketZeile({ titel, da, paket }: { titel: string; da: boolean; paket: '
         <div>{titel}</div>
         {laeuft && <>
           <div className="klein">{inst!.datei} – {gb(inst!.geladen)}{inst!.gesamt ? ` / ${gb(inst!.gesamt)}` : ''}</div>
-          <div className="h-1 bg-line rounded overflow-hidden mt-1"><div className="h-full bg-err" style={{ width: inst!.gesamt ? `${(inst!.geladen / inst!.gesamt) * 100}%` : '3%' }} /></div>
+          <div className="h-1 bg-line rounded overflow-hidden mt-1"><div className="h-full bg-err anim-streifen transition-[width] duration-500" style={{ width: inst!.gesamt ? `${(inst!.geladen / inst!.gesamt) * 100}%` : '3%' }} /></div>
         </>}
         {!inst?.laeuft && inst?.fehler && st?.paket === undefined && <div className="text-err text-xs">⚠ {inst.fehler}</div>}
       </div>

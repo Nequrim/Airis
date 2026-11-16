@@ -74,16 +74,16 @@ export function ToolCard({ t }: { t: Tool }) {
   return (
     <div className="my-1 font-mono text-[13px]">
       <button onClick={() => setOpen(!open)} className="flex items-center gap-2 w-full text-left hover:bg-hover rounded px-1 py-0.5">
-        <span className={`w-2 h-2 rounded-full shrink-0 ${dot}`} />
+        {t.done && !t.isError ? <span className="anim-haken w-2 text-ok text-[11px] leading-none shrink-0">✓</span> : <span className={`w-2 h-2 rounded-full shrink-0 ${dot}`} />}
         <span className="font-semibold">{ANZEIGE[t.name] ?? t.name}</span>
         <span className="text-muted truncate">({toolSummary(t.name, t.input)})</span>
-        <span className="ml-auto text-muted text-xs">{open ? '▾' : '▸'}</span>
+        <span className={`ml-auto text-muted text-xs transition-transform duration-200 ${open ? "rotate-90" : ""}`}>▸</span>
       </button>
       {!open && resultPreview(t) && <div className="ml-5 text-muted text-xs truncate">⎿ {resultPreview(t)}</div>}
       {bild && <img src={`/api/datei?pfad=${encodeURIComponent(bild)}`} alt={bild} className="ml-5 mt-1.5 max-w-xs max-h-64 rounded-lg border border-line bg-[repeating-conic-gradient(#8882_0_25%,transparent_0_50%)] bg-[length:16px_16px]" />}
       {modell && IST_3D.test(modell) && <div className="ml-5 mt-1.5 max-w-xl"><Modell3D url={`/api/datei?pfad=${encodeURIComponent(modell)}`} endung={modell.split('.').pop()!} hoehe={300} /></div>}
       {open && (
-        <div className="ml-5 mt-1 border border-line rounded-md overflow-hidden bg-panel">
+        <div className="ml-5 mt-1 border border-line rounded-md overflow-hidden bg-panel anim-hoch">
           {t.name === 'Bash' && <div className="px-3 py-1.5 border-b border-line text-accent whitespace-pre-wrap">$ {String(t.input.command)}</div>}
           {diff && <DiffView path={String(t.input.file_path)} before={diff.before} after={diff.after} />}
           {!isEdit && t.result != null && (

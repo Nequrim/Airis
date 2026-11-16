@@ -25,16 +25,16 @@ function chatsReducer(s: Chats, a: Action): Chats {
 
 function ItemView({ it, chatKey }: { it: Item; chatKey: string }) {
   switch (it.kind) {
-    case 'user': return <div className="my-4 flex"><div className="ml-auto max-w-[85%] bg-user rounded-2xl px-4 py-2.5 whitespace-pre-wrap">{it.text}</div></div>;
-    case 'text': return it.fertig && !it.text.trim() ? null : <AntwortText id={`${chatKey}:${it.id}`} text={it.text} />;
+    case 'user': return <div className="my-4 flex anim-hoch"><div className="ml-auto max-w-[85%] bg-user rounded-2xl px-4 py-2.5 whitespace-pre-wrap">{it.text}</div></div>;
+    case 'text': return it.fertig && !it.text.trim() ? null : <div className={it.stream && !it.fertig ? "anim-cursor" : ""}><AntwortText id={`${chatKey}:${it.id}`} text={it.text} /></div>;
     case 'thinking': return <details className="my-1 text-muted text-sm"><summary className="cursor-pointer select-none italic">✻ Gedanken</summary><div className="whitespace-pre-wrap pl-4 mt-1 border-l border-line">{it.text}</div></details>;
     case 'tool': return <ToolCard t={it} />;
     case 'result': return (
-      <div className={`my-2 text-xs font-mono ${it.ok ? 'text-muted' : 'text-err'}`}>
+      <div className={`my-2 text-xs font-mono anim-hoch ${it.ok ? 'text-muted' : 'text-err'}`}>
         {it.ok ? '✓' : '✗'} {it.seconds.toFixed(1)} s · {it.turns} Schritte · {it.outTokens} Tokens{it.tps ? ` · ≈${it.tps} tok/s` : ''}{it.message ? ` · ${it.message}` : ''}
       </div>
     );
-    case 'error': return <div className="my-2 text-sm text-warn">⚠ {it.text}</div>;
+    case 'error': return <div className="my-2 text-sm text-warn anim-hoch">⚠ {it.text}</div>;
   }
 }
 

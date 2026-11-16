@@ -15,6 +15,7 @@ import type { Paket } from './protocol.js';
 
 const ORDNER = join(DATA_DIR, 'bildki');
 const VIDEO_ORDNER = join(DATA_DIR, 'videoki');
+const VORSCHAU = join(DATA_DIR, 'bildvorschau', 'live.png');
 interface Datei { name: string; url: string; ordner: string }
 const DATEIEN: Datei[] = [
   { name: 'z_image_turbo-Q4_K.gguf', url: 'https://huggingface.co/leejet/Z-Image-Turbo-GGUF/resolve/main/z_image_turbo-Q4_K.gguf', ordner: ORDNER },
@@ -160,10 +161,22 @@ async function entladeOllama() {
 }
 
 /** Startet sd(-cli).exe, meldet Fortschritt (Schritt x/y) und wartet auf die Ausgabedatei. */
-async function fuehreAus(exe: string, args: string[], ziel: string, schritte: number, art: string) {
+async function fuehreAus(exe: string, args: string[], ziel: string, schritte: number, art: string, vorschau?: string) {
   erzeugt = { laeuft: true, schritt: 0, schritte, text: 'Speicher wird freigemacht …' };
   bildEvents.emit('status');
   await entladeOllama();
+  // Live-Zwischenbild: sd.cpp überschreibt die Vorschau-PNG nach jedem Schritt (--preview proj, kostet gemessen 0–3 %)
+  let vorschauZeit = 0;
+  const vorschauBlick = vorschau ? setInterval(() => {
+    try {
+      if (!existsSync(vorschau)) return;
+      const t = statSync(vorschau).mtimeMs;
+      if (t > vorschauZeit && statSync(vorschau).size > 0) {
+        vorschauZeit = t;
+        bildEvents.emit('vorschau', { pfad: vorschau, zeit: Date.now(), schritt: erzeugt.schritt, schritte: erzeugt.schritte });
+      }
+    } catch { /* Datei wird gerade geschrieben */ }
+  }, 200) : undefined;
   try {
     await new Promise<void>((res, rej) => {
       const p = spawn(exe, args, { cwd: dirname(exe), windowsHide: true });
@@ -197,6 +210,8 @@ async function fuehreAus(exe: string, args: string[], ziel: string, schritte: nu
     if (!statSync(ziel).size) throw new Error('Leere Ausgabedatei');
     return ziel;
   } finally {
+    clearInterval(vorschauBlick);
+    if (vorschau) { try { rmSync(vorschau, { force: true }); } catch { /* egal */ } }
     erzeugt = { laeuft: false, schritt: 0, schritte: 0, text: '' };
     bildEvents.emit('status');
   }
@@ -224,8 +239,11 @@ export async function erzeugeBild(o: { prompt: string; breite?: number; hoehe?: 
     ...(o.loraOrdner ? ['--lora-model-dir', o.loraOrdner] : []),
     // Bild bearbeiten: vorhandenes Bild als Ausgang, Stärke = wie stark es verändert wird (0,2 wenig … 0,9 fast neu)
     ...(o.startbild && existsSync(o.startbild) ? ['-i', o.startbild, '--strength', String(Math.max(0.1, Math.min(0.95, o.staerke ?? 0.6)))] : []),
+    // Zwischenbild nach jedem Schritt (128 px, praktisch ohne Zeitverlust) – die UI lässt das Bild daraus „entstehen“
+    '--preview', 'proj', '--preview-interval', '1', '--preview-path', VORSCHAU,
   ];
-  return fuehreAus(exe, args, ziel, schritte, o.startbild ? 'Bearbeiten' : 'Bild');
+  mkdirSync(dirname(VORSCHAU), { recursive: true });
+  return fuehreAus(exe, args, ziel, schritte, o.startbild ? 'Bearbeiten' : 'Bild', VORSCHAU);
 }
 
 /** Erzeugt ein Video (WebM) mit Wan 2.2 TI2V 5B – Text→Video oder Bild→Video (startbild). */

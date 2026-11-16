@@ -152,7 +152,7 @@ export function ChatTab() {
                 </div>
               )}
               {nachrichten.map((n, i) => n.rolle === 'user' ? (
-                <div key={i} className="my-4 flex flex-col items-end gap-1.5">
+                <div key={i} className="my-4 flex flex-col items-end gap-1.5 anim-hoch">
                   {n.bilder?.length ? <div className="flex gap-1.5 flex-wrap justify-end">{n.bilder.map((b) => <img key={b} src={dateiUrl(b)} alt="" className="h-28 rounded-xl border border-line" />)}</div> : null}
                   {n.text && <div className="max-w-[85%] bg-user rounded-2xl px-4 py-2.5 whitespace-pre-wrap">{n.text}</div>}
                 </div>
@@ -177,7 +177,7 @@ export function ChatTab() {
                   <Werkzeuge liste={live.werkzeuge} />
                   <Bilder liste={live.bilder} />
                   {live.text
-                    ? <AntwortText id={`chat:${id}:${nachrichten.length}`} text={ohneFremdbilder(live.text)} />
+                    ? <div className="anim-cursor"><AntwortText id={`chat:${id}:${nachrichten.length}`} text={ohneFremdbilder(live.text)} /></div>
                     : <div className="my-3 flex items-center gap-2 text-accent text-sm"><Maskottchen groesse={20} arbeitet />{live.werkzeuge.some((w) => w.laeuft) ? 'arbeitet …' : live.denken ? 'denkt nach …' : 'schreibt …'}</div>}
                 </div>
               )}

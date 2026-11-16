@@ -148,6 +148,7 @@ export type ServerMsg =
   | { type: 'bilder'; bilder: GalerieBild[] }
   | { type: 'artefakte'; liste: Artefakt[] }
   | { type: 'blenderLive'; projekt: string; pfad: string; zeit: number }
+  | { type: 'bildVorschau'; pfad: string; zeit: number; schritt: number; schritte: number }
   | { type: 'dauerlaeufe'; liste: Dauerlauf[] }
   /** original = gewählte Datei, kopie = Kopie in ~/.airis/anhaenge (für Vorschau und Chat-Bilder) */
   | { type: 'dateiGewaehlt'; zweck: string; original: string; kopie: string }

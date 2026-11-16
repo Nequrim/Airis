@@ -28,7 +28,7 @@ export function LiveModell({ projekt, arbeitet }: { projekt: string | null; arbe
     </button>
   );
   return (
-    <div className={`absolute right-4 bottom-4 z-20 karte !p-0 overflow-hidden shadow-xl max-w-[calc(100%-2rem)] ${gross ? 'w-[min(720px,70%)]' : 'w-[340px]'}`}>
+    <div key={live.zeit} className={`anim-aufleuchten absolute right-4 bottom-4 z-20 karte !p-0 overflow-hidden shadow-xl max-w-[calc(100%-2rem)] ${gross ? 'w-[min(720px,70%)]' : 'w-[340px]'}`}>
       <div className="flex items-center gap-2 px-3 py-1.5 text-xs border-b border-line">
         {arbeitet ? <span className="flex items-center gap-1 text-err font-semibold"><span className="w-2 h-2 rounded-full bg-err animate-pulse" />LIVE</span> : <span className="text-muted">fertig</span>}
         <span className="text-muted">Schritt {live.schritte} · {uhr}</span>

@@ -98,7 +98,7 @@ export function KidModelle({ z, aktualisieren }: { z: Zustand | null; aktualisie
                   <div className="klein mt-1">{k.groesse} · {k.info}</div>
                   {dl && (
                     <div className="mt-2">
-                      <div className="h-1.5 bg-panel rounded-full overflow-hidden"><div className="h-full bg-accent" style={{ width: dl.gesamt ? `${Math.round((dl.erledigt / dl.gesamt) * 100)}%` : '3%' }} /></div>
+                      <div className="h-1.5 bg-panel rounded-full overflow-hidden"><div className="h-full bg-accent anim-streifen transition-[width] duration-500" style={{ width: dl.gesamt ? `${Math.round((dl.erledigt / dl.gesamt) * 100)}%` : '3%' }} /></div>
                       <div className="klein mt-1">{dl.status === 'fehler' ? `⚠️ ${dl.text}` : `${dl.text}${dl.gesamt ? ` – ${gb(dl.erledigt)} / ${gb(dl.gesamt)}` : ''}`}
                         {dl.status === 'läuft' && <button className="underline ml-2" onClick={() => kidApi('/api/modell/abbrechen', { name: k.name })}>abbrechen</button>}</div>
                     </div>

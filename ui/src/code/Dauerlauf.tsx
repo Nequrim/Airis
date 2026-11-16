@@ -40,8 +40,8 @@ export function DauerlaufLeiste({ projekt, modell, busy }: { projekt: string | n
     <div className="space-y-2">
       {aktiv ? (
         <div className="karte !py-2 text-xs flex flex-wrap items-center gap-x-3 gap-y-1 !border-accent/50">
-          <span className="flex items-center gap-1.5 font-semibold text-accent"><span className="w-2 h-2 rounded-full bg-accent animate-pulse" />🌙 Dauerlauf</span>
-          <span>Runde {aktiv.runde}</span>
+          <span className="flex items-center gap-1.5 font-semibold text-accent"><span className="w-2 h-2 rounded-full bg-accent animate-pulse" /><span className="anim-atmen inline-block">🌙</span> Dauerlauf</span>
+          <span key={aktiv.runde} className="anim-plopp inline-block">Runde {aktiv.runde}</span>
           <span className="text-muted">seit {dauer(Date.now() - aktiv.start)} · bis {uhr(aktiv.bis)} Uhr</span>
           <span className="text-muted truncate max-w-[40%]" title={aktiv.ziel}>„{aktiv.ziel}“</span>
           <span className="flex-1" />

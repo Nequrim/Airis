@@ -1,10 +1,11 @@
 // Bilder-Modus: Bild aus Text (Serien mit Seeds), Galerie, große Ansicht, an Chat/Code schicken.
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { GalerieBild } from '../../../agent-host/src/protocol';
 import { socket } from '../lib/socket';
 import { useApp, dateiUrl, vor } from '../shell/app';
 import { useUi } from '../lib/ui';
 import { Maskottchen } from '../ui/Maskottchen';
+import { EntstehendesBild } from './EntstehendesBild';
 import { IBild, IVideo, IChat, ICode, IDownload, IMuell, INochmal, IOrdner, IPfeilHoch, IPfeilLinks, IPfeilRechts, IStift, IX } from '../ui/icons';
 
 const FORMATE = [
@@ -38,6 +39,11 @@ export function BilderTab() {
   const [startbild, setStartbild] = useState<string | null>(null);
   const [bearbeiten, setBearbeiten] = useState<string | null>(null);
   const [staerke, setStaerke] = useState(0.65);
+  const [laufFormat, setLaufFormat] = useState({ b: 1024, h: 1024, video: false });
+  // Neu fertige Bilder: kurz in der Entstehungs-Karte enthüllen, dann „ploppt“ es in die Galerie
+  const [fertigBild, setFertigBild] = useState<string | null>(null);
+  const [neuDatei, setNeuDatei] = useState<string | null>(null);
+  const bekannt = useRef<Set<string> | null>(null);
 
   useEffect(() => socket.on((m) => {
     if (m.type === 'bildFertig' && m.fehler) ui.toast(m.fehler, true);
@@ -49,11 +55,13 @@ export function BilderTab() {
     if (!p.trim()) return;
     if (art === 'video') {
       const vf = VIDEO_FORMATE.find((x) => x.id === vFormat) ?? VIDEO_FORMATE[0];
+      setLaufFormat({ b: vf.b, h: vf.h, video: true });
       socket.send({ type: 'videoSerie', prompt: p.trim(), anzahl: Math.min(n, 4), breite: vf.b, hoehe: vf.h, frames, seed: s ?? (seed.trim() ? Number(seed) : undefined), startbild: startbild ?? undefined });
       return;
     }
     const fm = FORMATE.find((x) => x.id === f) ?? FORMATE[0];
     const quelle = bearbeiten ? app.bilder.find((b) => b.datei === bearbeiten) : undefined;
+    setLaufFormat({ b: quelle?.breite ?? fm.b, h: quelle?.hoehe ?? fm.h, video: false });
     socket.send({ type: 'bildSerie', prompt: p.trim(), anzahl: n, breite: quelle?.breite ?? fm.b, hoehe: quelle?.hoehe ?? fm.h, schritte: bearbeiten ? Math.max(schritte, 12) : schritte, seed: s ?? (seed.trim() ? Number(seed) : undefined), startbild: bearbeiten ?? undefined, staerke: bearbeiten ? staerke : undefined });
   };
   const wiederverwenden = (b: GalerieBild) => {
@@ -74,6 +82,19 @@ export function BilderTab() {
   };
 
   const bilder = app.bilder;
+  useEffect(() => {
+    const jetzt = new Set(bilder.map((b) => b.datei));
+    const vorher = bekannt.current;
+    bekannt.current = jetzt;
+    if (!vorher) return;
+    const neu = bilder.find((b) => !vorher.has(b.datei));
+    if (!neu) return;
+    setNeuDatei(neu.datei);
+    if (istVideo(neu)) return;
+    setFertigBild(neu.datei);
+    const t = setTimeout(() => setFertigBild(null), 1400);
+    return () => clearTimeout(t);
+  }, [bilder]);
   const aktiv = gross !== null ? bilder[gross] : null;
   useEffect(() => {
     if (gross === null) return;
@@ -108,7 +129,7 @@ export function BilderTab() {
             {inst.laeuft && st.paket === 'video' ? (
               <div className="karte text-left space-y-2">
                 <div className="text-sm">Lade {inst.datei} – {mb(inst.geladen)}{inst.gesamt ? ` / ${mb(inst.gesamt)}` : ''}</div>
-                <div className="h-1.5 bg-bg rounded overflow-hidden"><div className="h-full bg-accent" style={{ width: inst.gesamt ? `${(inst.geladen / inst.gesamt) * 100}%` : '3%' }} /></div>
+                <div className="h-1.5 bg-bg rounded overflow-hidden"><div className="h-full bg-accent anim-streifen transition-[width] duration-500" style={{ width: inst.gesamt ? `${(inst.geladen / inst.gesamt) * 100}%` : '3%' }} /></div>
                 <button className="btn-gefahr !py-0.5" onClick={() => socket.send({ type: 'bildAbbrechen' })}>Abbrechen</button>
               </div>
             ) : <button className="btn-primary !px-5 !py-2" disabled={inst.laeuft} onClick={() => socket.send({ type: 'paketInstallieren', paket: 'video' })}><IDownload />Video-KI installieren</button>}
@@ -123,7 +144,7 @@ export function BilderTab() {
             {inst.laeuft ? (
               <div className="karte text-left space-y-2">
                 <div className="text-sm">Lade {inst.datei} – {mb(inst.geladen)}{inst.gesamt ? ` / ${mb(inst.gesamt)}` : ''}</div>
-                <div className="h-1.5 bg-bg rounded overflow-hidden"><div className="h-full bg-accent" style={{ width: inst.gesamt ? `${(inst.geladen / inst.gesamt) * 100}%` : '3%' }} /></div>
+                <div className="h-1.5 bg-bg rounded overflow-hidden"><div className="h-full bg-accent anim-streifen transition-[width] duration-500" style={{ width: inst.gesamt ? `${(inst.geladen / inst.gesamt) * 100}%` : '3%' }} /></div>
                 <button className="btn-gefahr !py-0.5" onClick={() => socket.send({ type: 'bildAbbrechen' })}>Abbrechen</button>
               </div>
             ) : app.erwachsen
@@ -197,14 +218,9 @@ export function BilderTab() {
             </div>
           </div>
 
-          {(erz.laeuft || warte > 0) && (
-            <div className="max-w-3xl mx-auto mt-3 karte !py-2.5 flex items-center gap-3 text-sm">
-              <Maskottchen groesse={22} arbeitet />
-              <div className="flex-1">
-                <div>{erz.text || 'Startet …'}{warte > 1 ? <span className="text-muted"> · noch {warte - 1} in der Warteschlange</span> : null}</div>
-                <div className="h-1 bg-bg rounded overflow-hidden mt-1.5"><div className="h-full bg-accent transition-all" style={{ width: erz.schritte ? `${(erz.schritt / erz.schritte) * 100}%` : '4%' }} /></div>
-              </div>
-            </div>
+          {(erz.laeuft || warte > 0 || fertigBild) && (
+            <EntstehendesBild laeuft={erz.laeuft || warte > 0} text={erz.text} schritt={erz.schritt} schritte={erz.schritte} warte={warte}
+              breite={laufFormat.b} hoehe={laufFormat.h} video={laufFormat.video} fertigBild={erz.laeuft ? null : fertigBild} />
           )}
 
           {/* Galerie */}
@@ -216,7 +232,7 @@ export function BilderTab() {
           {!bilder.length && <div className="klein py-10 text-center">Noch keine Bilder. Beschreib oben dein erstes Bild.</div>}
           <div className="grid gap-3" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(190px, 1fr))' }}>
             {bilder.map((b, i) => (
-              <div key={b.datei} className="group relative rounded-xl overflow-hidden border border-line bg-panel aspect-square cursor-zoom-in" onClick={() => setGross(i)}>
+              <div key={b.datei} className={`group relative rounded-xl overflow-hidden border border-line bg-panel aspect-square cursor-zoom-in transition-transform hover:-translate-y-0.5 ${b.datei === neuDatei ? 'anim-plopp' : ''}`} onClick={() => setGross(i)}>
                 {istVideo(b)
                   ? <video src={dateiUrl(b.datei)} muted loop playsInline preload="metadata" className="w-full h-full object-cover" onMouseEnter={(e) => void e.currentTarget.play().catch(() => {})} onMouseLeave={(e) => e.currentTarget.pause()} />
                   : <img src={dateiUrl(b.datei)} alt={b.prompt} loading="lazy" className="w-full h-full object-cover transition-transform group-hover:scale-[1.03]" />}
