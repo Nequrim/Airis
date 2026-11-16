@@ -43,3 +43,4 @@ export const IPfeilRechts = svg(<path d="m9 6 6 6-6 6" />);
 export const ISchild = svg(<path d="M12 3.5 5 6v5.5c0 4.5 3 7.5 7 9 4-1.5 7-4.5 7-9V6l-7-2.5Z" />);
 export const IUpdate = svg(<><path d="M12 15V4M7.5 8.5 12 4l4.5 4.5" /><path d="M4.5 14v4a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2v-4" /></>);
 export const IKette = svg(<><rect x="3" y="9" width="9" height="6" rx="3" /><rect x="12" y="9" width="9" height="6" rx="3" /></>);
+export const IVideo = svg(<><rect x="3" y="6" width="13" height="12" rx="2.5" /><path d="m16 10.5 5-3v9l-5-3" /></>);

@@ -1,0 +1,89 @@
+// App-Einstellungen, die das Backend kennen muss (18+-Modus). Datei: ~/.airis/einstellungen.json
+import { readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { EventEmitter } from 'node:events';
+import { DATA_DIR, OLLAMA } from './env.js';
+import { maxKontext } from './system.js';
+import { MODELLE_18, modell18Fuer, type Modell18 } from './modelle18.js';
+import type { Aufwand, Einstellungen, PullStand } from './protocol.js';
+
+const DATEI = join(DATA_DIR, 'einstellungen.json');
+let stand: Einstellungen = (() => { try { return { erwachsen: false, bestaetigt: false, ...JSON.parse(readFileSync(DATEI, 'utf8')) }; } catch { return { erwachsen: false, bestaetigt: false }; } })();
+export const einstellungsEvents = new EventEmitter();
+
+export const einstellungen = () => stand;
+export function setzeErwachsen(an: boolean) {
+  stand = { ...stand, erwachsen: an, bestaetigt: stand.bestaetigt || an };
+  writeFileSync(DATEI, JSON.stringify(stand, null, 2));
+  einstellungsEvents.emit('aenderung');
+}
+
+async function namen(): Promise<Set<string>> {
+  try {
+    const r = await (await fetch(`${OLLAMA}/api/tags`)).json() as { models: { name: string }[] };
+    return new Set(r.models.flatMap((m) => [m.name, m.name.replace(/:latest$/, '')]));
+  } catch { return new Set(); }
+}
+
+/** Legt die lc18-Variante (Kontext = Modellmaximum) an, falls das Basismodell da ist. */
+async function variante(m: Modell18, vorhanden: Set<string>) {
+  if (vorhanden.has(m.variante)) return true;
+  if (!vorhanden.has(m.tag)) return false;
+  const max = await maxKontext(m.tag);
+  const r = await fetch(`${OLLAMA}/api/create`, { method: 'POST', body: JSON.stringify({ model: m.variante, from: m.tag, ...(max ? { parameters: { num_ctx: max } } : {}), stream: false }) });
+  return r.ok;
+}
+
+/** Stand der 18+-Modelle: welche Größen sind geladen. */
+export async function modelle18Stand(): Promise<Record<string, boolean>> {
+  const n = await namen();
+  return Object.fromEntries(Object.entries(MODELLE_18).map(([k, m]) => [k, n.has(m.variante) || n.has(m.tag)]));
+}
+
+/** Liefert das passende 18+-Modell (Variante) für den Aufwand oder wirft einen verständlichen Fehler. */
+export async function stelle18Bereit(aufwand: Aufwand): Promise<string> {
+  const m = modell18Fuer(aufwand);
+  const n = await namen();
+  if (await variante(m, n)) return m.variante;
+  throw new Error(`Das 18+-Modell „${m.name}“ (${m.gb} GB) für Aufwand „${aufwand}“ ist noch nicht geladen. Anpassungen → 18+-Modus → Laden.`);
+}
+
+// ---------- Herunterladen per ollama pull (mit Fortschritt) ----------
+const pulls = new Map<string, PullStand>();
+export const pullStaende = () => [...pulls.values()];
+
+export async function ladeModell(groesse: keyof typeof MODELLE_18) {
+  const m = MODELLE_18[groesse];
+  if (!m || pulls.get(m.tag)?.laeuft) return;
+  const s: PullStand = { tag: m.tag, groesse, laeuft: true, text: 'Startet …', geladen: 0, gesamt: 0 };
+  pulls.set(m.tag, s);
+  const melde = () => einstellungsEvents.emit('pull');
+  melde();
+  try {
+    const r = await fetch(`${OLLAMA}/api/pull`, { method: 'POST', body: JSON.stringify({ model: m.tag, stream: true }) });
+    if (!r.ok || !r.body) throw new Error(`Ollama: ${r.status}`);
+    const dec = new TextDecoder(); let puffer = ''; let zuletzt = 0;
+    for await (const stueck of r.body as unknown as AsyncIterable<Uint8Array>) {
+      puffer += dec.decode(stueck, { stream: true });
+      let nl: number;
+      while ((nl = puffer.indexOf('\n')) >= 0) {
+        const z = puffer.slice(0, nl).trim(); puffer = puffer.slice(nl + 1);
+        if (!z) continue;
+        const d = JSON.parse(z) as { status?: string; total?: number; completed?: number; error?: string };
+        if (d.error) throw new Error(d.error);
+        s.text = d.status ?? s.text;
+        if (d.total) { s.gesamt = d.total; s.geladen = d.completed ?? 0; }
+        if (Date.now() - zuletzt > 400) { zuletzt = Date.now(); melde(); }
+      }
+    }
+    s.text = 'Wird eingerichtet …'; melde();
+    await variante(m, await namen());
+    s.text = 'Fertig';
+  } catch (e) {
+    s.fehler = String((e as Error).message);
+  } finally {
+    s.laeuft = false;
+    melde();
+    einstellungsEvents.emit('modelle');
+  }
+}

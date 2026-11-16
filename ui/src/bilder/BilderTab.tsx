@@ -5,12 +5,15 @@ import { socket } from '../lib/socket';
 import { useApp, dateiUrl, vor } from '../shell/app';
 import { useUi } from '../lib/ui';
 import { Maskottchen } from '../ui/Maskottchen';
-import { IChat, ICode, IDownload, IMuell, INochmal, IOrdner, IPfeilHoch, IPfeilLinks, IPfeilRechts, IStift, IX } from '../ui/icons';
+import { IBild, IVideo, IChat, ICode, IDownload, IMuell, INochmal, IOrdner, IPfeilHoch, IPfeilLinks, IPfeilRechts, IStift, IX } from '../ui/icons';
 
 const FORMATE = [
   { id: '1:1', b: 1024, h: 1024 }, { id: '4:3', b: 1152, h: 896 }, { id: '3:4', b: 896, h: 1152 },
   { id: '16:9', b: 1344, h: 768 }, { id: '9:16', b: 768, h: 1344 },
 ];
+const VIDEO_FORMATE = [{ id: '16:9', b: 832, h: 480 }, { id: '9:16', b: 480, h: 832 }, { id: '1:1', b: 640, h: 640 }];
+const LAENGEN = [{ f: 33, t: '1,4 s' }, { f: 49, t: '2 s' }, { f: 81, t: '3,4 s' }];
+const istVideo = (b: GalerieBild) => b.art === 'video' || /\.(webm|avi|mp4)$/i.test(b.datei);
 const mb = (b: number) => `${(b / 1e6).toFixed(0)} MB`;
 
 /** Seitenverhältnis-Symbol */
@@ -29,6 +32,10 @@ export function BilderTab() {
   const [schritte, setSchritte] = useState(8);
   const [seed, setSeed] = useState('');
   const [gross, setGross] = useState<number | null>(null);
+  const [art, setArt] = useState<'bild' | 'video'>('bild');
+  const [vFormat, setVFormat] = useState('16:9');
+  const [frames, setFrames] = useState(49);
+  const [startbild, setStartbild] = useState<string | null>(null);
 
   useEffect(() => socket.on((m) => {
     if (m.type === 'bildFertig' && m.fehler) ui.toast(m.fehler, true);
@@ -37,8 +44,13 @@ export function BilderTab() {
   useEffect(() => { if (app.einfuegen?.ziel === 'bilder' && app.einfuegen.text) setPrompt(app.einfuegen.text); }, [app.einfuegen?.n]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const los = (p = prompt, f = format, n = anzahl, s?: number) => {
-    const fm = FORMATE.find((x) => x.id === f) ?? FORMATE[0];
     if (!p.trim()) return;
+    if (art === 'video') {
+      const vf = VIDEO_FORMATE.find((x) => x.id === vFormat) ?? VIDEO_FORMATE[0];
+      socket.send({ type: 'videoSerie', prompt: p.trim(), anzahl: Math.min(n, 4), breite: vf.b, hoehe: vf.h, frames, seed: s ?? (seed.trim() ? Number(seed) : undefined), startbild: startbild ?? undefined });
+      return;
+    }
+    const fm = FORMATE.find((x) => x.id === f) ?? FORMATE[0];
     socket.send({ type: 'bildSerie', prompt: p.trim(), anzahl: n, breite: fm.b, hoehe: fm.h, schritte, seed: s ?? (seed.trim() ? Number(seed) : undefined) });
   };
   const wiederverwenden = (b: GalerieBild) => {
@@ -47,8 +59,13 @@ export function BilderTab() {
     setSchritte(b.schritte);
     setGross(null);
   };
+  const animieren = (b: GalerieBild) => {
+    setArt('video'); setStartbild(b.datei); setPrompt(b.prompt);
+    setVFormat(b.breite > b.hoehe ? '16:9' : b.breite < b.hoehe ? '9:16' : '1:1');
+    setGross(null);
+  };
   const loeschen = async (b: GalerieBild) => {
-    const ok = await ui.dialog<boolean>('Bild löschen?', 'Das Bild wird endgültig von der Festplatte gelöscht.', [{ text: 'Abbrechen', wert: false }, { text: 'Löschen', wert: true, art: 'gefahr' }]);
+    const ok = await ui.dialog<boolean>(istVideo(b) ? 'Video löschen?' : 'Bild löschen?', 'Die Datei wird endgültig von der Festplatte gelöscht.', [{ text: 'Abbrechen', wert: false }, { text: 'Löschen', wert: true, art: 'gefahr' }]);
     if (ok) { socket.send({ type: 'bildLoeschen', datei: b.datei }); setGross(null); }
   };
 
@@ -73,7 +90,27 @@ export function BilderTab() {
   return (
     <div className="h-full overflow-y-auto">
       <div className="max-w-5xl mx-auto px-5 py-6">
-        {!st.installiert ? (
+        <div className="flex justify-center mb-5">
+          <div className="flex items-center gap-0.5 bg-panel/70 rounded-xl p-0.5 border border-line/60">
+            <button className={`segment ${art === 'bild' ? 'segment-an' : ''}`} onClick={() => setArt('bild')}><IBild groesse={15} />Bild</button>
+            <button className={`segment ${art === 'video' ? 'segment-an' : ''}`} onClick={() => setArt('video')}><IVideo groesse={15} />Video</button>
+          </div>
+        </div>
+        {art === 'video' && !st.video?.installiert ? (
+          <div className="max-w-xl mx-auto mt-[8vh] text-center">
+            <Maskottchen groesse={56} className="mx-auto" />
+            <div className="text-2xl mt-5 mb-2 font-medium">Videos – komplett lokal</div>
+            <p className="text-sm text-muted mb-5">Einmalig wird die Video-KI geladen: Wan 2.2 TI2V 5B mit umT5-Text-Encoder (ca. {st.video?.groesseGB ?? 11} GB). Ein kurzes Video dauert auf deiner Grafikkarte einige Minuten.</p>
+            {inst.laeuft && st.paket === 'video' ? (
+              <div className="karte text-left space-y-2">
+                <div className="text-sm">Lade {inst.datei} – {mb(inst.geladen)}{inst.gesamt ? ` / ${mb(inst.gesamt)}` : ''}</div>
+                <div className="h-1.5 bg-bg rounded overflow-hidden"><div className="h-full bg-accent" style={{ width: inst.gesamt ? `${(inst.geladen / inst.gesamt) * 100}%` : '3%' }} /></div>
+                <button className="btn-gefahr !py-0.5" onClick={() => socket.send({ type: 'bildAbbrechen' })}>Abbrechen</button>
+              </div>
+            ) : <button className="btn-primary !px-5 !py-2" disabled={inst.laeuft} onClick={() => socket.send({ type: 'paketInstallieren', paket: 'video' })}><IDownload />Video-KI installieren</button>}
+            {inst.fehler && <div className="text-err text-sm mt-3">⚠ {inst.fehler}</div>}
+          </div>
+        ) : art === 'bild' && !st.installiert ? (
           <div className="max-w-xl mx-auto mt-[12vh] text-center">
             <Maskottchen groesse={56} className="mx-auto" />
             <div className="text-2xl mt-5 mb-2 font-medium">Bilder malen – komplett lokal</div>
@@ -89,13 +126,37 @@ export function BilderTab() {
             {inst.fehler && <div className="text-err text-sm mt-3">⚠ {inst.fehler}</div>}
           </div>
         ) : <>
+          {app.erwachsen && art === 'bild' && !st.erwachsenBereit && (
+            <div className="max-w-3xl mx-auto mb-3 karte !py-2.5 !border-err/50 flex items-center gap-3 text-sm">
+              <span className="flex-1">18+-Modus ist an, aber der ungefilterte Bild-Encoder fehlt noch (~2,5 GB).{inst.laeuft && st.paket === 'bild18' ? ` Lade … ${mb(inst.geladen)}${inst.gesamt ? ` / ${mb(inst.gesamt)}` : ''}` : ''}</span>
+              {!(inst.laeuft && st.paket === 'bild18') && <button className="btn" disabled={inst.laeuft} onClick={() => socket.send({ type: 'paketInstallieren', paket: 'bild18' })}><IDownload />Laden</button>}
+            </div>
+          )}
+          {art === 'video' && startbild && (
+            <div className="max-w-3xl mx-auto mb-2 flex items-center gap-2 text-sm text-muted">
+              <img src={dateiUrl(startbild)} alt="" className="h-10 w-10 object-cover rounded-md border border-line" />Startbild: Das Video beginnt mit diesem Bild.
+              <button className="chip !px-1.5" onClick={() => setStartbild(null)}><IX groesse={13} /></button>
+            </div>
+          )}
           {/* Eingabe im Claude-Stil */}
-          <div className="eingabefeld max-w-3xl mx-auto">
+          <div className={`eingabefeld max-w-3xl mx-auto ${app.erwachsen ? '!border-err/50' : ''}`}>
             <textarea value={prompt} onChange={(e) => setPrompt(e.target.value)} rows={2}
               onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); los(); } }}
-              placeholder="Beschreibe das Bild (Englisch klappt am besten), z. B. „a cozy cabin in a snowy forest at night, warm light, photorealistic“"
+              placeholder={art === 'video' ? 'Beschreibe Szene und Bewegung (Englisch klappt am besten), z. B. „waves rolling onto a beach at sunset, slow camera pan“' : 'Beschreibe das Bild (Englisch klappt am besten), z. B. „a cozy cabin in a snowy forest at night, warm light, photorealistic“'}
               className="w-full bg-transparent px-4 pt-3.5 pb-1 resize-none outline-none text-[14.5px] placeholder:text-muted/80" />
             <div className="flex flex-wrap items-center gap-1 px-2 pb-2">
+              {art === 'video' ? <>
+                <div className="flex items-center gap-0.5 bg-bg/60 rounded-lg p-0.5 mr-1">
+                  {VIDEO_FORMATE.map((f) => (
+                    <button key={f.id} title={`${f.b}×${f.h}`} onClick={() => setVFormat(f.id)} className={`segment !h-7 !px-2 ${vFormat === f.id ? 'segment-an' : ''}`}>
+                      <Rahmen b={f.b} h={f.h} an={vFormat === f.id} /><span className="text-[11.5px]">{f.id}</span>
+                    </button>
+                  ))}
+                </div>
+                <label className="chip" title="Videolänge (24 Bilder/s)">Länge
+                  <select value={frames} onChange={(e) => setFrames(+e.target.value)} className="bg-transparent text-fg outline-none">{LAENGEN.map((l) => <option key={l.f} value={l.f} className="bg-panel">{l.t}</option>)}</select>
+                </label>
+              </> : <>
               <div className="flex items-center gap-0.5 bg-bg/60 rounded-lg p-0.5 mr-1">
                 {FORMATE.map((f) => (
                   <button key={f.id} title={`${f.b}×${f.h}`} onClick={() => setFormat(f.id)} className={`segment !h-7 !px-2 ${format === f.id ? 'segment-an' : ''}`}>
@@ -103,12 +164,13 @@ export function BilderTab() {
                   </button>
                 ))}
               </div>
-              <label className="chip" title="Anzahl Bilder (Serie mit verschiedenen Seeds)">Anzahl
-                <select value={anzahl} onChange={(e) => setAnzahl(+e.target.value)} className="bg-transparent text-fg outline-none">{[1, 2, 3, 4, 6, 8].map((n) => <option key={n} className="bg-panel">{n}</option>)}</select>
+              </>}
+              <label className="chip" title="Anzahl (Serie mit verschiedenen Seeds)">Anzahl
+                <select value={anzahl} onChange={(e) => setAnzahl(+e.target.value)} className="bg-transparent text-fg outline-none">{(art === 'video' ? [1, 2, 3, 4] : [1, 2, 3, 4, 6, 8]).map((n) => <option key={n} className="bg-panel">{n}</option>)}</select>
               </label>
-              <label className="chip" title="Mehr Schritte = mehr Details, dauert länger">Schritte
+              {art === 'bild' && <label className="chip" title="Mehr Schritte = mehr Details, dauert länger">Schritte
                 <select value={schritte} onChange={(e) => setSchritte(+e.target.value)} className="bg-transparent text-fg outline-none">{[4, 6, 8, 12, 16, 20].map((n) => <option key={n} className="bg-panel">{n}</option>)}</select>
-              </label>
+              </label>}
               <label className="chip" title="Fester Seed = reproduzierbar; leer = zufällig">Seed
                 <input value={seed} onChange={(e) => setSeed(e.target.value.replace(/\D/g, ''))} placeholder="zufällig" className="w-20 bg-transparent text-fg outline-none placeholder:text-muted/60" />
               </label>
@@ -129,17 +191,23 @@ export function BilderTab() {
           {/* Galerie */}
           <div className="flex items-center mt-8 mb-3">
             <div className="text-sm font-medium">Galerie</div>
-            <span className="klein ml-2">{bilder.length} Bilder</span>
+            <span className="klein ml-2">{bilder.filter((b) => !istVideo(b)).length} Bilder · {bilder.filter(istVideo).length} Videos</span>
+            {!app.erwachsen && app.versteckt > 0 && <span className="klein ml-auto">{app.versteckt} im 18+-Modus erstellte ausgeblendet</span>}
           </div>
           {!bilder.length && <div className="klein py-10 text-center">Noch keine Bilder. Beschreib oben dein erstes Bild.</div>}
           <div className="grid gap-3" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(190px, 1fr))' }}>
             {bilder.map((b, i) => (
               <div key={b.datei} className="group relative rounded-xl overflow-hidden border border-line bg-panel aspect-square cursor-zoom-in" onClick={() => setGross(i)}>
-                <img src={dateiUrl(b.datei)} alt={b.prompt} loading="lazy" className="w-full h-full object-cover transition-transform group-hover:scale-[1.03]" />
+                {istVideo(b)
+                  ? <video src={dateiUrl(b.datei)} muted loop playsInline preload="metadata" className="w-full h-full object-cover" onMouseEnter={(e) => void e.currentTarget.play().catch(() => {})} onMouseLeave={(e) => e.currentTarget.pause()} />
+                  : <img src={dateiUrl(b.datei)} alt={b.prompt} loading="lazy" className="w-full h-full object-cover transition-transform group-hover:scale-[1.03]" />}
+                {istVideo(b) && <span className="absolute top-2 left-2 pille !bg-black/60 !text-white !border-white/20">Video</span>}
+                {b.erwachsen && <span className="absolute top-2 right-2 pille !bg-err/80 !text-white !border-err">18+</span>}
                 <div className="absolute inset-x-0 bottom-0 p-2 bg-gradient-to-t from-black/80 to-transparent opacity-0 group-hover:opacity-100 transition-opacity">
                   <div className="text-[11.5px] text-white/90 line-clamp-2">{b.prompt}</div>
                   <div className="flex gap-1 mt-1.5" onClick={(e) => e.stopPropagation()}>
-                    <button className="chip !text-white/90 !px-1.5 hover:!bg-white/15" title="An Chat schicken" onClick={() => app.schickeAn('chat', { bild: b.datei })}><IChat groesse={14} /></button>
+                    {!istVideo(b) && <button className="chip !text-white/90 !px-1.5 hover:!bg-white/15" title="An Chat schicken" onClick={() => app.schickeAn('chat', { bild: b.datei })}><IChat groesse={14} /></button>}
+                    {!istVideo(b) && <button className="chip !text-white/90 !px-1.5 hover:!bg-white/15" title="Animieren (Bild → Video)" onClick={() => animieren(b)}><IVideo groesse={14} /></button>}
                     <button className="chip !text-white/90 !px-1.5 hover:!bg-white/15" title="An Code schicken" onClick={() => app.schickeAn('code', { bild: b.datei })}><ICode groesse={14} /></button>
                     <button className="chip !text-white/90 !px-1.5 hover:!bg-white/15" title="Prompt wiederverwenden" onClick={() => wiederverwenden(b)}><IStift groesse={14} /></button>
                     <button className="chip !text-white/90 !px-1.5 hover:!bg-white/15 ml-auto" title="Löschen" onClick={() => void loeschen(b)}><IMuell groesse={14} /></button>
@@ -157,7 +225,9 @@ export function BilderTab() {
           <button className="absolute left-3 top-1/2 -translate-y-1/2 rundknopf !w-10 !h-10 bg-white/10 text-white hover:bg-white/20" disabled={gross === 0}
             onClick={(e) => { e.stopPropagation(); setGross((g) => Math.max(0, (g ?? 0) - 1)); }}><IPfeilLinks /></button>
           <div className="flex-1 flex items-center justify-center p-10 min-w-0">
-            <img src={dateiUrl(aktiv.datei)} alt={aktiv.prompt} className="max-w-full max-h-full rounded-xl shadow-2xl" onClick={(e) => e.stopPropagation()} />
+            {istVideo(aktiv)
+              ? <video key={aktiv.datei} src={dateiUrl(aktiv.datei)} controls autoPlay loop className="max-w-full max-h-full rounded-xl shadow-2xl" onClick={(e) => e.stopPropagation()} />
+              : <img src={dateiUrl(aktiv.datei)} alt={aktiv.prompt} className="max-w-full max-h-full rounded-xl shadow-2xl" onClick={(e) => e.stopPropagation()} />}
           </div>
           <button className="absolute right-[340px] top-1/2 -translate-y-1/2 rundknopf !w-10 !h-10 bg-white/10 text-white hover:bg-white/20" disabled={gross === bilder.length - 1}
             onClick={(e) => { e.stopPropagation(); setGross((g) => Math.min(bilder.length - 1, (g ?? 0) + 1)); }}><IPfeilRechts /></button>
@@ -165,15 +235,16 @@ export function BilderTab() {
             <div className="flex items-center"><span className="font-medium">Bild</span><button className="ml-auto chip !px-1.5" onClick={() => setGross(null)}><IX /></button></div>
             <p className="text-fg/90 whitespace-pre-wrap">{aktiv.prompt}</p>
             <div className="klein space-y-0.5">
-              <div>{aktiv.breite} × {aktiv.hoehe} · {aktiv.schritte} Schritte</div>
+              <div>{istVideo(aktiv) ? `Video · ${aktiv.frames ?? '?'} Bilder · ` : ''}{aktiv.breite} × {aktiv.hoehe} · {aktiv.schritte} Schritte{aktiv.erwachsen ? ' · 18+' : ''}</div>
               <div>Seed {aktiv.seed}</div>
               <div>{vor(aktiv.erstellt)}</div>
             </div>
             <div className="grid gap-1.5 mt-2">
-              <button className="btn justify-start" onClick={() => app.schickeAn('chat', { bild: aktiv.datei })}><IChat />An Chat schicken</button>
+              {!istVideo(aktiv) && <button className="btn justify-start" onClick={() => app.schickeAn('chat', { bild: aktiv.datei })}><IChat />An Chat schicken</button>}
+              {!istVideo(aktiv) && <button className="btn justify-start" onClick={() => animieren(aktiv)}><IVideo />Animieren (Bild → Video)</button>}
               <button className="btn justify-start" onClick={() => app.schickeAn('code', { bild: aktiv.datei })}><ICode />An Code schicken (Pfad)</button>
               <button className="btn justify-start" onClick={() => wiederverwenden(aktiv)}><IStift />Prompt wiederverwenden</button>
-              <button className="btn justify-start" onClick={() => { los(aktiv.prompt, FORMATE.find((f) => f.b === aktiv.breite && f.h === aktiv.hoehe)?.id ?? '1:1', 4); setGross(null); }}><INochmal />4 Varianten davon</button>
+              {!istVideo(aktiv) && <button className="btn justify-start" onClick={() => { los(aktiv.prompt, FORMATE.find((f) => f.b === aktiv.breite && f.h === aktiv.hoehe)?.id ?? '1:1', 4); setGross(null); }}><INochmal />4 Varianten davon</button>}
               <button className="btn justify-start" title="Gleicher Seed + geänderter Prompt = ähnliches Bild mit deiner Änderung" onClick={() => { wiederverwenden(aktiv); setSeed(String(aktiv.seed)); }}><IStift />Mit diesem Seed abwandeln</button>
               <button className="btn justify-start" onClick={() => socket.send({ type: 'imOrdnerZeigen', pfad: aktiv.datei })}><IOrdner />Im Ordner zeigen</button>
               <button className="btn-gefahr justify-start" onClick={() => void loeschen(aktiv)}><IMuell />Löschen</button>

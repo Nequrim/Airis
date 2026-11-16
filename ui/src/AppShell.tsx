@@ -14,6 +14,7 @@ import { Artefakte } from './shell/Artefakte';
 import { SlaveAnzeige, SlaveProvider } from './code/SlaveMode';
 import { IBild, IChat, ICode, IPfote, IRakete, ISeitenleiste } from './ui/icons';
 import { socket } from './lib/socket';
+import { ErwachsenKnopf } from './settings/Erwachsen';
 
 const MODI: { id: Modus; name: string; icon: ReactNode }[] = [
   { id: 'chat', name: 'Chat', icon: <IChat groesse={15} /> },
@@ -66,6 +67,7 @@ function Huelle() {
         <div className="ml-2 text-[13px] text-muted truncate min-w-0">{app.titel}</div>
         <div className="ml-auto flex items-center gap-1.5">
           {!bereich && app.modus !== 'bilder' && <SlaveAnzeige />}
+          <ErwachsenKnopf />
           <button title="AIRIS-KID" onClick={() => app.setBereich(bereich === 'kid' ? null : 'kid')} className={`chip ${bereich === 'kid' ? '!bg-hover !text-fg' : ''}`}><IPfote groesse={15} />KID</button>
           <button title="Vorschau & Prozesse" onClick={() => app.setBereich(bereich === 'vorschau' ? null : 'vorschau')} className={`chip ${bereich === 'vorschau' ? '!bg-hover !text-fg' : ''}`}><IRakete groesse={15} />Vorschau</button>
         </div>

@@ -6,7 +6,10 @@ export interface ModelInfo { name: string; sizeGB: number; ctx: number | null; r
 export type Aufwand = 'niedrig' | 'mittel' | 'hoch' | 'max';
 export interface ChatInfo { id: string; titel: string; aktualisiert: number; modell?: string }
 export interface ChatNachricht { rolle: 'user' | 'assistant'; text: string; denken?: string; bilder?: string[]; tps?: number; sekunden?: number; modell?: string; fehler?: string }
-export interface GalerieBild { datei: string; prompt: string; seed: number; breite: number; hoehe: number; schritte: number; erstellt: number }
+export interface GalerieBild { datei: string; prompt: string; seed: number; breite: number; hoehe: number; schritte: number; erstellt: number; art?: 'bild' | 'video'; erwachsen?: boolean; frames?: number }
+export interface Einstellungen { erwachsen: boolean; bestaetigt: boolean }
+export interface PullStand { tag: string; groesse: string; laeuft: boolean; text: string; geladen: number; gesamt: number; fehler?: string }
+export type Paket = 'bild' | 'bild18' | 'video';
 export interface Artefakt { pfad: string; projekt: string; werkzeug: string; zeit: number }
 export interface SessionInfo { sessionId: string; title: string; updatedAt: number; cwd?: string }
 export interface StatusInfo {
@@ -53,7 +56,13 @@ export type ClientMsg =
   | { type: 'bildLoeschen'; datei: string }
   | { type: 'imOrdnerZeigen'; pfad: string }
   | { type: 'artefakte' }
-  | { type: 'dateiWaehlen'; zweck: string; nurBilder?: boolean };
+  | { type: 'dateiWaehlen'; zweck: string; nurBilder?: boolean }
+  // v0.4: 18+-Modus, Video
+  | { type: 'einstellungen' }
+  | { type: 'setzeErwachsen'; an: boolean }
+  | { type: 'modell18Laden'; groesse: 'klein' | 'mittel' | 'gross' }
+  | { type: 'paketInstallieren'; paket: Paket }
+  | { type: 'videoSerie'; prompt: string; anzahl: number; breite: number; hoehe: number; frames: number; seed?: number; startbild?: string };
 
 export interface ProzessInfo {
   id: string; titel: string; befehl: string; ordner: string; art: 'vorschau' | 'build';
@@ -66,6 +75,11 @@ export interface BildStatus {
   erzeugt: { laeuft: boolean; schritt: number; schritte: number; text: string };
   /** Bilder in der Galerie-Warteschlange (inkl. dem laufenden) */
   warteschlange?: number;
+  /** ungefilterter Text-Encoder für den 18+-Modus vorhanden */
+  erwachsenBereit?: boolean;
+  video?: { installiert: boolean; fehlend: string[]; groesseGB: number };
+  /** welches Paket gerade installiert wird */
+  paket?: Paket;
 }
 
 export type ServerMsg =
@@ -91,4 +105,5 @@ export type ServerMsg =
   | { type: 'bilder'; bilder: GalerieBild[] }
   | { type: 'artefakte'; liste: Artefakt[] }
   /** original = gewählte Datei, kopie = Kopie in ~/.airis/anhaenge (für Vorschau und Chat-Bilder) */
-  | { type: 'dateiGewaehlt'; zweck: string; original: string; kopie: string };
+  | { type: 'dateiGewaehlt'; zweck: string; original: string; kopie: string }
+  | { type: 'einstellungen'; einstellungen: Einstellungen; modelle18: Record<string, boolean>; pulls: PullStand[] };

@@ -6,7 +6,9 @@ import { z } from 'zod';
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
 import { starte, stoppe, liste } from './prozesse.js';
-import { erzeugeBild } from './bildki.js';
+import { erzeugeBild, bildStatus } from './bildki.js';
+import { pruefePrompt, ERWACHSEN_ZUSATZ } from './schutz.js';
+import { einstellungen } from './einstellungen.js';
 
 const text = (t: string, fehler = false) => ({ content: [{ type: 'text' as const, text: t }], isError: fehler });
 
@@ -93,7 +95,10 @@ export function airisTools(cwd: () => string) {
         { prompt: z.string().describe('Bildbeschreibung (englisch, detailliert)'), datei: z.string().describe('Zielpfad der PNG-Datei, relativ zum Projekt'), breite: z.number().optional(), hoehe: z.number().optional() },
         async (a) => {
           try {
-            const p = await erzeugeBild({ prompt: a.prompt, datei: resolve(cwd(), a.datei), breite: a.breite, hoehe: a.hoehe });
+            const grund = pruefePrompt(a.prompt);
+            if (grund) throw new Error(grund);
+            const erw = einstellungen().erwachsen;
+            const p = await erzeugeBild({ prompt: erw ? a.prompt + ERWACHSEN_ZUSATZ : a.prompt, datei: resolve(cwd(), a.datei), breite: a.breite, hoehe: a.hoehe, erwachsen: erw && bildStatus().erwachsenBereit });
             return text(`✅ Bild gespeichert: ${p}`);
           } catch (e) { return text(String((e as Error).message), true); }
         }),

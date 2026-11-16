@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { DATA_DIR, OLLAMA } from './env.js';
 import { faehigkeiten, maxKontext } from './system.js';
 import type { Aufwand, ChatInfo, ChatNachricht, ServerMsg } from './protocol.js';
+import { ERWACHSEN_SYSTEM } from './schutz.js';
 
 const ORDNER = join(DATA_DIR, 'chats');
 mkdirSync(ORDNER, { recursive: true });
@@ -41,7 +42,7 @@ const SYSTEM = [
 
 const kontextCache = new Map<string, number | null>();
 async function kontextFuer(modell: string): Promise<number | undefined> {
-  if (modell.startsWith('lc-')) return undefined;                   // AIRIS-Varianten haben das Maximum schon eingebaut
+  if (/^lc(18)?-/.test(modell)) return undefined;                   // AIRIS-Varianten haben das Maximum schon eingebaut
   if (!kontextCache.has(modell)) kontextCache.set(modell, await maxKontext(modell));
   return kontextCache.get(modell) ?? undefined;
 }
@@ -55,7 +56,7 @@ const laufend = new Map<string, AbortController>();
 export function chatStopp(id: string) { laufend.get(id)?.abort(); }
 
 export async function chatSenden(
-  o: { id: string; text: string; modell: string; aufwand: Aufwand; bilder?: string[]; neuErzeugen?: boolean },
+  o: { id: string; text: string; modell: string; aufwand: Aufwand; bilder?: string[]; neuErzeugen?: boolean; erwachsen?: boolean },
   senden: (m: ServerMsg) => void,
 ) {
   if (laufend.has(o.id)) throw new Error('In diesem Chat läuft schon eine Antwort.');
@@ -72,7 +73,8 @@ export async function chatSenden(
   const sieht = faehigkeiten(o.modell).includes('vision');
   const denkt = faehigkeiten(o.modell).includes('thinking');
   const nachrichten = [
-    { role: 'system', content: SYSTEM },
+    { role: 'system', content: o.erwachsen ? `${SYSTEM}
+${ERWACHSEN_SYSTEM}` : SYSTEM },
     ...c.nachrichten.filter((n) => !n.fehler).map((n) => {
       const bilder = sieht && n.bilder ? n.bilder.map(bildBase64).filter((b): b is string => !!b) : [];
       return { role: n.rolle, content: n.text, ...(bilder.length ? { images: bilder } : {}) };

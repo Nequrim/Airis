@@ -2,6 +2,7 @@
 import { DesignEditor } from './DesignEditor';
 import { UpdatesBereich } from './Updates';
 import { BildKiBereich } from './BildKi';
+import { ErwachsenBereich } from './Erwachsen';
 
 export function EinstellungenTab() {
   return (
@@ -18,6 +19,10 @@ export function EinstellungenTab() {
         <section className="karte">
           <h2 className="font-semibold mb-2">🔄 Updates</h2>
           <UpdatesBereich />
+        </section>
+        <section className="karte !border-err/40">
+          <h2 className="font-semibold mb-2">18+-Modus</h2>
+          <ErwachsenBereich />
         </section>
         <section className="karte">
           <h2 className="font-semibold mb-2">🖼️ Bild-KI</h2>

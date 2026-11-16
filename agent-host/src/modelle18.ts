@@ -1,0 +1,20 @@
+// 18+-Modus: ungefilterte (abliterated) Qwen-3.5-Modelle, Größe nach Aufwand. Reine Daten/Logik ohne Node-Abhängigkeiten.
+import type { Aufwand } from './protocol.js';
+
+export interface Modell18 { tag: string; variante: string; name: string; gb: number }
+
+export const MODELLE_18: Record<'klein' | 'mittel' | 'gross', Modell18> = {
+  klein: { tag: 'huihui_ai/qwen3.5-abliterated:4B', variante: 'lc18-4b', name: 'Qwen3.5 abliterated 4B', gb: 3.4 },
+  mittel: { tag: 'huihui_ai/qwen3.5-abliterated:9b', variante: 'lc18-9b', name: 'Qwen3.5 abliterated 9B', gb: 6.6 },
+  gross: { tag: 'huihui_ai/qwen3.5-abliterated:35b-a3b', variante: 'lc18-35b', name: 'Qwen3.5 abliterated 35B-A3B', gb: 23 },
+};
+
+/** Aufwand → Modellgröße: Niedrig = 4B, Mittel = 9B, Hoch/Max = 35B. */
+export function modell18Fuer(aufwand: Aufwand): Modell18 {
+  return aufwand === 'niedrig' ? MODELLE_18.klein : aufwand === 'mittel' ? MODELLE_18.mittel : MODELLE_18.gross;
+}
+
+/** Welches Modell tatsächlich benutzt wird: im 18+-Modus automatisch die abliterated Variante. */
+export function effektivesModell(gewaehlt: string, aufwand: Aufwand, erwachsen: boolean): string {
+  return erwachsen ? modell18Fuer(aufwand).variante : gewaehlt;
+}

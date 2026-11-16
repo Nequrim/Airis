@@ -4,7 +4,8 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync
 import { join, resolve } from 'node:path';
 import { EventEmitter } from 'node:events';
 import { DATA_DIR } from './env.js';
-import { erzeugeBild } from './bildki.js';
+import { erzeugeBild, erzeugeVideo } from './bildki.js';
+import { pruefePrompt, ERWACHSEN_ZUSATZ } from './schutz.js';
 import type { Artefakt, GalerieBild } from './protocol.js';
 import { seedsFuer } from './seeds.js';
 
@@ -28,19 +29,34 @@ export function bildLoeschen(datei: string) {
   const p = resolve(datei);
   if (!p.toLowerCase().startsWith(resolve(BILDER).toLowerCase())) throw new Error('Nur Bilder aus der Galerie können gelöscht werden.');
   rmSync(p, { force: true });
-  rmSync(p.replace(/\.png$/i, '.json'), { force: true });
+  rmSync(p.replace(/.(png|webm|avi)$/i, '.json'), { force: true });
   galerieEvents.emit('bilder');
 }
 
-interface Auftrag { prompt: string; breite: number; hoehe: number; schritte: number; seed: number }
+interface Auftrag { art: 'bild' | 'video'; prompt: string; breite: number; hoehe: number; schritte: number; seed: number; erwachsen: boolean; frames?: number; startbild?: string }
 const schlange: Auftrag[] = [];
 let laeuft = false;
 export const warteschlange = () => schlange.length + (laeuft ? 1 : 0);
 
+/** Prüft den Prompt (fester Schutz) und hängt im 18+-Modus den Erwachsenen-Zusatz an. */
+function vorbereiten(prompt: string, erwachsen: boolean): string {
+  const p = prompt.trim();
+  if (!p) throw new Error('Bitte beschreibe, was entstehen soll.');
+  const grund = pruefePrompt(p);
+  if (grund) throw new Error(grund);
+  return erwachsen ? p + ERWACHSEN_ZUSATZ : p;
+}
 
-export function bildSerie(o: { prompt: string; anzahl: number; breite: number; hoehe: number; schritte?: number; seed?: number }) {
-  if (!o.prompt.trim()) throw new Error('Bitte beschreibe das Bild.');
-  for (const seed of seedsFuer(o.anzahl, o.seed)) schlange.push({ prompt: o.prompt.trim(), breite: o.breite, hoehe: o.hoehe, schritte: o.schritte ?? 8, seed });
+export function bildSerie(o: { prompt: string; anzahl: number; breite: number; hoehe: number; schritte?: number; seed?: number }, erwachsen: boolean) {
+  const prompt = vorbereiten(o.prompt, erwachsen);
+  for (const seed of seedsFuer(o.anzahl, o.seed)) schlange.push({ art: 'bild', prompt, breite: o.breite, hoehe: o.hoehe, schritte: o.schritte ?? 8, seed, erwachsen });
+  galerieEvents.emit('status');
+  void abarbeiten();
+}
+
+export function videoSerie(o: { prompt: string; anzahl: number; breite: number; hoehe: number; frames: number; seed?: number; startbild?: string }, erwachsen: boolean) {
+  const prompt = vorbereiten(o.prompt, erwachsen);
+  for (const seed of seedsFuer(Math.min(4, o.anzahl), o.seed)) schlange.push({ art: 'video', prompt, breite: o.breite, hoehe: o.hoehe, schritte: 20, seed, erwachsen, frames: o.frames, startbild: o.startbild });
   galerieEvents.emit('status');
   void abarbeiten();
 }
@@ -53,11 +69,16 @@ async function abarbeiten() {
       const a = schlange.shift()!;
       galerieEvents.emit('status');
       const stempel = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
-      const ziel = join(BILDER, `${stempel}_${a.seed}.png`);
+      const ziel = join(BILDER, `${stempel}_${a.seed}.${a.art === 'video' ? 'webm' : 'png'}`);
       try {
-        const datei = await erzeugeBild({ prompt: a.prompt, breite: a.breite, hoehe: a.hoehe, schritte: a.schritte, seed: a.seed, datei: ziel });
-        const meta: GalerieBild = { datei, prompt: a.prompt, seed: a.seed, breite: a.breite, hoehe: a.hoehe, schritte: a.schritte, erstellt: Date.now() };
-        writeFileSync(datei.replace(/\.png$/i, '.json'), JSON.stringify(meta, null, 2));
+        const datei = a.art === 'video'
+          ? await erzeugeVideo({ prompt: a.prompt, breite: a.breite, hoehe: a.hoehe, frames: a.frames ?? 49, seed: a.seed, startbild: a.startbild, schritte: a.schritte, datei: ziel })
+          : await erzeugeBild({ prompt: a.prompt, breite: a.breite, hoehe: a.hoehe, schritte: a.schritte, seed: a.seed, datei: ziel, erwachsen: a.erwachsen });
+        const meta: GalerieBild = {
+          datei, prompt: a.prompt.replace(ERWACHSEN_ZUSATZ, ''), seed: a.seed, breite: a.breite, hoehe: a.hoehe, schritte: a.schritte, erstellt: Date.now(),
+          art: a.art, ...(a.erwachsen ? { erwachsen: true } : {}), ...(a.frames ? { frames: a.frames } : {}),
+        };
+        writeFileSync(datei.replace(/.(png|webm)$/i, '.json'), JSON.stringify(meta, null, 2));
         galerieEvents.emit('fertig', datei);
       } catch (e) {
         schlange.length = 0;                       // bei Fehler (z. B. nicht installiert) die Serie abbrechen

@@ -6,6 +6,7 @@ import { claudeEnv, TOOLS, LOCAL_PROMPT_APPEND } from './env.js';
 import { airisTools } from './tools.js';
 import type { Aufwand, PermissionMode, ServerMsg } from './protocol.js';
 import { merkeArtefakte } from './galerie.js';
+import { ERWACHSEN_SYSTEM } from './schutz.js';
 
 const DENKBUDGET: Record<Exclude<Aufwand, 'niedrig'>, number> = { mittel: 4096, hoch: 16384, max: 32768 };
 
@@ -25,7 +26,7 @@ export class SessionManager {
 
   isRunning(key: string) { return this.running.has(key); }
 
-  async run(opts: { key: string; cwd: string; text: string; model: string; mode: PermissionMode; resume?: string; effort?: Aufwand }) {
+  async run(opts: { key: string; cwd: string; text: string; model: string; mode: PermissionMode; resume?: string; effort?: Aufwand; erwachsen?: boolean }) {
     const { key } = opts;
     if (this.running.has(key)) { this.send({ type: 'error', message: 'Es läuft bereits eine Anfrage in diesem Chat.' }); return; }
     const abort = new AbortController();
@@ -50,7 +51,8 @@ export class SessionManager {
         // Aufwand → Denkbudget (Ollama reicht das als „think“ an qwen3.x weiter; niedrig = gar nicht denken)
         ...(opts.effort === 'niedrig' ? { thinking: { type: 'disabled' as const } }
           : opts.effort ? { maxThinkingTokens: DENKBUDGET[opts.effort] } : {}),
-        systemPrompt: { type: 'preset', preset: 'claude_code', append: LOCAL_PROMPT_APPEND },
+        systemPrompt: { type: 'preset', preset: 'claude_code', append: opts.erwachsen ? `${LOCAL_PROMPT_APPEND}
+${ERWACHSEN_SYSTEM}` : LOCAL_PROMPT_APPEND },
         canUseTool: (toolName, input, { signal }) => this.ask(key, opts.cwd, toolName, input, signal),
       },
     });

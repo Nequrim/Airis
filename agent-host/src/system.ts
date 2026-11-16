@@ -60,7 +60,7 @@ async function tags() {
 const ctxCache = new Map<string, number | null>();
 const capCache = new Map<string, string[]>();
 /** Fähigkeiten laut Ollama (completion, tools, thinking, vision …). */
-export function faehigkeiten(model: string) { return capCache.get(model) ?? []; }
+export function faehigkeiten(model: string) { return capCache.get(model) ?? capCache.get(`${model}:latest`) ?? capCache.get(model.replace(/:latest$/, "")) ?? []; }
 
 export async function listModels(): Promise<ModelInfo[]> {
   let models = await tags();

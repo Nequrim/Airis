@@ -4,7 +4,8 @@ import { readFileSync, writeFileSync, existsSync, statSync, readdirSync, createR
 import { execFile } from 'node:child_process';
 import { basename } from 'node:path';
 import { chatListe, chatVerlauf, chatSenden, chatStopp, chatUmbenennen, chatLoeschen } from './chat.js';
-import { bilderListe, bildSerie, bildLoeschen, warteschlange, galerieEvents, artefakteListe } from './galerie.js';
+import { bilderListe, bildSerie, videoSerie, bildLoeschen, warteschlange, galerieEvents, artefakteListe } from './galerie.js';
+import { einstellungen, setzeErwachsen, einstellungsEvents, modelle18Stand, stelle18Bereit, ladeModell, pullStaende } from './einstellungen.js';
 import { sep } from 'node:path';
 import { DATA_DIR, durchleiter } from './env.js';
 import { PROXY_PREFIX, leiteWeiter } from './proxy.js';
@@ -35,7 +36,7 @@ const UI_DIR = resolve(process.env.AIRIS_UI ?? join(dirname(fileURLToPath(import
 const MIME: Record<string, string> = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css',
   '.svg': 'image/svg+xml', '.json': 'application/json', '.woff2': 'font/woff2', '.png': 'image/png', '.jpg': 'image/jpeg',
-  '.webp': 'image/webp', '.gif': 'image/gif', '.ico': 'image/x-icon', '.wasm': 'application/wasm',
+  '.webp': 'image/webp', '.webm': 'video/webm', '.avi': 'video/x-msvideo', '.mp4': 'video/mp4', '.gif': 'image/gif', '.ico': 'image/x-icon', '.wasm': 'application/wasm',
   '.task': 'application/octet-stream', '.tflite': 'application/octet-stream',
 };
 
@@ -159,6 +160,12 @@ galerieEvents.on('status', bildMelden);
 galerieEvents.on('bilder', () => broadcast({ type: 'bilder', bilder: bilderListe() }));
 galerieEvents.on('fertig', (datei: string) => broadcast({ type: 'bildFertig', datei }));
 galerieEvents.on('fehler', (fehler: string) => broadcast({ type: 'bildFertig', fehler }));
+const einstellungsNachricht = async (): Promise<ServerMsg> => ({ type: 'einstellungen', einstellungen: einstellungen(), modelle18: await modelle18Stand(), pulls: pullStaende() });
+let pullTimer: NodeJS.Timeout | undefined;
+const einstellungenMelden = () => { clearTimeout(pullTimer); pullTimer = setTimeout(() => void einstellungsNachricht().then(broadcast), 200); };
+einstellungsEvents.on('aenderung', einstellungenMelden);
+einstellungsEvents.on('pull', () => broadcast({ type: 'einstellungen', einstellungen: einstellungen(), modelle18: {}, pulls: pullStaende() }));
+einstellungsEvents.on('modelle', () => { einstellungenMelden(); void listModels().then((models) => broadcast({ type: 'models', models })); });
 galerieEvents.on('artefakte', () => broadcast({ type: 'artefakte', liste: artefakteListe() }));
 
 wss.on('connection', (ws) => {
@@ -186,15 +193,33 @@ wss.on('connection', (ws) => {
         case 'removeProject': setProjects(getProjects().filter((p) => p !== m.path)); return reply({ type: 'projects', projects: getProjects() });
         case 'listSessions': return reply(await sitzungen(m.cwd));
         case 'loadSession': return reply({ type: 'history', sessionId: m.sessionId, messages: await getSessionMessages(m.sessionId, { dir: m.cwd }) });
-        case 'send': void sessions.run(m); return;
+        case 'send': {
+          const erw = einstellungen().erwachsen;
+          let model = m.model;
+          if (erw) { try { model = await stelle18Bereit(m.effort ?? 'mittel'); } catch (e) { broadcast({ type: 'turnEnd', key: m.key, error: String((e as Error).message) }); return; } }
+          void sessions.run({ ...m, model, erwachsen: erw });
+          return;
+        }
         case 'chatListe': return reply({ type: 'chatListe', chats: chatListe() });
         case 'chatLaden': return reply({ type: 'chatVerlauf', id: m.id, nachrichten: chatVerlauf(m.id) });
-        case 'chatSenden': void chatSenden(m, broadcast).catch((e) => reply({ type: 'chatEnde', id: m.id, fehler: String(e.message) })); return;
+        case 'chatSenden': {
+          const erw = einstellungen().erwachsen;
+          void (async () => {
+            const modell = erw ? await stelle18Bereit(m.aufwand) : m.modell;
+            await chatSenden({ ...m, modell, erwachsen: erw }, broadcast);
+          })().catch((e) => reply({ type: 'chatEnde', id: m.id, fehler: String(e.message) }));
+          return;
+        }
         case 'chatStopp': chatStopp(m.id); return;
         case 'chatUmbenennen': chatUmbenennen(m.id, m.titel); return reply({ type: 'chatListe', chats: chatListe() });
         case 'chatLoeschen': chatLoeschen(m.id); return reply({ type: 'chatListe', chats: chatListe() });
         case 'bilderListe': return reply({ type: 'bilder', bilder: bilderListe() });
-        case 'bildSerie': bildSerie(m); return;
+        case 'bildSerie': try { bildSerie(m, einstellungen().erwachsen); } catch (e) { reply({ type: 'bildFertig', fehler: String((e as Error).message) }); } return;
+        case 'videoSerie': try { videoSerie(m, einstellungen().erwachsen); } catch (e) { reply({ type: 'bildFertig', fehler: String((e as Error).message) }); } return;
+        case 'einstellungen': return reply(await einstellungsNachricht());
+        case 'setzeErwachsen': setzeErwachsen(m.an); return;
+        case 'modell18Laden': void ladeModell(m.groesse); return;
+        case 'paketInstallieren': void installiere(m.paket); return;
         case 'bildLoeschen': bildLoeschen(m.datei); return;
         case 'artefakte': return reply({ type: 'artefakte', liste: artefakteListe() });
         case 'imOrdnerZeigen': {

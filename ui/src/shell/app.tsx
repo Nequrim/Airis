@@ -1,6 +1,6 @@
 // Gemeinsamer App-Zustand für Hülle, Seitenleiste und die drei Modi (Chat · Code · Bilder).
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import type { Artefakt, Aufwand, BildStatus, ChatInfo, GalerieBild, ModelInfo, SessionInfo, StatusInfo } from '../../../agent-host/src/protocol';
+import type { Artefakt, Aufwand, BildStatus, ChatInfo, Einstellungen, GalerieBild, ModelInfo, PullStand, SessionInfo, StatusInfo } from '../../../agent-host/src/protocol';
 import { socket } from '../lib/socket';
 
 export type Modus = 'chat' | 'code' | 'bilder';
@@ -28,6 +28,11 @@ interface AppKontext {
   maxTps: number; meldeTps: (tps: number) => void;
   /** Titel des aktuell offenen Gesprächs (für die Titelzeile) */
   titel: string;
+  /** 18+-Modus */
+  erwachsen: boolean; bestaetigt: boolean; setzeErwachsen: (an: boolean) => void;
+  modelle18: Record<string, boolean>; pulls: PullStand[];
+  /** Anzahl im 18+-Modus erstellter Bilder/Videos, die gerade ausgeblendet sind */
+  versteckt: number;
 }
 const Ctx = createContext<AppKontext>(null!);
 export const useApp = () => useContext(Ctx);
@@ -52,6 +57,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [artefakte, setArtefakte] = useState<Artefakt[]>([]);
   const [einfuegen, setEinfuegen] = useState<Einfuegen | null>(null);
   const [maxTps, setMaxTps] = useState(() => lies('airis.maxTps', 60));
+  const [einst, setEinst] = useState<Einstellungen>({ erwachsen: false, bestaetigt: false });
+  const [modelle18, setModelle18] = useState<Record<string, boolean>>({});
+  const [pulls, setPulls] = useState<PullStand[]>([]);
   const projektRef = useRef(projekt); projektRef.current = projekt;
 
   const setModus = useCallback((m: Modus) => { setModusRoh(m); setBereich(null); schreib('airis.modus', m); }, []);
@@ -61,7 +69,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     const offConn = socket.onConn((ok) => {
       setVerbunden(ok);
-      if (ok) for (const t of ['listModels', 'listProjects', 'status', 'chatListe', 'bilderListe', 'bildStatus', 'artefakte'] as const) socket.send({ type: t });
+      if (ok) for (const t of ['listModels', 'listProjects', 'status', 'chatListe', 'bilderListe', 'bildStatus', 'artefakte', 'einstellungen'] as const) socket.send({ type: t });
     });
     const off = socket.on((m) => {
       switch (m.type) {
@@ -79,6 +87,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         case 'bilder': setBilder(m.bilder); break;
         case 'bildStatus': setBildStatus(m.status); break;
         case 'artefakte': setArtefakte(m.liste); break;
+        case 'einstellungen': setEinst(m.einstellungen); setPulls(m.pulls); if (Object.keys(m.modelle18).length) setModelle18(m.modelle18); break;
         case 'turnEnd': if (projektRef.current) socket.send({ type: 'listSessions', cwd: projektRef.current }); break;
       }
     });
@@ -110,10 +119,16 @@ export function AppProvider({ children }: { children: ReactNode }) {
     return 'Bilder';
   }, [bereich, modus, chats, chatAktiv, projekt, sitzungen, codeAktiv]);
 
+  const setzeErwachsen = useCallback((an: boolean) => { setEinst((e) => ({ erwachsen: an, bestaetigt: e.bestaetigt || an })); socket.send({ type: 'setzeErwachsen', an }); }, []);
+  // Im 18+-Modus erstellte Bilder/Videos nur zeigen, wenn der Modus an ist
+  const sichtbareBilder = useMemo(() => (einst.erwachsen ? bilder : bilder.filter((b) => !b.erwachsen)), [bilder, einst.erwachsen]);
+
   const wert: AppKontext = {
     modus, setModus, bereich, setBereich, seitenleiste, setSeitenleiste, verbunden, models, status,
     modell, setModell, aufwand, setAufwand, projekte, projekt, setProjekt, sitzungen, codeAktiv, setCodeAktiv,
-    chats, chatAktiv, setChatAktiv, bilder, bildStatus, artefakte, einfuegen, schickeAn, maxTps, meldeTps, titel,
+    chats, chatAktiv, setChatAktiv, bilder: sichtbareBilder, bildStatus, artefakte, einfuegen, schickeAn, maxTps, meldeTps, titel,
+    erwachsen: einst.erwachsen, bestaetigt: einst.bestaetigt, setzeErwachsen, modelle18, pulls,
+    versteckt: bilder.length - sichtbareBilder.length,
   };
   return <Ctx.Provider value={wert}>{children}</Ctx.Provider>;
 }

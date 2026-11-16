@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { Aufwand, ModelInfo, PermissionMode } from '../../../agent-host/src/protocol';
 import { socket } from '../lib/socket';
+import { MODELLE_18, modell18Fuer } from '../../../agent-host/src/modelle18';
 import { useApp, dateiUrl, ordnerName, type Modus } from '../shell/app';
 import { Aufklapp, MenueTitel } from '../ui/Aufklapp';
 import { IBild, IBlitz, IComputer, IDatei, IGehirn, IHaken, IOrdner, IPfeilHoch, IPlus, IRunter, IStopp, IX } from '../ui/icons';
@@ -32,6 +33,17 @@ const kurzName = (n: string) => n.replace(/:latest$/, '');
 export function ModellWahl({ modus }: { modus: Modus }) {
   const app = useApp();
   const aktuell = app.modell(modus);
+  if (app.erwachsen) {
+    // 18+-Modus: Modell wird automatisch nach Aufwand gewählt (abliterated)
+    const m = modell18Fuer(app.aufwand(modus));
+    const groesse = Object.entries(MODELLE_18).find(([, x]) => x.tag === m.tag)?.[0] ?? '';
+    const da = app.modelle18[groesse];
+    return (
+      <span className={`chip !cursor-default hover:!bg-transparent ${da ? '!text-err' : '!text-warn'}`} title={da ? 'Im 18+-Modus wird das Modell automatisch nach dem Aufwand gewählt (Niedrig 4B · Mittel 9B · Hoch/Max 35B)' : 'Noch nicht geladen – Anpassungen → 18+-Modus'}>
+        <span className="font-semibold">18+</span>{m.name.replace('Qwen3.5 abliterated ', 'abliterated ')}{da ? '' : ' (fehlt)'}
+      </span>
+    );
+  }
   const info = app.models.find((m) => m.name === aktuell);
   return (
     <Aufklapp ausrichtung="rechts" titel="Modell wählen" knopf={<><span className="text-fg/90">{kurzName(aktuell) || 'Kein Modell'}</span><IRunter groesse={13} /></>}>
@@ -177,7 +189,7 @@ export function Composer(props: {
           ))}
         </div>
       )}
-      <div className="eingabefeld">
+      <div className={`eingabefeld ${app.erwachsen ? '!border-err/50' : ''}`}>
         {anhaenge.length > 0 && (
           <div className="flex flex-wrap gap-2 px-3 pt-3">
             {anhaenge.map((a, i) => (
