@@ -1,4 +1,5 @@
 // App-Einstellungen mit Inhaltsverzeichnis links (Klick springt hin, der sichtbare Abschnitt ist markiert).
+import { ModelleBereich } from './Modelle';
 import { KontextBereich } from './Kontext';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { DesignEditor } from './DesignEditor';
@@ -22,6 +23,7 @@ const ABSCHNITTE: Abschnitt[] = [
   { id: 'gedaechtnis', titel: 'Gedächtnis', icon: '🧠', inhalt: <GedaechtnisBereich /> },
   { id: 'kontext', titel: 'Kontext & Tempo', icon: '⚡', inhalt: <KontextBereich /> },
   { id: 'bildki', titel: 'Bild-KI', icon: '🖼️', inhalt: <BildKiBereich /> },
+  { id: 'kiteam', titel: 'KI-Team-Modelle', icon: '✦', inhalt: <ModelleBereich /> },
   { id: 'erwachsen', titel: '18+-Modus', icon: '🔞', inhalt: <ErwachsenBereich />, gefahr: true },
   { id: 'info', titel: 'Über AIRIS', icon: 'ℹ️', inhalt: <div className="text-sm space-y-1">
     <p>Coding-Agent: Claude Code (Agent SDK) mit lokalen Modellen über Ollama – komplett offline.</p>

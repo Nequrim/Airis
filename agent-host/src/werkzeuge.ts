@@ -8,6 +8,7 @@ import { DATA_DIR, PYTHON_EXE } from './env.js';
 import { ladeDatei } from './bildki.js';
 import type { Bedarf } from './skilltreeLogik.js';
 
+const TAR = join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'tar.exe');   // Windows-tar (bsdtar), nicht Git-Bash-tar
 export const WERKZEUG_ORDNER = join(DATA_DIR, 'werkzeuge');
 const BLENDER_ORDNER = join(WERKZEUG_ORDNER, 'blender');
 const FFMPEG_ORDNER = join(WERKZEUG_ORDNER, 'ffmpeg');
@@ -110,7 +111,7 @@ export async function installiere(w: Werkzeug) {
       rmSync(ordner, { recursive: true, force: true });
       mkdirSync(ordner, { recursive: true });
       // Windows-tar (bsdtar) entpackt ZIP deutlich schneller als Expand-Archive
-      await lauf('tar.exe', ['-xf', zip, '-C', ordner]);
+      await lauf(TAR, ['-xf', zip, '-C', ordner]);
       rmSync(zip, { force: true });
       cache = {};
       if (!installiert(w)) throw new Error('Nach dem Entpacken nicht gefunden.');

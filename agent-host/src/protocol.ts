@@ -7,7 +7,7 @@ export type Aufwand = 'niedrig' | 'mittel' | 'hoch' | 'max';
 export interface ChatInfo { id: string; titel: string; aktualisiert: number; modell?: string }
 export interface ChatWerkzeug { name: string; info: string; ok?: boolean; laeuft?: boolean }
 export interface ChatNachricht { rolle: 'user' | 'assistant'; text: string; denken?: string; bilder?: string[]; werkzeuge?: ChatWerkzeug[]; tps?: number; sekunden?: number; modell?: string; fehler?: string }
-export interface GalerieBild { datei: string; prompt: string; seed: number; breite: number; hoehe: number; schritte: number; erstellt: number; art?: 'bild' | 'video'; erwachsen?: boolean; frames?: number; loras?: string[]; quelle?: string }
+export interface GalerieBild { datei: string; prompt: string; seed: number; breite: number; hoehe: number; schritte: number; erstellt: number; art?: 'bild' | 'video'; erwachsen?: boolean; frames?: number; loras?: string[]; quelle?: string; sekunden?: number; team?: { modus: string; modell: string; note?: number; begruendung?: string } }
 export interface Einstellungen { erwachsen: boolean; bestaetigt: boolean; kontext?: 'schnell' | 'maximum'; kontextLaeuft?: boolean }
 export interface PullStand { tag: string; groesse: string; laeuft: boolean; text: string; geladen: number; gesamt: number; fehler?: string }
 export type Paket = 'bild' | 'bild18' | 'video';
@@ -20,6 +20,11 @@ export interface SkillAnsicht { id: string; name: string; ast: string; icon: str
 export interface SchnittProjekt { id: string; titel: string; erstellt: number; ordner: string; original: string; versionen: { datei: string; zeit: number }[]; srt?: string }
 export interface Alles18Stand { laeuft: boolean; schritt: number; schritte: number; text: string; fehler: string[] }
 export type { LoraInfo } from './lorasLogik.js';
+/** Note der Jury-KI für einen Kandidaten (1–10). */
+export interface TeamNote { kandidat: number; gesamt: number; prompt: number; anatomie: number; stil: number; fehler: number; figur?: number; begruendung: string; schwaechen: string[] }
+export interface TeamKandidat { modell: string; datei?: string; note?: TeamNote; gewinner?: boolean }
+export interface TeamStand { laeuft: boolean; phase: string; text: string; kandidaten: TeamKandidat[]; abschnitt?: { nr: number; von: number } }
+export interface PaketStand { id: 'ltx' | 's2v' | 'anima' | 'flux2' | 'seedvr2'; name: string; zweck: string; gb: number; bereit: boolean; laeuft: boolean; datei: string; geladen: number; gesamt: number; fehler?: string }
 import type { LoraInfo } from './lorasLogik.js';
 export interface Artefakt { pfad: string; projekt: string; werkzeug: string; zeit: number }
 export interface SessionInfo { sessionId: string; title: string; updatedAt: number; cwd?: string }
@@ -66,7 +71,7 @@ export type ClientMsg =
   | { type: 'gedaechtnis' }
   | { type: 'gedaechtnisVergessen'; text?: string }
   | { type: 'bilderListe' }
-  | { type: 'bildSerie'; prompt: string; anzahl: number; breite: number; hoehe: number; schritte?: number; seed?: number; startbild?: string; staerke?: number }
+  | { type: 'bildSerie'; prompt: string; anzahl: number; breite: number; hoehe: number; schritte?: number; seed?: number; startbild?: string; staerke?: number; team?: 'schnell' | 'team' | 'beste'; anime?: boolean }
   | { type: 'bildLoeschen'; datei: string }
   | { type: 'imOrdnerZeigen'; pfad: string }
   | { type: 'artefakte' }
@@ -102,7 +107,23 @@ export type ClientMsg =
   | { type: 'loraHinzufuegen'; url: string; ziel: 'bild' | 'video'; staerke: number; erwachsen: boolean }
   | { type: 'loraAendern'; name: string; ziel: 'bild' | 'video'; aktiv?: boolean; staerke?: number; erwachsen?: boolean }
   | { type: 'loraLoeschen'; name: string; ziel: 'bild' | 'video' }
-  | { type: 'videoSerie'; prompt: string; anzahl: number; breite: number; hoehe: number; frames: number; seed?: number; startbild?: string };
+  | { type: 'videoSerie'; prompt: string; anzahl: number; breite: number; hoehe: number; frames: number; seed?: number; startbild?: string; team?: 'schnell' | 'team' | 'beste'; sekunden?: number; fps?: number; anime?: boolean }
+  | { type: 'modellPakete' }
+  | { type: 'modellPaketLaden'; id: 'ltx' | 's2v' | 'anima' | 'flux2' | 'seedvr2' }
+  | { type: 'modellPaketAbbrechen'; id: 'ltx' | 's2v' | 'anima' | 'flux2' | 'seedvr2' }
+  | { type: 'animeListe' }
+  | { type: 'animeNeu'; thema: string; sekunden: number; stil: string; direkt?: boolean }
+  | { type: 'animeDrehbuch'; id: string }
+  | { type: 'animeDrehbuchSpeichern'; id: string; drehbuch: unknown }
+  | { type: 'animeProduzieren'; id: string }
+  | { type: 'animeStoppen'; id: string }
+  | { type: 'animeLoeschen'; id: string }
+  | { type: 'tonStand' }
+  | { type: 'tonInstallieren'; paket: 'stimmen' | 'musik' }
+  | { type: 'trainingStand' }
+  | { type: 'trainingInstallieren' }
+  | { type: 'figurTrainieren'; id: string; figur: string }
+  | { type: 'trainingAbbrechen' };
 
 export interface ProzessInfo {
   id: string; titel: string; befehl: string; ordner: string; art: 'vorschau' | 'build';
@@ -149,6 +170,12 @@ export type ServerMsg =
   | { type: 'artefakte'; liste: Artefakt[] }
   | { type: 'blenderLive'; projekt: string; pfad: string; zeit: number }
   | { type: 'bildVorschau'; pfad: string; zeit: number; schritt: number; schritte: number }
+  | { type: 'teamStand'; stand: TeamStand }
+  | { type: 'modellPakete'; pakete: PaketStand[] }
+  | { type: 'animeListe'; projekte: AnimeProjekt[] }
+  | { type: 'animeProjekt'; projekt: AnimeProjekt }
+  | { type: 'tonStand'; stand: { stimmen: TonPaketStand; musik: TonPaketStand } }
+  | { type: 'trainingStand'; stand: TrainingStand }
   | { type: 'dauerlaeufe'; liste: Dauerlauf[] }
   /** original = gewählte Datei, kopie = Kopie in ~/.airis/anhaenge (für Vorschau und Chat-Bilder) */
   | { type: 'dateiGewaehlt'; zweck: string; original: string; kopie: string }
@@ -169,4 +196,18 @@ export interface DauerRunde { nr: number; start: number; ende: number; text: str
 export interface Dauerlauf {
   id: string; projekt: string; ziel: string; start: number; bis: number; effort: Aufwand; befehle: boolean; modell?: string;
   runde: number; laeuft: boolean; stopp?: boolean; aktuell?: string; ende?: 'fertig' | 'zeit' | 'gestoppt' | 'fehler'; beendet?: number; runden: DauerRunde[];
+}
+
+// ---------- Anime-Studio ----------
+export interface TrainingStand { laeuft: boolean; phase: string; text: string; schritt: number; schritte: number; fehler?: string; ergebnis?: string; bereit: boolean; installiertLaeuft?: boolean }
+export interface TonPaketStand { laeuft: boolean; text: string; fehler?: string; bereit: boolean }
+export interface AnimeEinstellungStand { sig?: string; bild?: string; clip?: string; ton?: string; zeilen?: number[]; note?: number; art?: string; fehler?: string }
+export interface AnimeProjekt {
+  id: string; thema: string; sekunden: number; stil: string; erstellt: number; geaendert: number;
+  phase: string; text: string; fehler?: string; laeuft?: boolean;
+  drehbuch?: import('./anime/drehbuchLogik.js').Drehbuch;
+  figurenBilder: Record<string, string>; stimmen: Record<string, string>;
+  einstellungen: AnimeEinstellungStand[]; musik: { datei: string; start: number; dauer: number }[]; film?: string;
+  /** trainierte Figuren-LoRAs: Figur-Id → LoRA-Name + Auslösewort */
+  loras?: Record<string, { name: string; ausloeser: string }>;
 }

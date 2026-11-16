@@ -37,6 +37,8 @@ cpSync(await pythonBereit(), join(stage, 'python'), { recursive: true });
 run(`npx esbuild src/server.ts --bundle --platform=node --format=esm --target=node22 --outfile="${join(side, 'server.mjs')}" --external:@anthropic-ai/* --external:ws`, host);
 // 2b) Skills (SKILL.md + baum.json) neben das Backend
 cpSync(join(root, 'skills'), join(side, 'skills'), { recursive: true });
+// Python-Skripte, die das Backend startet (Stimmen für das Anime-Studio) – liegen im Paket neben server.mjs
+copyFileSync(join(host, 'src', 'anime', 'tts_batch.py'), join(side, 'tts_batch.py'));
 
 // 3) Laufzeit-Abhängigkeiten: node_modules kopieren und auf Produktion beschneiden
 const pkg = JSON.parse(readFileSync(join(host, 'package.json'), 'utf8'));

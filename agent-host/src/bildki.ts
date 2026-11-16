@@ -15,7 +15,7 @@ import type { Paket } from './protocol.js';
 
 const ORDNER = join(DATA_DIR, 'bildki');
 const VIDEO_ORDNER = join(DATA_DIR, 'videoki');
-const VORSCHAU = join(DATA_DIR, 'bildvorschau', 'live.png');
+export const VORSCHAU = join(DATA_DIR, 'bildvorschau', 'live.png');
 interface Datei { name: string; url: string; ordner: string }
 const DATEIEN: Datei[] = [
   { name: 'z_image_turbo-Q4_K.gguf', url: 'https://huggingface.co/leejet/Z-Image-Turbo-GGUF/resolve/main/z_image_turbo-Q4_K.gguf', ordner: ORDNER },
@@ -40,7 +40,7 @@ let paket: Paket | undefined;
 let erzeugt: { laeuft: boolean; schritt: number; schritte: number; text: string } = { laeuft: false, schritt: 0, schritte: 0, text: '' };
 let abbrechen: AbortController | null = null;
 
-function sdExe(): string | null {
+export function sdExe(): string | null {
   const bin = join(ORDNER, 'sd');
   if (!existsSync(bin)) return null;
   const suche = (d: string): string | null => {
@@ -161,7 +161,7 @@ async function entladeOllama() {
 }
 
 /** Startet sd(-cli).exe, meldet Fortschritt (Schritt x/y) und wartet auf die Ausgabedatei. */
-async function fuehreAus(exe: string, args: string[], ziel: string, schritte: number, art: string, vorschau?: string) {
+export async function fuehreAus(exe: string, args: string[], ziel: string, schritte: number, art: string, vorschau?: string) {
   erzeugt = { laeuft: true, schritt: 0, schritte, text: 'Speicher wird freigemacht …' };
   bildEvents.emit('status');
   await entladeOllama();
@@ -263,7 +263,7 @@ export async function erzeugeVideo(o: { prompt: string; breite: number; hoehe: n
     '--diffusion-model', pfad(VIDEO_DATEIEN[0]), '--t5xxl', pfad(VIDEO_DATEIEN[1]), '--vae', pfad(VIDEO_DATEIEN[2]),
     '-p', o.prompt, '-n', WAN_NEGATIV,
     '--cfg-scale', '6.0', '--sampling-method', 'euler', '--flow-shift', '3.0', '--steps', String(schritte),
-    '-W', String(W), '-H', String(H), '--video-frames', String(frames), '--offload-to-cpu',
+    '-W', String(W), '-H', String(H), '--video-frames', String(frames), '--fps', '24', '--offload-to-cpu', '--vae-tiling',   // Kacheln: sonst reicht der Grafikspeicher beim Zusammensetzen langer Clips nicht
     '--seed', String(o.seed ?? Math.floor(Math.random() * 2 ** 31)), '-o', ziel,
     ...(o.startbild && existsSync(o.startbild) ? ['-i', o.startbild] : []),
     ...(o.loraOrdner ? ['--lora-model-dir', o.loraOrdner] : []),

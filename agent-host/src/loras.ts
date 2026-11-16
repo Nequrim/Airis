@@ -1,5 +1,5 @@
 // LoRA-Verwaltung: ~/.airis/loras/{bild,video}/<name>.safetensors + loras.json
-import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync, copyFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { EventEmitter } from 'node:events';
 import { DATA_DIR } from './env.js';
@@ -58,4 +58,13 @@ export function loraLoeschen(name: string, ziel: 'bild' | 'video') {
   rmSync(datei(l), { force: true }); rmSync(datei(l) + '.teil', { force: true });
   loras = loras.filter((x) => x !== l);
   speichern(); loraEvents.emit('aenderung');
+}
+
+/** Selbst trainierte LoRA übernehmen (Datei wird in den LoRA-Ordner kopiert, zunächst inaktiv). */
+export function loraEintragen(o: { name: string; quelle: string; ziel: 'bild' | 'video'; staerke?: number }) {
+  const l: LoraInfo = { name: o.name, ziel: o.ziel, staerke: o.staerke ?? 0.9, aktiv: false, erwachsen: false, quelle: 'trainiert in AIRIS' };
+  copyFileSync(o.quelle, datei(l));
+  loras = [l, ...loras.filter((x) => !(x.name === o.name && x.ziel === o.ziel))];
+  speichern(); loraEvents.emit('aenderung');
+  return datei(l);
 }

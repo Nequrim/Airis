@@ -6,6 +6,7 @@ import { useApp, dateiUrl, vor } from '../shell/app';
 import { useUi } from '../lib/ui';
 import { Maskottchen } from '../ui/Maskottchen';
 import { EntstehendesBild } from './EntstehendesBild';
+import { TeamLeiste } from './TeamLeiste';
 import { IBild, IVideo, IChat, ICode, IDownload, IMuell, INochmal, IOrdner, IPfeilHoch, IPfeilLinks, IPfeilRechts, IStift, IX } from '../ui/icons';
 
 const FORMATE = [
@@ -13,7 +14,6 @@ const FORMATE = [
   { id: '16:9', b: 1344, h: 768 }, { id: '9:16', b: 768, h: 1344 },
 ];
 const VIDEO_FORMATE = [{ id: '16:9', b: 832, h: 480 }, { id: '9:16', b: 480, h: 832 }, { id: '1:1', b: 640, h: 640 }];
-const LAENGEN = [{ f: 33, t: '1,4 s' }, { f: 49, t: '2 s' }, { f: 81, t: '3,4 s' }];
 const istVideo = (b: GalerieBild) => b.art === 'video' || /\.(webm|avi|mp4)$/i.test(b.datei);
 const mb = (b: number) => `${(b / 1e6).toFixed(0)} MB`;
 
@@ -35,7 +35,9 @@ export function BilderTab() {
   const [gross, setGross] = useState<number | null>(null);
   const [art, setArt] = useState<'bild' | 'video'>('bild');
   const [vFormat, setVFormat] = useState('16:9');
-  const [frames, setFrames] = useState(49);
+  const [sekunden, setSekunden] = useState(4);
+  const [team, setTeam] = useState<'schnell' | 'team' | 'beste'>('team');
+  const [anime, setAnime] = useState(false);
   const [startbild, setStartbild] = useState<string | null>(null);
   const [bearbeiten, setBearbeiten] = useState<string | null>(null);
   const [staerke, setStaerke] = useState(0.65);
@@ -56,13 +58,13 @@ export function BilderTab() {
     if (art === 'video') {
       const vf = VIDEO_FORMATE.find((x) => x.id === vFormat) ?? VIDEO_FORMATE[0];
       setLaufFormat({ b: vf.b, h: vf.h, video: true });
-      socket.send({ type: 'videoSerie', prompt: p.trim(), anzahl: Math.min(n, 4), breite: vf.b, hoehe: vf.h, frames, seed: s ?? (seed.trim() ? Number(seed) : undefined), startbild: startbild ?? undefined });
+      socket.send({ type: 'videoSerie', prompt: p.trim(), anzahl: Math.min(n, 4), breite: vf.b, hoehe: vf.h, frames: Math.round(sekunden * 24) + 1, sekunden, fps: 24, team, anime, seed: s ?? (seed.trim() ? Number(seed) : undefined), startbild: startbild ?? undefined });
       return;
     }
     const fm = FORMATE.find((x) => x.id === f) ?? FORMATE[0];
     const quelle = bearbeiten ? app.bilder.find((b) => b.datei === bearbeiten) : undefined;
     setLaufFormat({ b: quelle?.breite ?? fm.b, h: quelle?.hoehe ?? fm.h, video: false });
-    socket.send({ type: 'bildSerie', prompt: p.trim(), anzahl: n, breite: quelle?.breite ?? fm.b, hoehe: quelle?.hoehe ?? fm.h, schritte: bearbeiten ? Math.max(schritte, 12) : schritte, seed: s ?? (seed.trim() ? Number(seed) : undefined), startbild: bearbeiten ?? undefined, staerke: bearbeiten ? staerke : undefined });
+    socket.send({ type: 'bildSerie', prompt: p.trim(), anzahl: n, breite: quelle?.breite ?? fm.b, hoehe: quelle?.hoehe ?? fm.h, schritte: bearbeiten ? Math.max(schritte, 12) : schritte, seed: s ?? (seed.trim() ? Number(seed) : undefined), startbild: bearbeiten ?? undefined, staerke: bearbeiten ? staerke : undefined, team, anime });
   };
   const wiederverwenden = (b: GalerieBild) => {
     setPrompt(b.prompt);
@@ -193,8 +195,11 @@ export function BilderTab() {
                     </button>
                   ))}
                 </div>
-                <label className="chip" title="Videolänge (24 Bilder/s)">Länge
-                  <select value={frames} onChange={(e) => setFrames(+e.target.value)} className="bg-transparent text-fg outline-none">{LAENGEN.map((l) => <option key={l.f} value={l.f} className="bg-panel">{l.t}</option>)}</select>
+                <label className="chip" title="Videolänge – frei von 2 Sekunden bis 10 Minuten. Längere Videos setzt AIRIS automatisch aus Abschnitten zusammen.">Länge
+                  <input type="number" min={2} max={600} step={1} value={sekunden} onChange={(e) => setSekunden(Math.max(2, Math.min(600, +e.target.value || 2)))} className="w-14 bg-transparent text-fg outline-none text-right" />
+                  <select value={sekunden >= 60 && sekunden % 60 === 0 ? 'min' : 's'} onChange={(e) => setSekunden((x) => e.target.value === 'min' ? Math.min(600, Math.max(60, Math.round(x / 60) * 60)) : Math.min(59, x))} className="bg-transparent text-fg outline-none">
+                    <option value="s" className="bg-panel">s</option><option value="min" className="bg-panel">= {Math.round(sekunden / 60) || 1} min</option>
+                  </select>
                 </label>
               </> : <>
               <div className="flex items-center gap-0.5 bg-bg/60 rounded-lg p-0.5 mr-1">
@@ -205,6 +210,12 @@ export function BilderTab() {
                 ))}
               </div>
               </>}
+              <div className="flex items-center gap-0.5 bg-bg/60 rounded-lg p-0.5" title="KI-Team: mehrere KIs erzeugen Varianten, eine Jury-KI wählt die beste und verbessert sie">
+                {([['schnell', 'Schnell', '1 Modell'], ['team', 'Team', 'mehrere KIs + Jury'], ['beste', 'Beste', 'alle KIs ×2, Korrektur, Hochskalieren']] as const).map(([id, name, info]) => (
+                  <button key={id} title={info} onClick={() => setTeam(id)} className={`segment !h-7 !px-2 ${team === id ? 'segment-an' : ''}`}><span className="text-[11.5px]">{id === 'team' ? '✦ ' : ''}{name}</span></button>
+                ))}
+              </div>
+              <button className={`chip ${anime ? '!text-accent' : ''}`} title="Anime-Stil: Anime-Spezialist zuerst, Regie schreibt Anime-Tags" onClick={() => setAnime((a) => !a)}>{anime ? '🌸 Anime an' : '🌸 Anime'}</button>
               <label className="chip" title="Anzahl (Serie mit verschiedenen Seeds)">Anzahl
                 <select value={anzahl} onChange={(e) => setAnzahl(+e.target.value)} className="bg-transparent text-fg outline-none">{(art === 'video' ? [1, 2, 3, 4] : [1, 2, 3, 4, 6, 8]).map((n) => <option key={n} className="bg-panel">{n}</option>)}</select>
               </label>
@@ -222,6 +233,8 @@ export function BilderTab() {
             <EntstehendesBild laeuft={erz.laeuft || warte > 0} text={erz.text} schritt={erz.schritt} schritte={erz.schritte} warte={warte}
               breite={laufFormat.b} hoehe={laufFormat.h} video={laufFormat.video} fertigBild={erz.laeuft ? null : fertigBild} />
           )}
+
+          <TeamLeiste />
 
           {/* Galerie */}
           <div className="flex items-center mt-8 mb-3">
@@ -270,7 +283,7 @@ export function BilderTab() {
             <div className="flex items-center"><span className="font-medium">Bild</span><button className="ml-auto chip !px-1.5" onClick={() => setGross(null)}><IX /></button></div>
             <p className="text-fg/90 whitespace-pre-wrap">{aktiv.prompt}</p>
             <div className="klein space-y-0.5">
-              <div>{istVideo(aktiv) ? `Video · ${aktiv.frames ?? '?'} Bilder · ` : ''}{aktiv.breite} × {aktiv.hoehe} · {aktiv.schritte} Schritte{aktiv.erwachsen ? ' · 18+' : ''}</div>
+              <div>{istVideo(aktiv) ? `Video · ${aktiv.sekunden ? `${aktiv.sekunden} s` : `${aktiv.frames ?? '?'} Bilder`} · ` : ''}{aktiv.breite} × {aktiv.hoehe} · {aktiv.schritte} Schritte{aktiv.erwachsen ? ' · 18+' : ''}</div>
               <div>Seed {aktiv.seed}</div>
               <div>{vor(aktiv.erstellt)}</div>
             </div>

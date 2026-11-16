@@ -32,6 +32,14 @@ import { SessionManager } from './session.js';
 import { listModels, status, warmup, getProjects, setProjects, pickFolder, pickFile } from './system.js';
 import type { ClientMsg, ServerMsg } from './protocol.js';
 import { liveEvents } from './blender.js';
+import { teamEvents, type TeamStand } from './team/ablauf.js';
+import { animeEvents, projekteListe, projektAnlegen, drehbuchErstellen, drehbuchSpeichern, produzieren, produktionStoppen, projektLoeschen } from './anime/produktion.js';
+import { pruefeDrehbuch } from './anime/drehbuchLogik.js';
+import { tonEvents, tonStand, tonInstallieren } from './anime/ton.js';
+import { trainingEvents, trainingStand, trainingInstallieren, trainingAbbrechen, type TrainingStand } from './anime/training.js';
+import { figurTrainieren } from './anime/produktion.js';
+import type { AnimeProjekt } from './protocol.js';
+import { modellEvents, paketStaende, paketLaden, paketAbbrechen } from './modelle.js';
 import { ohneHinweis } from './hinweis.js';
 import { dauerlaufVerbinden, dauerlaufStarten, dauerlaufStoppen, dauerlaufEntfernen, dauerlaeufe, dauerEvents } from './dauerlauf.js';
 
@@ -175,6 +183,12 @@ let bildTimer: NodeJS.Timeout | undefined;
 const bildStand = () => ({ ...bildStatus(), warteschlange: warteschlange() });
 const bildMelden = () => { clearTimeout(bildTimer); bildTimer = setTimeout(() => broadcast({ type: 'bildStatus', status: bildStand() }), 250); };
 bildEvents.on('status', bildMelden);
+animeEvents.on('projekt', (p: AnimeProjekt) => broadcast({ type: 'animeProjekt', projekt: { ...p, laeuft: projekteListe().find((x) => x.id === p.id)?.laeuft } }));
+animeEvents.on('liste', () => broadcast({ type: 'animeListe', projekte: projekteListe() }));
+trainingEvents.on('stand', (stand: TrainingStand) => broadcast({ type: 'trainingStand', stand }));
+tonEvents.on('aenderung', () => broadcast({ type: 'tonStand', stand: tonStand() }));
+teamEvents.on('stand', (stand: TeamStand) => broadcast({ type: 'teamStand', stand }));
+modellEvents.on('aenderung', () => broadcast({ type: 'modellPakete', pakete: paketStaende() }));
 bildEvents.on('vorschau', (v: { pfad: string; zeit: number; schritt: number; schritte: number }) => broadcast({ type: 'bildVorschau', ...v }));
 galerieEvents.on('status', bildMelden);
 galerieEvents.on('bilder', () => broadcast({ type: 'bilder', bilder: bilderListe() }));
@@ -262,6 +276,31 @@ wss.on('connection', (ws) => {
         case 'gedaechtnisVergessen': if (m.text) vergiss(m.text); else vergissAlles(); return reply({ type: 'gedaechtnis', fakten: fakten() });
         case 'bilderListe': return reply({ type: 'bilder', bilder: bilderListe() });
         case 'bildSerie': try { bildSerie(m, einstellungen().erwachsen); } catch (e) { reply({ type: 'bildFertig', fehler: String((e as Error).message) }); } return;
+        case 'animeListe': return reply({ type: 'animeListe', projekte: projekteListe() });
+        case 'animeNeu': {
+          const p = projektAnlegen(m);
+          broadcast({ type: 'animeListe', projekte: projekteListe() });
+          if (m.direkt) void produzieren(p.id); else void drehbuchErstellen(p.id);
+          return;
+        }
+        case 'animeDrehbuch': void drehbuchErstellen(m.id); return;
+        case 'animeDrehbuchSpeichern': {
+          const r = pruefeDrehbuch(m.drehbuch);
+          if (!r.ok) return reply({ type: 'error', message: `Drehbuch ungültig: ${r.fehler.slice(0, 3).join('; ')}` });
+          drehbuchSpeichern(m.id, r.drehbuch!); return;
+        }
+        case 'animeProduzieren': void produzieren(m.id); return;
+        case 'animeStoppen': produktionStoppen(m.id); return;
+        case 'animeLoeschen': projektLoeschen(m.id); return;
+        case 'trainingStand': return reply({ type: 'trainingStand', stand: trainingStand() });
+        case 'trainingInstallieren': void trainingInstallieren(); return;
+        case 'figurTrainieren': void figurTrainieren(m.id, m.figur).catch((e) => reply({ type: 'error', message: String((e as Error).message) })); return;
+        case 'trainingAbbrechen': trainingAbbrechen(); return;
+        case 'tonStand': return reply({ type: 'tonStand', stand: tonStand() });
+        case 'tonInstallieren': void tonInstallieren(m.paket); return;
+        case 'modellPakete': return reply({ type: 'modellPakete', pakete: paketStaende() });
+        case 'modellPaketLaden': paketLaden(m.id); return;
+        case 'modellPaketAbbrechen': paketAbbrechen(m.id); return;
         case 'videoSerie': try { videoSerie(m, einstellungen().erwachsen); } catch (e) { reply({ type: 'bildFertig', fehler: String((e as Error).message) }); } return;
         case 'einstellungen': return reply(await einstellungsNachricht());
         case 'setzeErwachsen': setzeErwachsen(m.an); return;

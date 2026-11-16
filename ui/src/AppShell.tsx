@@ -5,6 +5,7 @@ import CodeTab, { Palette, type PaletteEintrag } from './App';
 import { ChatTab } from './chat/ChatTab';
 import { BilderTab } from './bilder/BilderTab';
 import { SchnittTab } from './schnitt/SchnittTab';
+import { AnimeStudio } from './anime/AnimeStudio';
 import { SkillTree } from './skills/SkillTree';
 import { KidTab } from './kid/KidTab';
 import { VorschauTab } from './vorschau/VorschauTab';
@@ -23,6 +24,7 @@ const MODI: { id: Modus; name: string; icon: ReactNode }[] = [
   { id: 'code', name: 'Code', icon: <ICode groesse={15} /> },
   { id: 'bilder', name: 'Bilder', icon: <IBild groesse={15} /> },
   { id: 'schnitt', name: 'Schnitt', icon: <ISchere groesse={15} /> },
+  { id: 'anime', name: 'Anime', icon: <span className="text-[13px] leading-none">🌸</span> },
 ];
 
 /** Moduswahl mit gleitender Markierung: die Hervorhebung wandert zum gewählten Modus. */
@@ -38,7 +40,7 @@ function ModusWahl({ aktiv, onWahl }: { aktiv: Modus | null; onWahl: (m: Modus) 
       {pos && <span aria-hidden className="absolute top-0.5 bottom-0.5 rounded-lg bg-panel border border-line shadow-sm transition-[left,width] duration-300 ease-[cubic-bezier(.3,.8,.3,1)] motion-reduce:transition-none"
         style={{ left: pos.x, width: pos.w }} />}
       {MODI.map((m, i) => (
-        <button key={m.id} ref={(el) => { knoepfe.current[m.id] = el; }} title={`${m.name} (Strg+${m.id === 'schnitt' ? 6 : i + 1})`} onClick={() => onWahl(m.id)}
+        <button key={m.id} ref={(el) => { knoepfe.current[m.id] = el; }} title={`${m.name} (Strg+${m.id === 'schnitt' ? 6 : m.id === 'anime' ? 8 : i + 1})`} onClick={() => onWahl(m.id)}
           className={`segment relative z-[1] ${aktiv === m.id ? '!text-fg' : ''}`}>{m.icon}{m.name}</button>
       ))}
     </div>
@@ -57,6 +59,7 @@ function Huelle() {
       if (t === '4') { e.preventDefault(); app.setBereich(app.bereich === 'kid' ? null : 'kid'); }
       if (t === '5') { e.preventDefault(); app.setBereich(app.bereich === 'vorschau' ? null : 'vorschau'); }
       if (t === '6') { e.preventDefault(); app.setModus('schnitt'); }
+      if (t === '8') { e.preventDefault(); app.setModus('anime'); }
       if (t === '7') { e.preventDefault(); app.setBereich(app.bereich === 'skills' ? null : 'skills'); }
       if (t === 'n') { e.preventDefault(); if (app.modus === 'chat') app.setChatAktiv(neuerSchluessel('c')); if (app.modus === 'code') app.setCodeAktiv(neuerSchluessel()); app.setModus(app.modus); }
       if (t === 'f' && !(e.target as HTMLElement)?.closest?.('input, textarea')) { e.preventDefault(); setSuche(true); }
@@ -107,6 +110,7 @@ function Huelle() {
           <div className={`absolute inset-0 ${bereich === 'vorschau' ? '' : 'hidden'}`}><VorschauTab sichtbar={bereich === 'vorschau'} /></div>
           <div className={`absolute inset-0 ${bereich === 'einstellungen' ? '' : 'hidden'}`}><EinstellungenTab /></div>
           <div className={`absolute inset-0 ${sichtbar('schnitt') ? '' : 'hidden'}`}><SchnittTab sichtbar={sichtbar('schnitt')} /></div>
+          <div className={`absolute inset-0 ${sichtbar('anime') ? '' : 'hidden'}`}><AnimeStudio /></div>
           {bereich === 'skills' && <div className="absolute inset-0"><SkillTree /></div>}
           {bereich === 'artefakte' && <div className="absolute inset-0"><Artefakte /></div>}
         </main>

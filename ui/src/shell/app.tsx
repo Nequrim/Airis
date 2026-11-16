@@ -4,7 +4,7 @@ import type { SkillAnsicht, Werkzeug, WerkzeugStand, Alles18Stand, LoraInfo, Art
 import { socket } from '../lib/socket';
 import { useUi } from '../lib/ui';
 
-export type Modus = 'chat' | 'code' | 'bilder' | 'schnitt';
+export type Modus = 'chat' | 'code' | 'bilder' | 'schnitt' | 'anime';
 export type Bereich = 'kid' | 'vorschau' | 'einstellungen' | 'artefakte' | 'skills' | null;
 /** Etwas, das in das Eingabefeld eines Modus übernommen werden soll (z. B. Bild aus der Galerie). */
 export interface Einfuegen { ziel: 'chat' | 'code' | 'bilder'; text?: string; bild?: string; n: number }
@@ -135,6 +135,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const titel = useMemo(() => {
     if (bereich) return { kid: 'AIRIS-KID', vorschau: 'Vorschau & Prozesse', einstellungen: 'Einstellungen', artefakte: 'Artefakte', skills: 'Skill-Tree' }[bereich];
     if (modus === 'schnitt') return 'Videoschnitt';
+    if (modus === 'anime') return 'Anime-Studio';
     if (modus === 'chat') return chats.find((c) => c.id === chatAktiv)?.titel ?? 'Neuer Chat';
     if (modus === 'code') return (projekt && sitzungen[projekt]?.find((s) => s.sessionId === codeAktiv)?.title) || (projekt ? projekt.split(/[\\/]/).pop()! : 'Code');
     return 'Bilder';
