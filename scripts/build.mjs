@@ -57,7 +57,7 @@ export function baue() {
   mkdirSync(stage, { recursive: true });
   const cfgFile = join(stage, 'tauri.override.json');
   writeFileSync(cfgFile, JSON.stringify(override, null, 2));
-  execSync(`npx tauri build --config "${cfgFile}"`, { cwd: root, env, stdio: 'inherit' });
+  execSync(`npx tauri build --config "${cfgFile}"${process.platform === 'win32' ? '' : ' --verbose'}`, { cwd: root, env, stdio: 'inherit' });
 
   const version0 = JSON.parse(readFileSync(join(root, 'src-tauri', 'tauri.conf.json'), 'utf8')).version;
   if (process.platform !== 'win32') {

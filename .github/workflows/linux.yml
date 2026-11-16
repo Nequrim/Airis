@@ -29,7 +29,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.release.tag_name || inputs.tag }}
+          # Release: genau der getaggte Stand; von Hand: der gewählte Zweig (z. B. main mit Korrekturen)
+          ref: ${{ github.event.release.tag_name || github.ref }}
 
       - name: System-Pakete (Tauri, Vulkan, Build-Werkzeuge)
         run: |
@@ -69,6 +70,9 @@ jobs:
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          # linuxdeploy: mitgelieferte Programme (Python, Node, Vulkan-Bibliotheken) nicht strippen
+          NO_STRIP: 'true'
+          APPIMAGE_EXTRACT_AND_RUN: '1'
         run: |
           export AIRIS_SD_BUILD="$HOME/sd-bin"
           node scripts/build.mjs
