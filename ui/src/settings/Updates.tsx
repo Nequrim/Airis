@@ -52,11 +52,12 @@ export function UpdateBanner() {
   }, [pruefe]);
   if (zu || !['verfuegbar', 'laedt', 'installiert'].includes(z.art)) return null;
   return (
-    <div className="h-9 shrink-0 flex items-center gap-3 px-4 text-sm bg-gradient-to-r from-accent/25 to-gold/20 border-b border-accent/40">
+    // Schwebt unten rechts statt oben eingeschoben zu werden – sonst rutscht beim Erscheinen die ganze Oberfläche nach unten.
+    <div className="fixed bottom-5 right-5 z-50 max-w-md flex items-center gap-3 pl-4 pr-3 py-2.5 text-sm rounded-2xl bg-panel border border-accent/40 shadow-2xl shadow-black/40">
       {z.art === 'verfuegbar' && <>
-        <span>✨ <b>AIRIS {z.i.neueste}</b> ist verfügbar (du hast {z.i.aktuell}).</span>
-        <button className="btn-primary !py-0.5" onClick={() => void installiere()}>Jetzt aktualisieren</button>
-        <button className="ml-auto text-muted hover:text-fg" onClick={() => setZu(true)}>später</button>
+        <span>✨ <b>AIRIS {z.i.neueste}</b> ist da <span className="text-muted">(du hast {z.i.aktuell})</span></span>
+        <button className="btn-primary !py-0.5" onClick={() => void installiere()}>Aktualisieren</button>
+        <button className="text-muted hover:text-fg text-xs" onClick={() => setZu(true)}>später</button>
       </>}
       {z.art === 'laedt' && <span className="animate-pulse">⬇️ Update wird geladen und geprüft …</span>}
       {z.art === 'installiert' && <span>✅ AIRIS {z.version} wird installiert – AIRIS schließt sich und startet neu …</span>}

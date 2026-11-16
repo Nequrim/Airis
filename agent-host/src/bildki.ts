@@ -178,8 +178,20 @@ async function fuehreAus(exe: string, args: string[], ziel: string, schritte: nu
       };
       p.stdout.on('data', lies);
       p.stderr.on('data', lies);
-      p.on('exit', (c) => (c === 0 && existsSync(ziel) ? res() : rej(new Error(`stable-diffusion.cpp ist fehlgeschlagen (Code ${c}): ${rest.split('\n').slice(-3).join(' ')}`))));
-      p.on('error', rej);
+      // sd.exe räumt nach dem Speichern eines Bildes noch einige Sekunden auf – sobald die PNG fertig geschrieben ist
+      // (Größe 1,5 s unverändert), gilt das Bild als fertig. Sonst hängt die Fortschrittsanzeige unter dem fertigen Bild.
+      let groesse = -1, gleich = 0, fertig = false;
+      const blick = art === 'Bild' ? setInterval(() => {
+        const g = existsSync(ziel) ? statSync(ziel).size : 0;
+        gleich = g > 0 && g === groesse ? gleich + 1 : 0; groesse = g;
+        if (gleich >= 3 && !fertig) { fertig = true; clearInterval(blick); res(); }
+      }, 500) : undefined;
+      p.on('exit', (c) => {
+        clearInterval(blick);
+        if (fertig) return;
+        if (c === 0 && existsSync(ziel)) res(); else rej(new Error(`stable-diffusion.cpp ist fehlgeschlagen (Code ${c}): ${rest.split('\n').slice(-3).join(' ')}`));
+      });
+      p.on('error', (e) => { clearInterval(blick); rej(e); });
     });
     if (!statSync(ziel).size) throw new Error('Leere Ausgabedatei');
     return ziel;
@@ -196,7 +208,7 @@ export async function erzeugeBild(o: { prompt: string; breite?: number; hoehe?: 
   const exe = sdExe();
   const st = bildStatus();
   if (o.erwachsen) {
-    if (!exe || !st.erwachsenInstalliert) throw new Error('Die 18+-Bild-KI ist noch nicht installiert (Bilder → 18+-Bild-KI installieren oder Anpassungen → 18+-Modus).');
+    if (!exe || !st.erwachsenInstalliert) throw new Error('Die 18+-Bild-KI ist noch nicht installiert (Bilder → 18+-Bild-KI installieren oder Einstellungen → 18+-Modus).');
   } else if (!exe || !st.installiert) throw new Error('Die Bild-KI ist noch nicht installiert (Bilder → Bild-KI installieren).');
   if (erzeugt.laeuft) throw new Error('Es wird gerade schon ein Bild erzeugt.');
   const W = rund(o.breite, 1024), H = rund(o.hoehe, 1024);

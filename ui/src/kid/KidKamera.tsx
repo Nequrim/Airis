@@ -76,7 +76,11 @@ export function KidKamera({ aktiv, z, avatar, fuegeHinzu, steuerung, onAn }: {
     sehen.current = s;
     try {
       setStatus('Kamera wird gestartet …');
-      await s.start(eRef.current.kamera_id || undefined);
+      // Hängt getUserMedia (Kamera belegt, Rechte-Dialog versteckt), nicht ewig „wird gestartet …“ zeigen
+      await Promise.race([
+        s.start(eRef.current.kamera_id || undefined),
+        warte(12_000).then(() => { throw new Error('Die Kamera antwortet nicht – ist sie von einer anderen App belegt (OBS, Discord, Teams)?'); }),
+      ]);
       setAn(true); onAn(true);
       s.onFrame = zeichne;
       s.onWahrnehmung = () => void sendeWahrnehmung(true);
@@ -108,7 +112,8 @@ export function KidKamera({ aktiv, z, avatar, fuegeHinzu, steuerung, onAn }: {
   useEffect(() => { if (!aktiv && sehen.current?.aktiv) ausschalten(); }, [aktiv]); // eslint-disable-line react-hooks/exhaustive-deps
 
   async function brauchtKamera() {
-    if (!sehen.current?.aktiv) await einschalten();
+    // Datenschutz: die Kamera geht nie von selbst an – nur über „Kamera an“ bzw. den Knopf
+    if (!sehen.current?.aktiv) throw new Error('📷 Dafür muss ich dich sehen. Schalte zuerst die Kamera ein („kamera an“ oder Knopf rechts unten).');
     for (let i = 0; i < 30 && !sehen.current?.einbettung; i++) await warte(200);
   }
 

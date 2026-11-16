@@ -11,7 +11,7 @@ const RECOMMENDED: Record<string, 'default' | 'quality'> = JSON.parse(
   process.env.AIRIS_RECOMMENDED ?? '{"lc-qwen3.5-9b":"default","lc-qwen3.6-35b-a3b":"quality"}',
 );
 
-/** Varianten mit dem MAXIMALEN Kontext des Modells – Ollamas Standard ist für Claude Code viel zu klein. */
+/** Varianten mit großem Kontext (so viel, wie in die GPU passt) – Ollamas Standard ist für Claude Code viel zu klein. */
 const VARIANTS = [
   { name: 'lc-qwen3.5-9b', from: 'qwen3.5:9b' },
   { name: 'lc-qwen3.6-35b-a3b', from: 'qwen3.6:35b-a3b-coding' },
@@ -31,22 +31,60 @@ export async function maxKontext(model: string): Promise<number | null> {
   return e ? Number(e[1]) : null;
 }
 
+/** Mindestkontext: Claude Code bringt allein ~20k Tokens Systemprompt + Werkzeuge mit. */
+const MIN_KONTEXT = 32768;
+const KONTEXT_STUFEN = [262144, 196608, 131072, 98304, 65536, 49152, MIN_KONTEXT];
+
+/**
+ * Größter Kontext, bei dem Gewichte + KV-Cache noch komplett in den Grafikspeicher passen.
+ * Vorher wurde immer das Modellmaximum (262k) genommen – beim 9B auf 12 GB lag das Modell dann zu 56 % auf der CPU
+ * (19 GB statt 6,6 GB, ~17 statt ~69 tok/s). Passt das Modell ohnehin nicht in die GPU, reicht der Mindestkontext.
+ * Überschreibbar mit AIRIS_KONTEXT=<Tokens>.
+ */
+export async function passenderKontext(model: string): Promise<number | null> {
+  const fest = Number(process.env.AIRIS_KONTEXT);
+  const info = (await zeige(model))?.model_info ?? {};
+  const wert = (suffix: string) => Number(Object.entries(info).find(([k]) => k.endsWith(suffix))?.[1] ?? 0);
+  const max = wert('.context_length');
+  if (!max) return null;
+  if (fest > 0) return Math.min(fest, max);
+  const gpu = await nvidiaSmi();
+  if (!gpu) return Math.min(max, 65536);                       // ohne NVIDIA-GPU: vernünftiger Mittelwert
+  const gewichte = (await tags().catch(() => [])).find((m) => m.name === model || m.name === `${model}:latest`)?.size ?? 0;
+  // KV-Cache je Token (f16): 2 × Attention-Schichten × KV-Köpfe × Kopfdimension × 2 Byte; Hybridmodelle (Qwen3.5) haben
+  // nur jede n-te Schicht mit voller Attention. Faktor 1,5 für Rechenpuffer, die mit dem Kontext wachsen.
+  const intervall = wert('.full_attention_interval') || 1;
+  const schichten = Math.ceil((wert('.block_count') || 32) / intervall);
+  const kvKoepfe = wert('.attention.head_count_kv') || wert('.attention.head_count') || 8;
+  const kopfDim = wert('.attention.key_length') || (wert('.embedding_length') / (wert('.attention.head_count') || 1)) || 128;
+  const jeToken = 2 * schichten * kvKoepfe * kopfDim * 2 * 1.5;
+  const frei = gpu.totalMiB * 1024 * 1024 * 0.9 - gewichte - 1024 ** 3;   // 10 % + 1 GiB Reserve (Bild-KI, Fenster)
+  const passt = frei > 0 ? frei / jeToken : 0;
+  return Math.min(max, KONTEXT_STUFEN.find((s) => s <= passt) ?? MIN_KONTEXT);
+}
+
+/** Legt eine AIRIS-Variante (lc-*, lc18-*) mit passendem Kontext an bzw. passt sie an. */
+export async function stelleVarianteSicher(name: string, from: string, vorhanden: boolean): Promise<boolean> {
+  const ziel = await passenderKontext(from);
+  if (!ziel) return vorhanden;
+  if (vorhanden) {
+    const ist = Number((await zeige(name))?.parameters?.match(/num_ctx\s+(\d+)/)?.[1] ?? 0);
+    if (ist === ziel) return true;
+  }
+  const r = await fetch(`${OLLAMA}/api/create`, {
+    method: 'POST',
+    body: JSON.stringify({ model: name, from, parameters: { num_ctx: ziel }, stream: false }),
+  }).catch(() => null);
+  if (r?.ok) { ctxCache.delete(name); ctxCache.delete(`${name}:latest`); }
+  return !!r?.ok || vorhanden;
+}
+
 async function ensureVariants(names: Set<string>) {
   if (variantsChecked) return;
   variantsChecked = true;
   for (const v of VARIANTS) {
     if (!names.has(v.from)) continue;
-    const max = await maxKontext(v.from);
-    if (!max) continue;
-    const vorhanden = names.has(`${v.name}:latest`) || names.has(v.name);
-    if (vorhanden) {
-      const ist = Number((await zeige(v.name))?.parameters?.match(/num_ctx\s+(\d+)/)?.[1] ?? 0);
-      if (ist === max) continue;          // schon auf Maximum
-    }
-    await fetch(`${OLLAMA}/api/create`, {
-      method: 'POST',
-      body: JSON.stringify({ model: v.name, from: v.from, parameters: { num_ctx: max }, stream: false }),
-    }).catch(() => {});
+    await stelleVarianteSicher(v.name, v.from, names.has(`${v.name}:latest`) || names.has(v.name));
   }
 }
 

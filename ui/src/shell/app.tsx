@@ -119,7 +119,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const meldeTps = useCallback((tps: number) => setMaxTps((x: number) => { if (tps > x) { schreib('airis.maxTps', tps); return tps; } return x; }), []);
 
   const titel = useMemo(() => {
-    if (bereich) return { kid: 'AIRIS-KID', vorschau: 'Vorschau & Prozesse', einstellungen: 'Anpassungen', artefakte: 'Artefakte' }[bereich];
+    if (bereich) return { kid: 'AIRIS-KID', vorschau: 'Vorschau & Prozesse', einstellungen: 'Einstellungen', artefakte: 'Artefakte' }[bereich];
     if (modus === 'chat') return chats.find((c) => c.id === chatAktiv)?.titel ?? 'Neuer Chat';
     if (modus === 'code') return (projekt && sitzungen[projekt]?.find((s) => s.sessionId === codeAktiv)?.title) || (projekt ? projekt.split(/[\\/]/).pop()! : 'Code');
     return 'Bilder';

@@ -1,11 +1,31 @@
-// Linke Seitenleiste im Stil der Claude-App: Neu, Suchen, Artefakte, Anpassungen, Mehr + Sitzungsliste.
+// Linke Seitenleiste: Neu, Suchen, Artefakte, AIRIS-KID, Vorschau, Einstellungen + Verlauf (nach Datum gruppiert).
 import { useState } from 'react';
 import { socket } from '../lib/socket';
 import { useApp, neuerSchluessel, ordnerName } from './app';
-import { Aufklapp } from '../ui/Aufklapp';
 import { Maskottchen } from '../ui/Maskottchen';
-import { IAnpassen, IArtefakte, IMehr, IMuell, IPfote, IPlus, IRakete, IRunter, IStift, ISuche, IUpdate, IZahnrad } from '../ui/icons';
+import { IAnpassen, IArtefakte, IMuell, IPfote, IPlus, IRakete, IRunter, IStift, ISuche, IZahnrad } from '../ui/icons';
 import { useUi } from '../lib/ui';
+
+/** Gruppe für den Verlauf: Heute, Gestern, Letzte 7 Tage, Letzte 30 Tage, Älter */
+function gruppe(zeit: number): string {
+  const heute = new Date(); heute.setHours(0, 0, 0, 0);
+  const t = heute.getTime(), tag = 86_400_000;
+  if (zeit >= t) return 'Heute';
+  if (zeit >= t - tag) return 'Gestern';
+  if (zeit >= t - 7 * tag) return 'Letzte 7 Tage';
+  if (zeit >= t - 30 * tag) return 'Letzte 30 Tage';
+  return 'Älter';
+}
+
+/** Doppelte Einträge (gleicher Titel) – alle bis auf den neuesten. */
+function doppelte(zeilen: Zeile[]): Zeile[] {
+  const gesehen = new Set<string>();
+  return [...zeilen].sort((a, b) => b.zeit - a.zeit).filter((z) => {
+    const k = z.titel.trim().toLowerCase();
+    if (gesehen.has(k)) return true;
+    gesehen.add(k); return false;
+  });
+}
 
 interface Zeile { id: string; titel: string; zeit: number; aktiv: boolean; waehlen: () => void; umbenennen?: (t: string) => void; loeschen?: () => void }
 
@@ -37,6 +57,7 @@ function Sitzung({ z }: { z: Zeile }) {
 export function Seitenleiste({ onSuche }: { onSuche: () => void }) {
   const app = useApp();
   const [zu, setZu] = useState(false);
+  const ui = useUi();
 
   let zeilen: Zeile[] = [];
   if (app.modus === 'chat') {
@@ -62,6 +83,9 @@ export function Seitenleiste({ onSuche }: { onSuche: () => void }) {
     }));
   }
 
+  zeilen.sort((a, b) => b.zeit - a.zeit);
+  const dopp = app.modus === 'bilder' ? [] : doppelte(zeilen);
+
   const neu = () => {
     if (app.modus === 'chat') app.setChatAktiv(neuerSchluessel('c'));
     if (app.modus === 'code') app.setCodeAktiv(neuerSchluessel());
@@ -75,24 +99,38 @@ export function Seitenleiste({ onSuche }: { onSuche: () => void }) {
         <button className="navpunkt" onClick={neu}><IPlus />Neu<kbd className="ml-auto !opacity-40">Strg N</kbd></button>
         <button className="navpunkt" onClick={onSuche}><ISuche />Suchen<kbd className="ml-auto !opacity-40">Strg F</kbd></button>
         <button className={`navpunkt ${app.bereich === 'artefakte' ? 'navpunkt-an' : ''}`} onClick={() => app.setBereich('artefakte')}><IArtefakte />Artefakte</button>
-        <button className={`navpunkt ${app.bereich === 'einstellungen' ? 'navpunkt-an' : ''}`} onClick={() => app.setBereich('einstellungen')}><IAnpassen />Anpassungen</button>
-        <Aufklapp richtung="unten" className="navpunkt" knopf={<><IMehr />Mehr</>}>
-          {(schliessen) => <>
-            <button className="menuepunkt" onClick={() => { app.setBereich('kid'); schliessen(); }}><IPfote groesse={15} />AIRIS-KID</button>
-            <button className="menuepunkt" onClick={() => { app.setBereich('vorschau'); schliessen(); }}><IRakete groesse={15} />Vorschau & Prozesse</button>
-            <button className="menuepunkt" onClick={() => { app.setBereich('einstellungen'); schliessen(); }}><IUpdate groesse={15} />Updates</button>
-          </>}
-        </Aufklapp>
+        <button className={`navpunkt ${app.bereich === 'kid' ? 'navpunkt-an' : ''}`} onClick={() => app.setBereich(app.bereich === 'kid' ? null : 'kid')}><IPfote />AIRIS-KID<kbd className="ml-auto !opacity-40">Strg 4</kbd></button>
+        <button className={`navpunkt ${app.bereich === 'vorschau' ? 'navpunkt-an' : ''}`} onClick={() => app.setBereich(app.bereich === 'vorschau' ? null : 'vorschau')}><IRakete />Vorschau<kbd className="ml-auto !opacity-40">Strg 5</kbd></button>
+        <button className={`navpunkt ${app.bereich === 'einstellungen' ? 'navpunkt-an' : ''}`} onClick={() => app.setBereich('einstellungen')}><IAnpassen />Einstellungen</button>
       </nav>
 
       <div className="px-2 mt-2 flex-1 min-h-0 flex flex-col">
-        <button className="px-2.5 py-1 text-[11.5px] text-muted hover:text-fg flex items-center gap-1 w-fit" onClick={() => setZu(!zu)}>
-          {app.modus === 'bilder' ? 'Letzte Prompts' : app.modus === 'code' && app.projekt ? ordnerName(app.projekt) : 'Dieser Computer'}
-          <IRunter groesse={12} className={zu ? '-rotate-90' : ''} />
-        </button>
+        <div className="flex items-center">
+          <button className="px-2.5 py-1 text-[11.5px] text-muted hover:text-fg flex items-center gap-1 w-fit" onClick={() => setZu(!zu)}>
+            {app.modus === 'bilder' ? 'Letzte Prompts' : app.modus === 'code' && app.projekt ? ordnerName(app.projekt) : 'Verlauf'}
+            <IRunter groesse={12} className={zu ? '-rotate-90' : ''} />
+          </button>
+          {!zu && dopp.length > 0 && (
+            <button className="ml-auto mr-1 text-[11px] text-muted hover:text-fg" title="Doppelte Einträge mit gleichem Titel löschen (der neueste bleibt)"
+              onClick={async () => {
+                const ok = await ui.dialog<boolean>('Aufräumen?', `${dopp.length} doppelte Einträge werden gelöscht. Der jeweils neueste bleibt erhalten.`,
+                  [{ text: 'Abbrechen', wert: false }, { text: 'Aufräumen', wert: true, art: 'gefahr' }]);
+                if (ok) for (const z of dopp) z.loeschen?.();
+              }}>Aufräumen ({dopp.length})</button>
+          )}
+        </div>
         {!zu && (
           <div className="overflow-y-auto min-h-0 flex-1 pb-2 space-y-px">
-            {zeilen.map((z) => <Sitzung key={z.id} z={z} />)}
+            {zeilen.map((z, i) => {
+              const g = app.modus === 'bilder' ? '' : gruppe(z.zeit);
+              const neueGruppe = g && (i === 0 || gruppe(zeilen[i - 1].zeit) !== g);
+              return (
+                <div key={z.id}>
+                  {neueGruppe && <div className="px-2.5 pt-3 pb-1 text-[11px] text-muted/70 first:pt-1">{g}</div>}
+                  <Sitzung z={z} />
+                </div>
+              );
+            })}
             {!zeilen.length && <div className="px-2.5 py-1 text-xs text-muted">
               {app.modus === 'code' && !app.projekt ? 'Wähle unten im Eingabefeld einen Ordner.' : app.modus === 'bilder' ? 'Noch keine Bilder.' : 'Noch keine Gespräche.'}
             </div>}
@@ -109,7 +147,7 @@ export function Seitenleiste({ onSuche }: { onSuche: () => void }) {
             {!app.verbunden ? 'Backend getrennt' : app.status?.ollama === false ? 'Ollama aus' : gpu ? `GPU ${gpu.util}% · ${(gpu.usedMiB / 1024).toFixed(1)}/${(gpu.totalMiB / 1024).toFixed(0)} GB` : 'bereit'}
           </div>
         </div>
-        <button className="rundknopf hover:bg-hover text-muted hover:text-fg" title="Anpassungen" onClick={() => app.setBereich('einstellungen')}><IZahnrad /></button>
+        <button className="rundknopf hover:bg-hover text-muted hover:text-fg" title="Einstellungen" onClick={() => app.setBereich('einstellungen')}><IZahnrad /></button>
       </div>
     </aside>
   );

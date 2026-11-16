@@ -5,7 +5,8 @@ export interface ModelInfo { name: string; sizeGB: number; ctx: number | null; r
 /** Aufwand = wie viel das Modell vor der Antwort nachdenken darf. */
 export type Aufwand = 'niedrig' | 'mittel' | 'hoch' | 'max';
 export interface ChatInfo { id: string; titel: string; aktualisiert: number; modell?: string }
-export interface ChatNachricht { rolle: 'user' | 'assistant'; text: string; denken?: string; bilder?: string[]; tps?: number; sekunden?: number; modell?: string; fehler?: string }
+export interface ChatWerkzeug { name: string; info: string; ok?: boolean; laeuft?: boolean }
+export interface ChatNachricht { rolle: 'user' | 'assistant'; text: string; denken?: string; bilder?: string[]; werkzeuge?: ChatWerkzeug[]; tps?: number; sekunden?: number; modell?: string; fehler?: string }
 export interface GalerieBild { datei: string; prompt: string; seed: number; breite: number; hoehe: number; schritte: number; erstellt: number; art?: 'bild' | 'video'; erwachsen?: boolean; frames?: number; loras?: string[] }
 export interface Einstellungen { erwachsen: boolean; bestaetigt: boolean }
 export interface PullStand { tag: string; groesse: string; laeuft: boolean; text: string; geladen: number; gesamt: number; fehler?: string }
@@ -54,6 +55,9 @@ export type ClientMsg =
   | { type: 'chatStopp'; id: string }
   | { type: 'chatUmbenennen'; id: string; titel: string }
   | { type: 'chatLoeschen'; id: string }
+  | { type: 'chatLoeschenMehrere'; ids: string[] }
+  | { type: 'gedaechtnis' }
+  | { type: 'gedaechtnisVergessen'; text?: string }
   | { type: 'bilderListe' }
   | { type: 'bildSerie'; prompt: string; anzahl: number; breite: number; hoehe: number; schritte?: number; seed?: number }
   | { type: 'bildLoeschen'; datei: string }
@@ -110,7 +114,8 @@ export type ServerMsg =
   | { type: 'bildFertig'; datei?: string; fehler?: string }
   | { type: 'chatListe'; chats: ChatInfo[] }
   | { type: 'chatVerlauf'; id: string; nachrichten: ChatNachricht[] }
-  | { type: 'chatDelta'; id: string; text?: string; denken?: string }
+  | { type: 'chatDelta'; id: string; text?: string; denken?: string; werkzeug?: ChatWerkzeug; bild?: string }
+  | { type: 'gedaechtnis'; fakten: { text: string; seit: number }[] }
   | { type: 'chatEnde'; id: string; nachricht?: ChatNachricht; fehler?: string }
   | { type: 'bilder'; bilder: GalerieBild[] }
   | { type: 'artefakte'; liste: Artefakt[] }

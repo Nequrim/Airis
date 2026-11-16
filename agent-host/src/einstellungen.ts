@@ -3,7 +3,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { EventEmitter } from 'node:events';
 import { DATA_DIR, OLLAMA } from './env.js';
-import { maxKontext } from './system.js';
+import { stelleVarianteSicher } from './system.js';
 import { MODELLE_18, modell18Fuer, type Modell18 } from './modelle18.js';
 import type { Alles18Stand, Aufwand, Einstellungen, PullStand } from './protocol.js';
 import { installiere, bildStatus } from './bildki.js';
@@ -26,13 +26,10 @@ async function namen(): Promise<Set<string>> {
   } catch { return new Set(); }
 }
 
-/** Legt die lc18-Variante (Kontext = Modellmaximum) an, falls das Basismodell da ist. */
+/** Legt die lc18-Variante (Kontext passend zur GPU) an bzw. passt sie an, falls das Basismodell da ist. */
 async function variante(m: Modell18, vorhanden: Set<string>) {
-  if (vorhanden.has(m.variante)) return true;
-  if (!vorhanden.has(m.tag)) return false;
-  const max = await maxKontext(m.tag);
-  const r = await fetch(`${OLLAMA}/api/create`, { method: 'POST', body: JSON.stringify({ model: m.variante, from: m.tag, ...(max ? { parameters: { num_ctx: max } } : {}), stream: false }) });
-  return r.ok;
+  if (!vorhanden.has(m.tag)) return vorhanden.has(m.variante);
+  return stelleVarianteSicher(m.variante, m.tag, vorhanden.has(m.variante));
 }
 
 /** Stand der 18+-Modelle: welche Größen sind geladen. */
@@ -46,7 +43,7 @@ export async function stelle18Bereit(aufwand: Aufwand): Promise<string> {
   const m = modell18Fuer(aufwand);
   const n = await namen();
   if (await variante(m, n)) return m.variante;
-  throw new Error(`Das 18+-Modell „${m.name}“ (${m.gb} GB) für Aufwand „${aufwand}“ ist noch nicht geladen. Anpassungen → 18+-Modus → Laden.`);
+  throw new Error(`Das 18+-Modell „${m.name}“ (${m.gb} GB) für Aufwand „${aufwand}“ ist noch nicht geladen. Einstellungen → 18+-Modus → Laden.`);
 }
 
 // ---------- Herunterladen per ollama pull (mit Fortschritt) ----------

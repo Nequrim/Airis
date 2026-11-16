@@ -88,52 +88,40 @@ export function KidTab({ sichtbar }: { sichtbar: boolean }) {
 
   return (
     <div className="h-full flex min-h-0">
-      {/* Linke Spalte: Profil & Navigation */}
-      <aside className="w-60 shrink-0 bg-side border-r border-line flex flex-col min-h-0">
-        <div className="p-4 pb-3">
-          <div className="flex items-center gap-3">
-            <div className="w-12 h-12 rounded-xl bg-kid pixelrand overflow-hidden grid place-items-end">
-              <img src="/kid/avatar/frames/01_neutral.png" alt="" className="pixelig w-12 translate-y-1" />
-            </div>
-            <div className="min-w-0">
-              <div className="font-semibold truncate">{g?.name ?? 'AIRIS-KID'}</div>
-              <div className="text-xs text-gold">{st ? `${st.emoji} ${st.name}` : '…'}</div>
-            </div>
-          </div>
-          {st && (
-            <>
-              <div className="mt-3 h-2 rounded-full bg-bg overflow-hidden"><div className="h-full bg-gradient-to-r from-accent to-gold" style={{ width: `${Math.round(st.fortschritt * 100)}%` }} /></div>
-              <div className="klein mt-1">{st.naechste ? `${st.punkte} / ${st.naechste_ab} Punkte bis ${st.naechste}` : 'Voll ausgewachsen 🌟'}</div>
-            </>
-          )}
-          <div className="grid grid-cols-2 gap-1.5 mt-3 text-center">
-            {[['Antworten', g?.erinnerungen], ['Fakten', g?.fakten], ['Wörter', g?.wortschatz], ['Agenten', aktiveAgenten]].map(([n, w]) => (
-              <div key={n as string} className="bg-panel rounded-lg py-1.5"><div className="font-semibold">{w ?? '–'}</div><div className="text-[10px] text-muted">{n}</div></div>
-            ))}
-          </div>
-        </div>
-        <nav className="px-2 space-y-0.5">
-          {SUBS.map((s) => (
-            <button key={s.id} onClick={() => setSub(s.id)}
-              className={`w-full text-left px-3 py-1.5 rounded-lg text-sm ${sub === s.id ? 'bg-accent/15 text-accent' : 'hover:bg-hover'}`}>
-              {s.icon} {s.name}
-            </button>
-          ))}
-        </nav>
-        <div className="mt-auto p-3 space-y-1.5 text-xs">
-          <div className="flex items-center gap-1.5">
-            <span className={`w-2 h-2 rounded-full ${z?.ollama.version ? 'bg-ok' : 'bg-warn'}`} />
-            {z?.ollama.version ? `Ollama ${z.ollama.version}` : fehler ? 'AIRIS-KID startet …' : 'Ollama nicht gestartet'}
-          </div>
-          <div className="text-muted truncate">{z?.ollama.chat_modell ? `Chat: ${z.ollama.chat_modell}` : 'Nur eigenes Gehirn'}</div>
-          {kameraAn && <div className="text-err font-semibold">🔴 Kamera an <button className="underline ml-1" onClick={() => kamera.current?.aus()}>aus</button></div>}
-          {e.erwachsen && <div className="text-err">🔞 18+ aktiv</div>}
-          {fehler && <div className="text-warn" title={fehler}>⚠ {fehler.slice(0, 80)}</div>}
-        </div>
-      </aside>
-
-      {/* Mitte: aktiver Bereich */}
+      {/* Mitte: schlanke Kopfzeile (Profil, Bereiche, Status) + aktiver Bereich – statt einer dritten Seitenleiste */}
       <main className="flex-1 min-w-0 flex flex-col">
+        <div className="shrink-0 flex items-center gap-4 px-4 h-14 border-b border-line">
+          <div className="flex items-center gap-2.5 min-w-0"
+            title={`${g?.erinnerungen ?? '–'} Antworten · ${g?.fakten ?? '–'} Fakten · ${g?.wortschatz ?? '–'} Wörter · ${aktiveAgenten ?? '–'} Agenten`}>
+            <div className="w-9 h-9 rounded-xl bg-kid pixelrand overflow-hidden grid place-items-end shrink-0">
+              <img src="/kid/avatar/frames/01_neutral.png" alt="" className="pixelig w-9 translate-y-0.5" />
+            </div>
+            <div className="min-w-0 leading-tight">
+              <div className="font-semibold text-sm truncate">{g?.name ?? 'AIRIS-KID'} <span className="text-xs text-gold font-normal">{st ? `${st.emoji} ${st.name}` : ''}</span></div>
+              {st && (
+                <div className="flex items-center gap-1.5 mt-1" title={st.naechste ? `${st.punkte} / ${st.naechste_ab} Punkte bis ${st.naechste}` : 'Voll ausgewachsen 🌟'}>
+                  <div className="w-24 h-1 rounded-full bg-bg overflow-hidden"><div className="h-full bg-gradient-to-r from-accent to-gold" style={{ width: `${Math.round(st.fortschritt * 100)}%` }} /></div>
+                </div>
+              )}
+            </div>
+          </div>
+          <nav className="flex items-center gap-0.5 bg-bg/70 rounded-xl p-0.5 border border-line/60 overflow-x-auto">
+            {SUBS.map((s) => (
+              <button key={s.id} onClick={() => setSub(s.id)} className={`segment whitespace-nowrap ${sub === s.id ? 'segment-an' : ''}`}>
+                <span className="text-[13px]">{s.icon}</span>{s.name}
+              </button>
+            ))}
+          </nav>
+          <div className="ml-auto flex items-center gap-3 text-xs shrink-0">
+            {kameraAn && <button className="text-err font-semibold" title="Kamera ausschalten" onClick={() => kamera.current?.aus()}>🔴 Kamera aus</button>}
+            {e.erwachsen && <span className="text-err">🔞 18+</span>}
+            {fehler && <span className="text-warn max-w-[220px] truncate" title={fehler}>⚠ {fehler}</span>}
+            <span className="flex items-center gap-1.5 text-muted" title={z?.ollama.version ? `Ollama ${z.ollama.version}` : 'Ollama nicht gestartet'}>
+              <span className={`w-2 h-2 rounded-full ${z?.ollama.version ? 'bg-ok' : 'bg-warn'}`} />
+              {z?.ollama.chat_modell ? z.ollama.chat_modell.replace(/:latest$/, '') : fehler ? 'startet …' : 'eigenes Gehirn'}
+            </span>
+          </div>
+        </div>
         {sub === 'chat' && <KidChat z={z} verlauf={verlauf} fuegeHinzu={fuegeHinzu} avatar={avatar} aktualisieren={aktualisieren} kamera={kamera} />}
         {sub === 'wissen' && <KidWissen z={z} aktualisieren={aktualisieren} />}
         {sub === 'agenten' && <KidAgenten z={z} aktualisieren={aktualisieren} />}
@@ -144,7 +132,7 @@ export function KidTab({ sichtbar }: { sichtbar: boolean }) {
 
       {/* Rechts: Avatar-Bühne mit Kamera */}
       {panelAuf ? (
-        <aside className="w-[320px] shrink-0 border-l border-line bg-kid schneefall animate-schnee flex flex-col min-h-0 relative">
+        <aside className="w-[340px] shrink-0 border-l border-line bg-kid schneefall animate-schnee flex flex-col min-h-0 relative">
           <div className="flex items-center gap-1 p-2 text-xs">
             {(['S', 'M', 'L'] as const).map((s) => (
               <button key={s} onClick={() => kidApi('/api/einstellungen', { avatar_groesse: s }).then(aktualisieren)}
@@ -156,7 +144,7 @@ export function KidTab({ sichtbar }: { sichtbar: boolean }) {
             </button>
             <button className="text-muted hover:text-fg" title="Einklappen" onClick={() => setPanelAuf(false)}>⟩</button>
           </div>
-          <div className="flex-1 min-h-0 flex flex-col items-center justify-end pb-4 overflow-hidden">
+          <div className="flex-1 min-h-0 flex flex-col items-center justify-center overflow-hidden">
             <AvatarBild a={avatar} faktor={GROESSE[groesse] ?? 0.8} rot={kameraAn} />
           </div>
           <KidKamera aktiv={sichtbar} z={z} avatar={avatar} fuegeHinzu={fuegeHinzu} steuerung={kamera} onAn={setKameraAn} />

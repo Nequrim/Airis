@@ -40,7 +40,7 @@ export function ErwachsenKnopf() {
   );
 }
 
-/** Karte in den Anpassungen. */
+/** Karte in den Einstellungen. */
 export function ErwachsenBereich() {
   const app = useApp();
   const st = app.bildStatus;

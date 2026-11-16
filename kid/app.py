@@ -110,7 +110,7 @@ STANDARD_EINSTELLUNGEN = {
     "chat_modell": "",
     "agent_modell": "",
     "temperatur": 0.7,
-    "num_ctx": 0,                 # 0 = Maximum des Modells
+    "num_ctx": 0,                 # 0 = 16k (passt mit dem Modell in die GPU)
     "erwachsen": False,
     "auto_agenten": True,
     "aus_gespraech_lernen": True,

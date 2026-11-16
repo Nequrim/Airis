@@ -85,11 +85,14 @@ def max_kontext(modell):
     return _MAX_CTX[modell] or 8192
 
 
-def chat(modell, nachrichten, temperatur=0.7, format=None, num_ctx=0, timeout=900, bilder=None):
+KID_KONTEXT = 16384  # KID-Gespräche sind kurz; das Modellmaximum (262k) würde das Modell aus der GPU drängen
+
+
+def chat(modell, nachrichten, temperatur=0.7, format=None, num_ctx=0, timeout=240, bilder=None):
     """Eine Antwort vom Modell holen (ohne Streaming). bilder = Liste base64-JPEGs für die letzte User-Nachricht.
-    num_ctx = 0 → maximale Kontextlänge des Modells."""
+    num_ctx = 0 → KID_KONTEXT (höchstens das Modellmaximum)."""
     if not num_ctx:
-        num_ctx = max_kontext(modell)
+        num_ctx = min(KID_KONTEXT, max_kontext(modell))
     if bilder:
         nachrichten = [dict(m) for m in nachrichten]
         for m in reversed(nachrichten):

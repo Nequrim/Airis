@@ -5,7 +5,10 @@ export async function kidApi<T = any>(pfad: string, daten?: unknown): Promise<T>
   const opt: RequestInit = daten === undefined
     ? { credentials: 'same-origin' }
     : { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(daten) };
-  const r = await fetch(KID + pfad, opt);
+  // Nie endlos warten: nach 4 min mit verständlicher Meldung abbrechen
+  const r = await fetch(KID + pfad, { ...opt, signal: AbortSignal.timeout(240_000) }).catch((e: Error) => {
+    throw new Error(e.name === 'TimeoutError' ? 'AIRIS-KID antwortet nicht (Modell lädt noch oder ist zu groß für die GPU).' : e.message);
+  });
   const j = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(j.fehler || r.statusText);
   return j as T;

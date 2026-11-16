@@ -4,6 +4,7 @@ import { readFileSync, writeFileSync, existsSync, statSync, readdirSync, createR
 import { execFile } from 'node:child_process';
 import { basename } from 'node:path';
 import { chatListe, chatVerlauf, chatSenden, chatStopp, chatUmbenennen, chatLoeschen } from './chat.js';
+import { fakten, vergiss, vergissAlles } from './gedaechtnis.js';
 import { bilderListe, bildSerie, videoSerie, bildLoeschen, warteschlange, galerieEvents, artefakteListe } from './galerie.js';
 import { einstellungen, setzeErwachsen, einstellungsEvents, modelle18Stand, stelle18Bereit, ladeModell, pullStaende, ladeAlles18, alles18Stand } from './einstellungen.js';
 import { lorasListe, loraHinzufuegen, loraAendern, loraLoeschen, loraEvents } from './loras.js';
@@ -216,6 +217,9 @@ wss.on('connection', (ws) => {
         case 'chatStopp': chatStopp(m.id); return;
         case 'chatUmbenennen': chatUmbenennen(m.id, m.titel); return reply({ type: 'chatListe', chats: chatListe() });
         case 'chatLoeschen': chatLoeschen(m.id); return reply({ type: 'chatListe', chats: chatListe() });
+        case 'chatLoeschenMehrere': for (const i of m.ids) chatLoeschen(i); return reply({ type: 'chatListe', chats: chatListe() });
+        case 'gedaechtnis': return reply({ type: 'gedaechtnis', fakten: fakten() });
+        case 'gedaechtnisVergessen': if (m.text) vergiss(m.text); else vergissAlles(); return reply({ type: 'gedaechtnis', fakten: fakten() });
         case 'bilderListe': return reply({ type: 'bilder', bilder: bilderListe() });
         case 'bildSerie': try { bildSerie(m, einstellungen().erwachsen); } catch (e) { reply({ type: 'bildFertig', fehler: String((e as Error).message) }); } return;
         case 'videoSerie': try { videoSerie(m, einstellungen().erwachsen); } catch (e) { reply({ type: 'bildFertig', fehler: String((e as Error).message) }); } return;

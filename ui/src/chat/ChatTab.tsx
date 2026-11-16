@@ -1,6 +1,6 @@
-// Chat-Modus: normales Gespräch mit dem lokalen Modell (ohne Werkzeuge), Verläufe in ~/.airis/chats.
+// Chat-Modus: Gespräch mit dem lokalen Modell – mit Werkzeugen (Bild, Web, Dateien, Gedächtnis), Verläufe in ~/.airis/chats.
 import { useEffect, useRef, useState } from 'react';
-import type { ChatNachricht } from '../../../agent-host/src/protocol';
+import type { ChatNachricht, ChatWerkzeug } from '../../../agent-host/src/protocol';
 import { socket } from '../lib/socket';
 import { Composer } from '../components/Composer';
 import { AntwortText } from '../code/Md';
@@ -10,7 +10,35 @@ import { Maskottchen } from '../ui/Maskottchen';
 import { IHaken, IKopieren, INochmal } from '../ui/icons';
 import { useUi } from '../lib/ui';
 
-interface Laufend { text: string; denken: string }
+/** Erfundene Markdown-Bilder mit fremden URLs nie laden (Datenschutz). */
+const ohneFremdbilder = (t: string) => t.replace(/!\[[^\]]*\]\((?:https?:)?\/\/[^)]*\)/g, '');
+
+interface Laufend { text: string; denken: string; werkzeuge: ChatWerkzeug[]; bilder: string[] }
+
+const WERKZEUG_NAME: Record<string, string> = {
+  bild_erzeugen: '🎨 Bild', web_suche: '🔎 Websuche', webseite_lesen: '🌐 Webseite', datei_lesen: '📄 Datei',
+  ordner_auflisten: '📁 Ordner', merken: '🧠 Gemerkt', vergessen: '🧠 Vergessen',
+};
+
+function Werkzeuge({ liste }: { liste?: ChatWerkzeug[] }) {
+  if (!liste?.length) return null;
+  return (
+    <div className="my-1.5 flex flex-wrap gap-1.5">
+      {liste.map((w, i) => (
+        <span key={i} title={w.info} className={'inline-flex items-center gap-1.5 text-[12px] px-2 py-0.5 rounded-full border border-line ' + (w.ok === false ? 'text-warn' : 'text-muted')}>
+          {w.laeuft && <span className="w-1.5 h-1.5 rounded-full bg-accent animate-pulse" />}
+          {WERKZEUG_NAME[w.name] ?? w.name}
+          {!w.laeuft && w.info && w.name !== 'merken' && <span className="max-w-[240px] truncate opacity-70">{w.info.replace(/^[^:]+: /, '')}</span>}
+        </span>
+      ))}
+    </div>
+  );
+}
+
+function Bilder({ liste }: { liste?: string[] }) {
+  if (!liste?.length) return null;
+  return <div className="my-2 flex gap-2 flex-wrap">{liste.map((b) => <img key={b} src={dateiUrl(b)} alt="" className="max-h-80 rounded-2xl border border-line" />)}</div>;
+}
 
 function Gedanken({ text, offen }: { text: string; offen?: boolean }) {
   return (
@@ -46,8 +74,13 @@ export function ChatTab() {
   useEffect(() => socket.on((m) => {
     if (m.type === 'chatVerlauf') setVerlaeufe((v) => ({ ...v, [m.id]: m.nachrichten }));
     if (m.type === 'chatDelta') setLaufend((l) => {
-      const alt = l[m.id] ?? { text: '', denken: '' };
-      return { ...l, [m.id]: { text: alt.text + (m.text ?? ''), denken: alt.denken + (m.denken ?? '') } };
+      const alt = l[m.id] ?? { text: '', denken: '', werkzeuge: [], bilder: [] };
+      let werkzeuge = alt.werkzeuge;
+      if (m.werkzeug) {
+        const offen = werkzeuge.findIndex((w) => w.laeuft && w.name === m.werkzeug!.name);
+        werkzeuge = offen >= 0 && !m.werkzeug.laeuft ? werkzeuge.map((w, i) => (i === offen ? m.werkzeug! : w)) : [...werkzeuge, m.werkzeug];
+      }
+      return { ...l, [m.id]: { text: alt.text + (m.text ?? ''), denken: alt.denken + (m.denken ?? ''), werkzeuge, bilder: m.bild ? [...alt.bilder, m.bild] : alt.bilder } };
     });
     if (m.type === 'chatEnde') {
       setLaufend((l) => { const n = { ...l }; delete n[m.id]; return n; });
@@ -74,7 +107,7 @@ export function ChatTab() {
     stick.current = true;
     if (!neuErzeugen) setVerlaeufe((v) => ({ ...v, [id]: [...(v[id] ?? []), { rolle: 'user', text, bilder: bilder.length ? bilder : undefined }] }));
     else setVerlaeufe((v) => { const l = [...(v[id] ?? [])]; while (l.length && l[l.length - 1].rolle === 'assistant') l.pop(); return { ...v, [id]: l }; });
-    setLaufend((l) => ({ ...l, [id]: { text: '', denken: '' } }));
+    setLaufend((l) => ({ ...l, [id]: { text: '', denken: '', werkzeuge: [], bilder: [] } }));
     socket.send({ type: 'chatSenden', id, text, modell: app.modell('chat'), aufwand: app.aufwand('chat'), bilder, neuErzeugen });
   };
 
@@ -91,7 +124,7 @@ export function ChatTab() {
                 <div className="mt-[18vh] flex flex-col items-center text-center">
                   <Maskottchen groesse={56} />
                   <div className="text-2xl mt-5 mb-1.5 font-medium tracking-tight">Worüber wollen wir reden?</div>
-                  <div className="text-sm text-muted">Chat ohne Werkzeuge – lokal mit {modell || '…'}{info?.sieht ? ', versteht auch Bilder' : ''}.</div>
+                  <div className="text-sm text-muted">Lokal mit {modell?.replace(/^lc-|:latest$/g, '') || '…'}{info?.werkzeuge ? ' · malt Bilder, sucht im Web, liest Dateien und merkt sich Dinge' : ''}{info?.sieht ? ' · versteht Bilder' : ''}.</div>
                   {slave.an && <div className="text-sm mt-3 text-err">Slave Mode: Drück P und schwing die Maus schnell.</div>}
                 </div>
               )}
@@ -103,7 +136,9 @@ export function ChatTab() {
               ) : (
                 <div key={i} className="my-2 group">
                   {n.denken && <Gedanken text={n.denken} />}
-                  {n.text && <AntwortText id={`chat:${id}:${i}`} text={n.text} />}
+                  <Werkzeuge liste={n.werkzeuge} />
+                  <Bilder liste={n.bilder} />
+                  {n.text && <AntwortText id={`chat:${id}:${i}`} text={ohneFremdbilder(n.text)} />}
                   {n.fehler && <div className="my-2 text-sm text-warn">⚠ {n.fehler}</div>}
                   <div className="flex items-center gap-1 text-[11.5px] text-muted opacity-60 group-hover:opacity-100 transition-opacity">
                     {n.text && <Kopieren text={n.text} />}
@@ -114,10 +149,12 @@ export function ChatTab() {
               ))}
               {live && (
                 <div className="my-2">
-                  {live.denken && <Gedanken text={live.denken} offen={!live.text} />}
+                  {live.denken && <Gedanken text={live.denken} offen={!live.text && !live.werkzeuge.length} />}
+                  <Werkzeuge liste={live.werkzeuge} />
+                  <Bilder liste={live.bilder} />
                   {live.text
-                    ? <AntwortText id={`chat:${id}:${nachrichten.length}`} text={live.text} />
-                    : <div className="my-3 flex items-center gap-2 text-accent text-sm"><Maskottchen groesse={20} arbeitet />{live.denken ? 'denkt nach …' : 'schreibt …'}</div>}
+                    ? <AntwortText id={`chat:${id}:${nachrichten.length}`} text={ohneFremdbilder(live.text)} />
+                    : <div className="my-3 flex items-center gap-2 text-accent text-sm"><Maskottchen groesse={20} arbeitet />{live.werkzeuge.some((w) => w.laeuft) ? 'arbeitet …' : live.denken ? 'denkt nach …' : 'schreibt …'}</div>}
                 </div>
               )}
             </div>

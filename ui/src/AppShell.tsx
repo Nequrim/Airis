@@ -1,5 +1,5 @@
 // Haupt-Hülle im Stil der Claude-App: Titelzeile mit Modus-Umschalter (Chat · Code · Bilder), einklappbare
-// Seitenleiste, Bereiche (AIRIS-KID, Vorschau, Anpassungen, Artefakte). Alles bleibt gemountet (Antworten laufen weiter).
+// Seitenleiste, Bereiche (AIRIS-KID, Vorschau, Einstellungen, Artefakte). Alles bleibt gemountet (Antworten laufen weiter).
 import { useEffect, useState, type ReactNode } from 'react';
 import CodeTab, { Palette, type PaletteEintrag } from './App';
 import { ChatTab } from './chat/ChatTab';
@@ -31,6 +31,8 @@ function Huelle() {
       if (!e.ctrlKey || e.altKey) return;
       const t = e.key.toLowerCase();
       if (/^[1-3]$/.test(t)) { e.preventDefault(); app.setModus(MODI[+t - 1].id); }
+      if (t === '4') { e.preventDefault(); app.setBereich(app.bereich === 'kid' ? null : 'kid'); }
+      if (t === '5') { e.preventDefault(); app.setBereich(app.bereich === 'vorschau' ? null : 'vorschau'); }
       if (t === 'n') { e.preventDefault(); if (app.modus === 'chat') app.setChatAktiv(neuerSchluessel('c')); if (app.modus === 'code') app.setCodeAktiv(neuerSchluessel()); app.setModus(app.modus); }
       if (t === 'f' && !(e.target as HTMLElement)?.closest?.('input, textarea')) { e.preventDefault(); setSuche(true); }
       if (t === 'b') { e.preventDefault(); app.setSeitenleiste(!app.seitenleiste); }
@@ -68,8 +70,11 @@ function Huelle() {
         <div className="ml-auto flex items-center gap-1.5">
           {!bereich && app.modus !== 'bilder' && <SlaveAnzeige />}
           <ErwachsenKnopf />
-          <button title="AIRIS-KID" onClick={() => app.setBereich(bereich === 'kid' ? null : 'kid')} className={`chip ${bereich === 'kid' ? '!bg-hover !text-fg' : ''}`}><IPfote groesse={15} />KID</button>
-          <button title="Vorschau & Prozesse" onClick={() => app.setBereich(bereich === 'vorschau' ? null : 'vorschau')} className={`chip ${bereich === 'vorschau' ? '!bg-hover !text-fg' : ''}`}><IRakete groesse={15} />Vorschau</button>
+          {/* KID & Vorschau stehen in der Seitenleiste – hier nur, wenn sie eingeklappt ist */}
+          {!app.seitenleiste && <>
+            <button title="AIRIS-KID (Strg+4)" onClick={() => app.setBereich(bereich === 'kid' ? null : 'kid')} className={`rundknopf hover:bg-hover ${bereich === 'kid' ? 'text-fg bg-hover' : 'text-muted'}`}><IPfote groesse={16} /></button>
+            <button title="Vorschau & Prozesse (Strg+5)" onClick={() => app.setBereich(bereich === 'vorschau' ? null : 'vorschau')} className={`rundknopf hover:bg-hover ${bereich === 'vorschau' ? 'text-fg bg-hover' : 'text-muted'}`}><IRakete groesse={16} /></button>
+          </>}
         </div>
       </header>
       <div className="flex-1 flex min-h-0">
