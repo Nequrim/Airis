@@ -76,6 +76,12 @@ export function KidModelle({ z, aktualisieren }: { z: Zustand | null; aktualisie
             <label>Agenten-Modell (Sub-Agenten){auswahl('agent_modell')}</label>
             <label>Seh-Modell („Was siehst du?“){auswahl('seh_modell', (x) => x.sehen !== false)}</label>
           </div>
+          {inst.some((x) => x.name.startsWith('lc-qwen3.5-9b')) && !String(e.chat_modell ?? '').startsWith('lc-qwen3.5-9b') && (
+            <div className="mt-3 flex items-center gap-3 text-sm bg-accent/10 border border-accent/40 rounded-lg px-3 py-2">
+              <span className="flex-1">⚡ <b>Schneller antworten:</b> AIRIS hat <code>lc-qwen3.5-9b</code> meist schon geladen (kann auch sehen). Nutzt KID dasselbe Modell, entfällt der ~40-Sekunden-Modellwechsel.</span>
+              <button className="btn-primary shrink-0" onClick={() => void (async () => { await nutze('chat_modell', 'lc-qwen3.5-9b:latest'); await nutze('seh_modell', 'lc-qwen3.5-9b:latest'); })()}>Übernehmen</button>
+            </div>
+          )}
           <p className="klein mt-2">12 GB VRAM: Chat- und Seh-Modell zusammen sollten darunter bleiben – z. B. <code>qwen3.5:9b</code> + <code>qwen3-vl:4b</code> oder <code>gemma3:12b</code> für beides.</p>
         </div>
         <div className="karte">

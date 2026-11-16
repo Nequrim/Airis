@@ -7,6 +7,7 @@ import { DATA_DIR, OLLAMA } from './env.js';
 import { faehigkeiten, passenderKontext } from './system.js';
 import { fakten, automatischMerken } from './gedaechtnis.js';
 import { CHAT_WERKZEUGE, fuehreAus } from './chatWerkzeuge.js';
+import { quellenZusatz } from './quellen.js';
 import type { Aufwand, ChatInfo, ChatNachricht, ServerMsg } from './protocol.js';
 import { ERWACHSEN_SYSTEM } from './schutz.js';
 
@@ -124,6 +125,8 @@ export async function chatSenden(
   laufend.set(o.id, abort);
   const start = Date.now();
   const antwort: ChatNachricht = { rolle: 'assistant', text: '', denken: '', modell: o.modell };
+  /** Quellen aus Websuche/Webseiten – werden angehängt, falls die Antwort sie nicht nennt */
+  const quellen: string[] = [];
   try {
     // Werkzeug-Schleife: höchstens 6 Runden (Modell → Werkzeug → Modell …)
     for (let runde = 0; runde < 6; runde++) {
@@ -163,6 +166,8 @@ export async function chatSenden(
       for (const f of aufrufe) {
         senden({ type: 'chatDelta', id: o.id, werkzeug: { name: f.name, info: '…', laeuft: true } });
         const e = await fuehreAus(f.name, f.arguments ?? {}, !!o.erwachsen);
+        if (e.ok && f.name === 'web_suche') quellen.push(...(e.text.match(/https?:\/\/[^\s)\]]+/g) ?? []).slice(0, 3));
+        if (e.ok && f.name === 'webseite_lesen' && typeof f.arguments?.url === 'string') quellen.unshift(f.arguments.url);
         (antwort.werkzeuge ??= []).push({ name: f.name, info: e.info, ok: e.ok });
         if (e.bild) (antwort.bilder ??= []).push(e.bild);
         senden({ type: 'chatDelta', id: o.id, werkzeug: { name: f.name, info: e.info, ok: e.ok }, bild: e.bild });
@@ -170,6 +175,8 @@ export async function chatSenden(
       }
       if (antwort.text && !antwort.text.endsWith('\n')) { antwort.text += '\n\n'; senden({ type: 'chatDelta', id: o.id, text: '\n\n' }); }
     }
+    const zusatz = quellenZusatz(antwort.text, quellen);
+    if (zusatz) { antwort.text += zusatz; senden({ type: 'chatDelta', id: o.id, text: zusatz }); }
   } catch (e) {
     if (!abort.signal.aborted) antwort.fehler = String((e as Error).message ?? e);
   } finally {

@@ -4,6 +4,8 @@ import { useEffect, useState, type ReactNode } from 'react';
 import CodeTab, { Palette, type PaletteEintrag } from './App';
 import { ChatTab } from './chat/ChatTab';
 import { BilderTab } from './bilder/BilderTab';
+import { SchnittTab } from './schnitt/SchnittTab';
+import { SkillTree } from './skills/SkillTree';
 import { KidTab } from './kid/KidTab';
 import { VorschauTab } from './vorschau/VorschauTab';
 import { EinstellungenTab } from './settings/EinstellungenTab';
@@ -12,7 +14,7 @@ import { AppProvider, useApp, neuerSchluessel, ordnerName, vor, type Modus } fro
 import { Seitenleiste } from './shell/Seitenleiste';
 import { Artefakte } from './shell/Artefakte';
 import { SlaveAnzeige, SlaveProvider } from './code/SlaveMode';
-import { IBild, IChat, ICode, IPfote, IRakete, ISeitenleiste } from './ui/icons';
+import { IBild, IChat, ICode, IPfote, IRakete, ISeitenleiste, ISchere } from './ui/icons';
 import { socket } from './lib/socket';
 import { ErwachsenKnopf } from './settings/Erwachsen';
 
@@ -20,6 +22,7 @@ const MODI: { id: Modus; name: string; icon: ReactNode }[] = [
   { id: 'chat', name: 'Chat', icon: <IChat groesse={15} /> },
   { id: 'code', name: 'Code', icon: <ICode groesse={15} /> },
   { id: 'bilder', name: 'Bilder', icon: <IBild groesse={15} /> },
+  { id: 'schnitt', name: 'Schnitt', icon: <ISchere groesse={15} /> },
 ];
 
 function Huelle() {
@@ -33,6 +36,8 @@ function Huelle() {
       if (/^[1-3]$/.test(t)) { e.preventDefault(); app.setModus(MODI[+t - 1].id); }
       if (t === '4') { e.preventDefault(); app.setBereich(app.bereich === 'kid' ? null : 'kid'); }
       if (t === '5') { e.preventDefault(); app.setBereich(app.bereich === 'vorschau' ? null : 'vorschau'); }
+      if (t === '6') { e.preventDefault(); app.setModus('schnitt'); }
+      if (t === '7') { e.preventDefault(); app.setBereich(app.bereich === 'skills' ? null : 'skills'); }
       if (t === 'n') { e.preventDefault(); if (app.modus === 'chat') app.setChatAktiv(neuerSchluessel('c')); if (app.modus === 'code') app.setCodeAktiv(neuerSchluessel()); app.setModus(app.modus); }
       if (t === 'f' && !(e.target as HTMLElement)?.closest?.('input, textarea')) { e.preventDefault(); setSuche(true); }
       if (t === 'b') { e.preventDefault(); app.setSeitenleiste(!app.seitenleiste); }
@@ -62,7 +67,7 @@ function Huelle() {
         <button className="rundknopf hover:bg-hover text-muted hover:text-fg" title="Seitenleiste (Strg+B)" onClick={() => app.setSeitenleiste(!app.seitenleiste)}><ISeitenleiste /></button>
         <div className="flex items-center gap-0.5 bg-bg/70 rounded-xl p-0.5 border border-line/60">
           {MODI.map((m, i) => (
-            <button key={m.id} title={`${m.name} (Strg+${i + 1})`} onClick={() => app.setModus(m.id)}
+            <button key={m.id} title={`${m.name} (Strg+${m.id === 'schnitt' ? 6 : i + 1})`} onClick={() => app.setModus(m.id)}
               className={`segment ${!bereich && app.modus === m.id ? 'segment-an' : ''}`}>{m.icon}{m.name}</button>
           ))}
         </div>
@@ -86,6 +91,8 @@ function Huelle() {
           <div className={`absolute inset-0 ${bereich === 'kid' ? '' : 'hidden'}`}><KidTab sichtbar={bereich === 'kid'} /></div>
           <div className={`absolute inset-0 ${bereich === 'vorschau' ? '' : 'hidden'}`}><VorschauTab sichtbar={bereich === 'vorschau'} /></div>
           <div className={`absolute inset-0 ${bereich === 'einstellungen' ? '' : 'hidden'}`}><EinstellungenTab /></div>
+          <div className={`absolute inset-0 ${sichtbar('schnitt') ? '' : 'hidden'}`}><SchnittTab sichtbar={sichtbar('schnitt')} /></div>
+          {bereich === 'skills' && <div className="absolute inset-0"><SkillTree /></div>}
           {bereich === 'artefakte' && <div className="absolute inset-0"><Artefakte /></div>}
         </main>
       </div>

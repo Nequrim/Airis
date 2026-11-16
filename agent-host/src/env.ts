@@ -25,22 +25,33 @@ export const LOCAL_PROMPT_APPEND = [
   '- mcp__airis__bild_erzeugen: generate a picture (PNG) with the local image AI from an English description.',
   'Any file type: `python` is available with pillow, python-docx, openpyxl, python-pptx, reportlab and matplotlib –',
   'write a small Python script to create DOCX, XLSX, PPTX, PDF, PNG/JPG, charts; write SVG/HTML/CSV/JSON/MD directly.',
+  '',
+  'How to solve complex tasks:',
+  '1. For anything with more than two steps, first plan with TodoWrite (3-8 concrete, checkable steps).',
+  '2. Load the matching skill with the Skill tool BEFORE specialised work (3D/Blender, video, documents, games …) and follow its recipes.',
+  '3. After every step verify the result (run it, test it, render a preview and look at the PNG with Read).',
+  '4. At the end compare the result with the request and list the files you created.',
+  'Prefer short relative paths (relative to the working directory) for files in the project – long absolute paths are easy to mistype.',
 ].join('\n');
 
 /** Eingebettetes Python (im Installer resources/python, in der Entwicklung der Build-Cache). */
-const PYTHON_DIR = dirname(process.env.AIRIS_PYTHON ?? join(homedir(), 'airis-cache', 'python', 'python.exe'));
+export const PYTHON_EXE = process.env.AIRIS_PYTHON ?? join(homedir(), 'airis-cache', 'python', 'python.exe');
+const PYTHON_DIR = dirname(PYTHON_EXE);
 
 /** Vom Server gesetzt: eigener Durchleiter (für Aufwand „Niedrig“, siehe proxy.ts). */
 export const durchleiter = { url: '', token: '' };
 
-export function claudeEnv(model: string, ohneDenken = false): Record<string, string> {
+export function claudeEnv(model: string, ohneDenken = false, extraPfade: string[] = []): Record<string, string> {
   const ueberProxy = ohneDenken && !!durchleiter.url;
   const env: Record<string, string> = {};
   for (const [k, v] of Object.entries(process.env)) if (v !== undefined) env[k] = v;
   const pfad = env.Path ?? env.PATH ?? '';
+  delete env.PATH; delete env.Path;
   return {
     ...env,
-    Path: `${PYTHON_DIR};${pfad}`,
+    // Beide Schreibweisen setzen: Windows-Programme lesen „Path“, Git-Bash/MSYS liest „PATH“
+    Path: [...extraPfade, PYTHON_DIR, pfad].join(';'),
+    PATH: [...extraPfade, PYTHON_DIR, pfad].join(';'),
     MCP_TOOL_TIMEOUT: '1800000',
     ANTHROPIC_BASE_URL: ueberProxy ? durchleiter.url : OLLAMA,
     ANTHROPIC_AUTH_TOKEN: ueberProxy ? durchleiter.token : 'ollama',

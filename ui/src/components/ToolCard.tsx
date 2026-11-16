@@ -48,7 +48,9 @@ const ANZEIGE: Record<string, string> = {
 export function ToolCard({ t }: { t: Tool }) {
   const isEdit = ['Edit', 'Write', 'MultiEdit'].includes(t.name);
   const bild = bildPfad(t);
-  const [open, setOpen] = useState(isEdit);
+  // Änderungen erst nach Abschluss aufklappen – solange die Rechte-Abfrage offen ist, zeigt sie den Diff (sonst doppelt)
+  const [gewaehlt, setOpen] = useState<boolean | null>(null);
+  const open = gewaehlt ?? (isEdit && t.done);
   const dot = !t.done ? 'bg-warn animate-pulse' : t.isError ? 'bg-err' : 'bg-ok';
   const diff = isEdit ? diffFor(t.name, t.input) : null;
 

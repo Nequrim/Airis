@@ -169,7 +169,7 @@ export function SlaveAnzeige() {
     <div className="flex items-center gap-2">
       <button onClick={s.umschalten} title="Ausgabe auf 15 Tokens/s drosseln – mit der Peitsche (P) schneller machen"
         className={`px-2 py-1 rounded-lg text-xs border transition ${s.an ? 'border-err bg-err/15 text-err font-semibold' : 'border-transparent text-muted hover:text-fg hover:bg-hover'}`}>
-        ⛓️{s.an ? ' Slave Mode an' : ''}
+        ⛓️ Slave Mode{s.an ? ' an' : ''}
       </button>
       {s.an && (
         <div className="flex items-center gap-2 text-xs font-mono">

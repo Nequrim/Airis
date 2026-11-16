@@ -7,6 +7,7 @@ import { AntwortText } from '../code/Md';
 import { PeitschenFlaeche, useSlave } from '../code/SlaveMode';
 import { useApp, dateiUrl } from '../shell/app';
 import { Maskottchen } from '../ui/Maskottchen';
+import { StartHinweis } from '../shell/StartHinweis';
 import { IHaken, IKopieren, INochmal } from '../ui/icons';
 import { useUi } from '../lib/ui';
 
@@ -124,7 +125,8 @@ export function ChatTab() {
                 <div className="mt-[18vh] flex flex-col items-center text-center">
                   <Maskottchen groesse={56} />
                   <div className="text-2xl mt-5 mb-1.5 font-medium tracking-tight">Worüber wollen wir reden?</div>
-                  <div className="text-sm text-muted">Lokal mit {modell?.replace(/^lc-|:latest$/g, '') || '…'}{info?.werkzeuge ? ' · malt Bilder, sucht im Web, liest Dateien und merkt sich Dinge' : ''}{info?.sieht ? ' · versteht Bilder' : ''}.</div>
+                  {modell && <div className="text-sm text-muted">Lokal mit {modell.replace(/^lc-|:latest$/g, '')}{info?.werkzeuge ? ' · malt Bilder, sucht im Web, liest Dateien und merkt sich Dinge' : ''}{info?.sieht ? ' · versteht Bilder' : ''}.</div>}
+                  <StartHinweis />
                   {slave.an && <div className="text-sm mt-3 text-err">Slave Mode: Drück P und schwing die Maus schnell.</div>}
                 </div>
               )}

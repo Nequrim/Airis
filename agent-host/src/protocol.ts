@@ -11,6 +11,10 @@ export interface GalerieBild { datei: string; prompt: string; seed: number; brei
 export interface Einstellungen { erwachsen: boolean; bestaetigt: boolean }
 export interface PullStand { tag: string; groesse: string; laeuft: boolean; text: string; geladen: number; gesamt: number; fehler?: string }
 export type Paket = 'bild' | 'bild18' | 'video';
+export type Werkzeug = 'blender' | 'ffmpeg' | 'whisper';
+export interface WerkzeugStand { installiert: boolean; laeuft: boolean; text: string; geladen: number; gesamt: number; fehler?: string; gb: number }
+export interface SkillAnsicht { id: string; name: string; ast: string; icon: string; beschreibung: string; eltern?: string; stufeNoetig?: number; wurzel?: boolean; manuell?: boolean; braucht?: string[]; werkzeuge?: string[]; xp: number; stufe: number; aktiv: boolean; frei: boolean; bereit: boolean }
+export interface SchnittProjekt { id: string; titel: string; erstellt: number; ordner: string; original: string; versionen: { datei: string; zeit: number }[]; srt?: string }
 export interface Alles18Stand { laeuft: boolean; schritt: number; schritte: number; text: string; fehler: string[] }
 export type { LoraInfo } from './lorasLogik.js';
 import type { LoraInfo } from './lorasLogik.js';
@@ -30,7 +34,7 @@ export type ClientMsg =
   | { type: 'removeProject'; path: string }
   | { type: 'listSessions'; cwd: string }
   | { type: 'loadSession'; cwd: string; sessionId: string }
-  | { type: 'send'; key: string; cwd: string; text: string; model: string; mode: PermissionMode; resume?: string; effort?: Aufwand }
+  | { type: 'send'; key: string; cwd: string; text: string; model: string; mode: PermissionMode; resume?: string; effort?: Aufwand; nurAeste?: string[] }
   | { type: 'interrupt'; key: string }
   | { type: 'setMode'; key: string; mode: PermissionMode }
   | { type: 'permissionResponse'; id: string; decision: 'allow' | 'allowSession' | 'deny'; message?: string }
@@ -70,6 +74,16 @@ export type ClientMsg =
   | { type: 'modell18Laden'; groesse: 'klein' | 'mittel' | 'gross' }
   | { type: 'paketInstallieren'; paket: Paket }
   | { type: 'alles18Laden' }
+  // v0.6: Skill-Tree, Werkzeuge, Schnitt
+  | { type: 'skillBaum' }
+  | { type: 'skillSetzen'; id: string; aktiv?: boolean; freischalten?: boolean }
+  | { type: 'skillAnleitung'; id: string }
+  | { type: 'werkzeugInstallieren'; werkzeug: Werkzeug }
+  | { type: 'schnittListe' }
+  | { type: 'schnittNeu' }
+  | { type: 'schnittLaden'; id: string }
+  | { type: 'schnittLoeschen'; id: string }
+  | { type: 'srtSpeichern'; id: string; srt: string }
   | { type: 'lorasListe' }
   | { type: 'loraHinzufuegen'; url: string; ziel: 'bild' | 'video'; staerke: number; erwachsen: boolean }
   | { type: 'loraAendern'; name: string; ziel: 'bild' | 'video'; aktiv?: boolean; staerke?: number; erwachsen?: boolean }
@@ -123,4 +137,10 @@ export type ServerMsg =
   | { type: 'dateiGewaehlt'; zweck: string; original: string; kopie: string }
   | { type: 'einstellungen'; einstellungen: Einstellungen; modelle18: Record<string, boolean>; pulls: PullStand[]; alles18?: Alles18Stand }
   | { type: 'loras'; loras: LoraInfo[] }
+  | { type: 'skillBaum'; aeste: { id: string; name: string; icon: string }[]; skills: SkillAnsicht[]; eigene: string[]; werkzeuge: Record<Werkzeug, WerkzeugStand> }
+  | { type: 'skillAnleitung'; id: string; text: string }
+  | { type: 'autoModell'; key: string; modell: string }
+  | { type: 'skillXp'; xp: { id: string; name: string; n: number }[]; aufstiege: { id: string; name: string; stufe: number }[]; neuFrei: { id: string; name: string }[] }
+  | { type: 'schnittListe'; projekte: SchnittProjekt[] }
+  | { type: 'schnittProjekt'; projekt: SchnittProjekt }
   | { type: 'loraFehler'; fehler: string };

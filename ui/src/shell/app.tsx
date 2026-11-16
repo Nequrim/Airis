@@ -1,10 +1,11 @@
 // Gemeinsamer App-Zustand für Hülle, Seitenleiste und die drei Modi (Chat · Code · Bilder).
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import type { Alles18Stand, LoraInfo, Artefakt, Aufwand, BildStatus, ChatInfo, Einstellungen, GalerieBild, ModelInfo, PullStand, SessionInfo, StatusInfo } from '../../../agent-host/src/protocol';
+import type { SkillAnsicht, Werkzeug, WerkzeugStand, Alles18Stand, LoraInfo, Artefakt, Aufwand, BildStatus, ChatInfo, Einstellungen, GalerieBild, ModelInfo, PullStand, SessionInfo, StatusInfo } from '../../../agent-host/src/protocol';
 import { socket } from '../lib/socket';
+import { useUi } from '../lib/ui';
 
-export type Modus = 'chat' | 'code' | 'bilder';
-export type Bereich = 'kid' | 'vorschau' | 'einstellungen' | 'artefakte' | null;
+export type Modus = 'chat' | 'code' | 'bilder' | 'schnitt';
+export type Bereich = 'kid' | 'vorschau' | 'einstellungen' | 'artefakte' | 'skills' | null;
 /** Etwas, das in das Eingabefeld eines Modus übernommen werden soll (z. B. Bild aus der Galerie). */
 export interface Einfuegen { ziel: 'chat' | 'code' | 'bilder'; text?: string; bild?: string; n: number }
 
@@ -34,6 +35,8 @@ interface AppKontext {
   /** Anzahl im 18+-Modus erstellter Bilder/Videos, die gerade ausgeblendet sind */
   versteckt: number;
   alles18?: Alles18Stand; loras: LoraInfo[]; loraFehler: string;
+  /** Skill-Tree */
+  skills: SkillAnsicht[]; aeste: { id: string; name: string; icon: string }[]; eigeneSkills: string[]; werkzeuge?: Record<Werkzeug, WerkzeugStand>;
 }
 const Ctx = createContext<AppKontext>(null!);
 export const useApp = () => useContext(Ctx);
@@ -63,6 +66,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [pulls, setPulls] = useState<PullStand[]>([]);
   const [alles18, setAlles18] = useState<Alles18Stand>();
   const [loras, setLoras] = useState<LoraInfo[]>([]);
+  const [skills, setSkills] = useState<SkillAnsicht[]>([]);
+  const [aeste, setAeste] = useState<{ id: string; name: string; icon: string }[]>([]);
+  const [eigeneSkills, setEigeneSkills] = useState<string[]>([]);
+  const [werkzeuge, setWerkzeuge] = useState<Record<Werkzeug, WerkzeugStand>>();
+  const ui = useUi();
   const [loraFehler, setLoraFehler] = useState('');
   const projektRef = useRef(projekt); projektRef.current = projekt;
 
@@ -73,7 +81,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     const offConn = socket.onConn((ok) => {
       setVerbunden(ok);
-      if (ok) for (const t of ['listModels', 'listProjects', 'status', 'chatListe', 'bilderListe', 'bildStatus', 'artefakte', 'einstellungen', 'lorasListe'] as const) socket.send({ type: t });
+      if (ok) for (const t of ['listModels', 'listProjects', 'status', 'chatListe', 'bilderListe', 'bildStatus', 'artefakte', 'einstellungen', 'lorasListe', 'skillBaum'] as const) socket.send({ type: t });
     });
     const off = socket.on((m) => {
       switch (m.type) {
@@ -92,6 +100,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
         case 'bildStatus': setBildStatus(m.status); break;
         case 'artefakte': setArtefakte(m.liste); break;
         case 'loras': setLoras(m.loras); setLoraFehler(''); break;
+        case 'skillBaum': setSkills(m.skills); setAeste(m.aeste); setEigeneSkills(m.eigene); setWerkzeuge(m.werkzeuge); break;
+        case 'skillXp':
+          for (const a of m.aufstiege) ui.toast(`⭐ Skill „${a.name}“ ist jetzt Stufe ${a.stufe}!`);
+          for (const f of m.neuFrei) ui.toast(`🔓 Neuer Skill freigeschaltet: ${f.name}`);
+          break;
         case 'loraFehler': setLoraFehler(m.fehler); break;
         case 'einstellungen': setEinst(m.einstellungen); setPulls(m.pulls); if (m.alles18) setAlles18(m.alles18); if (Object.keys(m.modelle18).length) setModelle18(m.modelle18); break;
         case 'turnEnd': if (projektRef.current) socket.send({ type: 'listSessions', cwd: projektRef.current }); break;
@@ -100,11 +113,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
     socket.start();
     const t = setInterval(() => { if (!document.hidden) socket.send({ type: 'status' }); }, 4000);
     return () => { off(); offConn(); clearInterval(t); };
-  }, [setProjekt]);
+  }, [setProjekt, ui]);
 
   // Ungültig gewordenes Modell → Empfehlung
   const modell = useCallback((m: Modus) => {
     const w = modelle[m];
+    if (w === 'auto' && models.length) return 'auto';
     if (w && models.some((x) => x.name === w)) return w;
     return models.find((x) => x.recommended === 'default')?.name ?? models[0]?.name ?? '';
   }, [modelle, models]);
@@ -119,7 +133,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const meldeTps = useCallback((tps: number) => setMaxTps((x: number) => { if (tps > x) { schreib('airis.maxTps', tps); return tps; } return x; }), []);
 
   const titel = useMemo(() => {
-    if (bereich) return { kid: 'AIRIS-KID', vorschau: 'Vorschau & Prozesse', einstellungen: 'Einstellungen', artefakte: 'Artefakte' }[bereich];
+    if (bereich) return { kid: 'AIRIS-KID', vorschau: 'Vorschau & Prozesse', einstellungen: 'Einstellungen', artefakte: 'Artefakte', skills: 'Skill-Tree' }[bereich];
+    if (modus === 'schnitt') return 'Videoschnitt';
     if (modus === 'chat') return chats.find((c) => c.id === chatAktiv)?.titel ?? 'Neuer Chat';
     if (modus === 'code') return (projekt && sitzungen[projekt]?.find((s) => s.sessionId === codeAktiv)?.title) || (projekt ? projekt.split(/[\\/]/).pop()! : 'Code');
     return 'Bilder';
@@ -135,7 +150,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     chats, chatAktiv, setChatAktiv, bilder: sichtbareBilder, bildStatus, artefakte, einfuegen, schickeAn, maxTps, meldeTps, titel,
     erwachsen: einst.erwachsen, bestaetigt: einst.bestaetigt, setzeErwachsen, modelle18, pulls,
     versteckt: bilder.length - sichtbareBilder.length,
-    alles18, loras, loraFehler,
+    alles18, loras, loraFehler, skills, aeste, eigeneSkills, werkzeuge,
   };
   return <Ctx.Provider value={wert}>{children}</Ctx.Provider>;
 }

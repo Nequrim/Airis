@@ -9,6 +9,10 @@ import { starte, stoppe, liste } from './prozesse.js';
 import { erzeugeBild, bildStatus } from './bildki.js';
 import { pruefePrompt, ERWACHSEN_ZUSATZ } from './schutz.js';
 import { einstellungen } from './einstellungen.js';
+import { HELFER_KURZ } from './blenderHelfer.js';
+import { blenderAusfuehren, blenderVorschau, blenderExport } from './blender.js';
+import { videoInfo, videoEinzelbilder, ffmpegAusfuehren, transkribieren } from './video.js';
+import { fuehreAus } from './chatWerkzeuge.js';
 
 const text = (t: string, fehler = false) => ({ content: [{ type: 'text' as const, text: t }], isError: fehler });
 
@@ -59,7 +63,39 @@ function bauplan(ordner: string): { typ: string; befehl: string; ergebnisse: () 
   return null;
 }
 
-export function airisTools(cwd: () => string) {
+/** Skill-Werkzeuge (Blender, Video, Recherche) – nur freigegeben, wenn der passende Skill aktiv ist. */
+function skillWerkzeuge(cwd: () => string) {
+  const t = (r: { ok: boolean; text: string }) => text(r.text, !r.ok);
+  return [
+    tool('blender_ausfuehren', `Führt ein Python-Skript in Blender ohne Fenster aus (optional vorher eine .blend öffnen). Einfache Helfer sind schon geladen – nutze sie statt roher bpy-Befehle: ${HELFER_KURZ} Beispiel: neu(); boden(); haus = kasten('Haus', 6, 4, 3, farbe='beige'); tuer(haus); fenster(haus, versatz=-1.8); fenster(haus, versatz=1.8); satteldach('Dach', 6, 4, 1.8, z=3); speichern('haus.blend')`,
+      { skript: z.string().describe('Python-Code für Blender (import bpy …)'), datei: z.string().optional().describe('.blend-Datei, die vorher geöffnet wird') },
+      async (a) => t(await blenderAusfuehren(a.skript, a.datei, cwd()))),
+    tool('blender_vorschau', 'Rendert Vorschaubilder (PNG) einer .blend-Datei aus mehreren Blickwinkeln und nennt die Abmessungen. Sieh dir die PNGs danach mit Read an, um dein Modell zu prüfen.',
+      { datei: z.string().describe('.blend-Datei'), ansichten: z.array(z.enum(['schraeg', 'vorne', 'seite', 'oben', 'hinten'])).optional().describe('Standard: schraeg, vorne') },
+      async (a) => t(await blenderVorschau(a.datei, a.ansichten, cwd()))),
+    tool('blender_export', 'Exportiert eine .blend-Datei als glb, gltf, fbx, obj oder stl (neben die .blend-Datei).',
+      { datei: z.string(), format: z.enum(['glb', 'gltf', 'fbx', 'obj', 'stl']) },
+      async (a) => t(await blenderExport(a.datei, a.format, cwd()))),
+    tool('video_info', 'Zeigt Dauer, Auflösung, fps und Audio eines Videos (ffprobe).', { datei: z.string() },
+      async (a) => t(await videoInfo(a.datei, cwd()))),
+    tool('video_einzelbilder', 'Speichert gleichmäßig verteilte Einzelbilder eines Videos als JPG (Ordner vorschau/), um den Inhalt mit Read anzusehen.',
+      { datei: z.string(), anzahl: z.number().optional().describe('1–12, Standard 6') },
+      async (a) => t(await videoEinzelbilder(a.datei, a.anzahl ?? 6, cwd()))),
+    tool('ffmpeg', 'Führt ffmpeg aus (Schnitt, Effekte, Untertitel einbrennen, Formate, Audio). Argumente wie auf der Kommandozeile, OHNE das Wort ffmpeg; die letzte Angabe ist die Ausgabedatei (neue Datei, nie das Original).',
+      { argumente: z.string().describe('z. B. -i in.mp4 -ss 5 -to 20 -c:v libx264 -crf 20 ausgabe/v1.mp4') },
+      async (a) => t(await ffmpegAusfuehren(a.argumente, cwd()))),
+    tool('transkribieren', 'Spracherkennung (faster-whisper large-v3-turbo): erzeugt Untertitel als SRT plus Text mit Zeitstempeln. Dauert etwa 0,3–1× die Videolänge.',
+      { datei: z.string().describe('Video- oder Audiodatei'), sprache: z.string().optional().describe('z. B. de, en; leer = automatisch'), ausgabe: z.string().optional().describe('Standard untertitel.srt') },
+      async (a) => t(await transkribieren(a.datei, a.sprache, cwd(), a.ausgabe))),
+    tool('web_suche', 'Sucht im Internet (DuckDuckGo) und liefert Titel, Link und Ausschnitt der besten Treffer.', { anfrage: z.string() },
+      async (a) => { const r = await fuehreAus('web_suche', { anfrage: a.anfrage }, false); return text(r.text, !r.ok); }),
+    tool('webseite_lesen', 'Lädt eine Webseite und gibt ihren Text zurück (gekürzt).', { url: z.string() },
+      async (a) => { const r = await fuehreAus('webseite_lesen', { url: a.url }, false); return text(r.text, !r.ok); }),
+  ];
+}
+
+export function airisTools(cwd: () => string, erlaubt?: Set<string>) {
+  const extra = skillWerkzeuge(cwd).filter((w) => !erlaubt || erlaubt.has(`mcp__airis__${w.name}`));
   return createSdkMcpServer({
     name: 'airis',
     version: '1.0.0',
@@ -102,6 +138,7 @@ export function airisTools(cwd: () => string) {
             return text(`✅ Bild gespeichert: ${p}`);
           } catch (e) { return text(String((e as Error).message), true); }
         }),
+      ...extra,
     ],
   });
 }

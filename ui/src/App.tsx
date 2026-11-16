@@ -10,6 +10,7 @@ import { AntwortText } from './code/Md';
 import { PeitschenFlaeche, useSlave } from './code/SlaveMode';
 import { useApp, neuerSchluessel, ordnerName } from './shell/app';
 import { Maskottchen } from './ui/Maskottchen';
+import { StartHinweis } from './shell/StartHinweis';
 
 const newKey = () => neuerSchluessel();
 
@@ -73,6 +74,7 @@ export default function CodeTab() {
   const [chats, dispatch] = useReducer(chatsReducer, {});
   const [files, setFiles] = useState<string[]>([]);
   const [palette, setPalette] = useState(false);
+  const [autoModell, setAutoModell] = useState<Record<string, string>>({});
   const project = app.projekt;
   const active = app.codeAktiv;
   const setActive = app.setCodeAktiv;
@@ -95,6 +97,7 @@ export default function CodeTab() {
       case 'permissionRequest': setPerms((p) => [...p, { id: m.id, key: m.key, toolName: m.toolName, input: m.input, original: m.original }]); break;
       case 'permissionCancelled': setPerms((p) => p.filter((x) => x.id !== m.id)); break;
       case 'files': if (m.cwd === projectRef.current) setFiles(m.files); break;
+      case 'autoModell': setAutoModell((x) => ({ ...x, [m.key]: m.modell })); break;
       case 'error': if (modusRef.current === 'code') dispatch({ type: 'update', key: activeRef.current, fn: (c) => addError(c, m.message) }); break;
     }
   }), []);
@@ -157,6 +160,7 @@ export default function CodeTab() {
   ], [models, app, slave.an, slave.umschalten, active, send, setActive]);
 
   const infoZeile = <>
+    {model === 'auto' && autoModell[active] && <span title="Automatisch gewähltes Modell">✨ {autoModell[active].replace(/^lc-|:latest$/g, '')} · </span>}
     {chat.contextTokens > 0 && <span title={`${chat.contextTokens.toLocaleString()} Tokens im Kontext`}>Kontext {pct}%</span>}
     {chat.lastTps ? <span> · ≈{chat.lastTps} tok/s</span> : null}
   </>;
@@ -172,8 +176,9 @@ export default function CodeTab() {
                   <Maskottchen groesse={56} />
                   <div className="text-2xl mt-5 mb-1.5 font-medium tracking-tight">{project ? 'Was soll ich bauen?' : 'Wähle einen Projektordner'}</div>
                   <div className="text-sm text-muted">{project
-                    ? <>Claude Code arbeitet in <span className="text-fg/80">{ordnerName(project)}</span> – lokal mit {model || '…'}.</>
+                    ? <>Claude Code arbeitet in <span className="text-fg/80">{ordnerName(project)}</span> {model ? <> – lokal mit {model}.</> : null}</>
                     : 'Unten unter dem Eingabefeld auf „Ordner auswählen“ klicken.'}</div>
+                  <StartHinweis />
                   {slave.an && <div className="text-sm mt-3 text-err">Slave Mode: Drück P und schwing die Maus schnell – jeder Knall macht die Ausgabe schneller.</div>}
                 </div>
               )}

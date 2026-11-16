@@ -1,0 +1,420 @@
+{
+  "version": 1,
+  "aeste": [
+    {
+      "id": "denken",
+      "name": "Denken",
+      "icon": "🧠"
+    },
+    {
+      "id": "3d",
+      "name": "3D & Blender",
+      "icon": "🧊"
+    },
+    {
+      "id": "software",
+      "name": "Software & Spiele",
+      "icon": "💻"
+    },
+    {
+      "id": "dokumente",
+      "name": "Dokumente & Daten",
+      "icon": "📄"
+    },
+    {
+      "id": "pc",
+      "name": "PC & Medien",
+      "icon": "🗂️"
+    },
+    {
+      "id": "video",
+      "name": "Videoschnitt",
+      "icon": "🎬"
+    }
+  ],
+  "skills": [
+    {
+      "id": "planen",
+      "name": "Planen",
+      "ast": "denken",
+      "icon": "🧭",
+      "beschreibung": "Use for any task with more than two steps: break it down, write a todo list, work step by step.",
+      "wurzel": true
+    },
+    {
+      "id": "selbstpruefung",
+      "name": "Selbstprüfung",
+      "ast": "denken",
+      "icon": "🔍",
+      "beschreibung": "Use after producing any result: verify it actually works (run it, test it, look at preview images) and fix problems before reporting.",
+      "eltern": "planen",
+      "stufeNoetig": 1
+    },
+    {
+      "id": "unteragenten",
+      "name": "Unteragenten",
+      "ast": "denken",
+      "icon": "🧑‍🤝‍🧑",
+      "beschreibung": "Use for big tasks that split into independent parts: delegate each part to a sub-agent with the Agent tool.",
+      "eltern": "planen",
+      "werkzeuge": [
+        "Agent"
+      ]
+    },
+    {
+      "id": "recherche",
+      "name": "Recherche",
+      "ast": "denken",
+      "icon": "🌐",
+      "beschreibung": "Use when the task needs current or external information: search the web and read pages, then cite sources.",
+      "eltern": "planen",
+      "manuell": true,
+      "braucht": [
+        "internet"
+      ],
+      "werkzeuge": [
+        "mcp__airis__web_suche",
+        "mcp__airis__webseite_lesen"
+      ]
+    },
+    {
+      "id": "blender",
+      "name": "Blender-Grundlagen",
+      "ast": "3d",
+      "icon": "🧊",
+      "beschreibung": "Use for anything with Blender or 3D: how to run Blender scripts headless, scene setup, saving .blend files, previews.",
+      "wurzel": true,
+      "braucht": [
+        "blender"
+      ],
+      "werkzeuge": [
+        "mcp__airis__blender_ausfuehren",
+        "mcp__airis__blender_vorschau",
+        "mcp__airis__blender_export"
+      ]
+    },
+    {
+      "id": "modellieren",
+      "name": "Modellieren",
+      "ast": "3d",
+      "icon": "🔨",
+      "beschreibung": "Use to build 3D models in Blender: primitives, modifiers (bevel, array, mirror, solidify, boolean), low-poly objects, buildings, furniture, props.",
+      "eltern": "blender",
+      "braucht": [
+        "blender"
+      ],
+      "werkzeuge": [
+        "mcp__airis__blender_ausfuehren",
+        "mcp__airis__blender_vorschau",
+        "mcp__airis__blender_export"
+      ]
+    },
+    {
+      "id": "materialien",
+      "name": "Materialien & Texturen",
+      "ast": "3d",
+      "icon": "🎨",
+      "beschreibung": "Use to give Blender objects colors, materials, PBR properties and image textures.",
+      "eltern": "modellieren",
+      "braucht": [
+        "blender"
+      ],
+      "werkzeuge": [
+        "mcp__airis__blender_ausfuehren",
+        "mcp__airis__blender_vorschau",
+        "mcp__airis__blender_export"
+      ]
+    },
+    {
+      "id": "licht_rendern",
+      "name": "Licht & Rendern",
+      "ast": "3d",
+      "icon": "💡",
+      "beschreibung": "Use to set up cameras, lights and render final images in Blender (Eevee/Cycles).",
+      "eltern": "materialien",
+      "braucht": [
+        "blender"
+      ],
+      "werkzeuge": [
+        "mcp__airis__blender_ausfuehren",
+        "mcp__airis__blender_vorschau",
+        "mcp__airis__blender_export"
+      ]
+    },
+    {
+      "id": "animation",
+      "name": "Animation",
+      "ast": "3d",
+      "icon": "🎞️",
+      "beschreibung": "Use to animate objects in Blender with keyframes and render animations to video.",
+      "eltern": "licht_rendern",
+      "braucht": [
+        "blender"
+      ],
+      "werkzeuge": [
+        "mcp__airis__blender_ausfuehren",
+        "mcp__airis__blender_vorschau",
+        "mcp__airis__blender_export"
+      ]
+    },
+    {
+      "id": "rigging",
+      "name": "Rigging-Grundlagen",
+      "ast": "3d",
+      "icon": "🦴",
+      "beschreibung": "Use to add armatures/bones to models and bind meshes for posing or game characters.",
+      "eltern": "animation",
+      "braucht": [
+        "blender"
+      ],
+      "werkzeuge": [
+        "mcp__airis__blender_ausfuehren",
+        "mcp__airis__blender_vorschau",
+        "mcp__airis__blender_export"
+      ],
+      "stufeNoetig": 2
+    },
+    {
+      "id": "spiele_export",
+      "name": "Spiele-Export",
+      "ast": "3d",
+      "icon": "🎮",
+      "beschreibung": "Use when a 3D model is meant for a game engine (Roblox, Unity, Godot, web): scale, polycount, pivot, export glTF/FBX/OBJ.",
+      "eltern": "modellieren",
+      "braucht": [
+        "blender"
+      ],
+      "werkzeuge": [
+        "mcp__airis__blender_ausfuehren",
+        "mcp__airis__blender_vorschau",
+        "mcp__airis__blender_export"
+      ]
+    },
+    {
+      "id": "software",
+      "name": "Software-Grundlagen",
+      "ast": "software",
+      "icon": "💻",
+      "beschreibung": "Use for building programs: project structure, reading existing code, running and testing changes.",
+      "wurzel": true
+    },
+    {
+      "id": "web_apps",
+      "name": "Web-Apps",
+      "ast": "software",
+      "icon": "🌐",
+      "beschreibung": "Use to build websites and web apps (HTML/CSS/JS, React/Vite) and preview them.",
+      "eltern": "software",
+      "stufeNoetig": 1,
+      "werkzeuge": [
+        "mcp__airis__vorschau_starten"
+      ]
+    },
+    {
+      "id": "python_programme",
+      "name": "Python-Programme",
+      "ast": "software",
+      "icon": "🐍",
+      "beschreibung": "Use to write Python scripts and tools (CLI, automation, data processing) and run them.",
+      "eltern": "software",
+      "stufeNoetig": 1
+    },
+    {
+      "id": "spiele",
+      "name": "Spiele",
+      "ast": "software",
+      "icon": "🕹️",
+      "beschreibung": "Use to make games: HTML5 canvas games, Roblox Luau scripts, Godot GDScript; game loop, input, collisions.",
+      "eltern": "software",
+      "stufeNoetig": 2
+    },
+    {
+      "id": "tests",
+      "name": "Tests schreiben",
+      "ast": "software",
+      "icon": "✅",
+      "beschreibung": "Use to write and run automated tests (pytest, vitest/jest, node:test) and fix failures.",
+      "eltern": "software",
+      "stufeNoetig": 2
+    },
+    {
+      "id": "programme_bauen",
+      "name": "Programme bauen",
+      "ast": "software",
+      "icon": "📦",
+      "beschreibung": "Use to package finished projects as installers or .exe (Tauri, Electron, Python, Node, web ZIP).",
+      "eltern": "web_apps",
+      "werkzeuge": [
+        "mcp__airis__exe_bauen"
+      ]
+    },
+    {
+      "id": "dokumente",
+      "name": "Dokumente",
+      "ast": "dokumente",
+      "icon": "📄",
+      "beschreibung": "Use to create documents: Word (.docx), PDF, Markdown, letters, reports, CVs.",
+      "wurzel": true
+    },
+    {
+      "id": "tabellen",
+      "name": "Excel & Tabellen",
+      "ast": "dokumente",
+      "icon": "📊",
+      "beschreibung": "Use for spreadsheets: create or edit Excel (.xlsx) with formulas, formatting and charts; CSV.",
+      "eltern": "dokumente",
+      "stufeNoetig": 1
+    },
+    {
+      "id": "praesentationen",
+      "name": "Präsentationen",
+      "ast": "dokumente",
+      "icon": "📽️",
+      "beschreibung": "Use to create PowerPoint presentations (.pptx) with titles, bullet points, images and charts.",
+      "eltern": "dokumente",
+      "stufeNoetig": 2
+    },
+    {
+      "id": "diagramme",
+      "name": "Diagramme",
+      "ast": "dokumente",
+      "icon": "📈",
+      "beschreibung": "Use to create charts and plots as images with matplotlib (line, bar, pie, scatter).",
+      "eltern": "tabellen"
+    },
+    {
+      "id": "datenanalyse",
+      "name": "Datenanalyse",
+      "ast": "dokumente",
+      "icon": "🧮",
+      "beschreibung": "Use to analyze data from CSV/Excel files: statistics, grouping, trends, and write a short report.",
+      "eltern": "diagramme"
+    },
+    {
+      "id": "dateien",
+      "name": "Dateien organisieren",
+      "ast": "pc",
+      "icon": "🗂️",
+      "beschreibung": "Use to organize files and folders: rename in bulk, sort by type/date, find duplicates, clean up.",
+      "wurzel": true
+    },
+    {
+      "id": "bilder_bearbeiten",
+      "name": "Bilder bearbeiten",
+      "ast": "pc",
+      "icon": "🖼️",
+      "beschreibung": "Use to edit images: resize, crop, convert formats, watermark, collage, batch processing with Pillow.",
+      "eltern": "dateien",
+      "stufeNoetig": 1
+    },
+    {
+      "id": "audio",
+      "name": "Audio",
+      "ast": "pc",
+      "icon": "🎧",
+      "beschreibung": "Use for audio: convert, cut, normalize volume, extract audio from video, with ffmpeg.",
+      "eltern": "dateien",
+      "braucht": [
+        "ffmpeg"
+      ],
+      "werkzeuge": [
+        "mcp__airis__ffmpeg"
+      ]
+    },
+    {
+      "id": "automatisierung",
+      "name": "Automatisierung",
+      "ast": "pc",
+      "icon": "⚙️",
+      "beschreibung": "Use to automate repetitive PC tasks with PowerShell or Python scripts, optionally as scheduled tasks.",
+      "eltern": "dateien",
+      "stufeNoetig": 2
+    },
+    {
+      "id": "schnitt",
+      "name": "Schnitt-Grundlagen",
+      "ast": "video",
+      "icon": "✂️",
+      "beschreibung": "Use for video editing with ffmpeg: inspect, cut, trim, join clips, change speed, export. Load for any video editing request.",
+      "wurzel": true,
+      "braucht": [
+        "ffmpeg"
+      ],
+      "werkzeuge": [
+        "mcp__airis__video_info",
+        "mcp__airis__video_einzelbilder",
+        "mcp__airis__ffmpeg"
+      ]
+    },
+    {
+      "id": "untertitel",
+      "name": "Untertitel",
+      "ast": "video",
+      "icon": "💬",
+      "beschreibung": "Use to add subtitles to videos: speech-to-text transcription to SRT, editing, and burning in styled captions.",
+      "eltern": "schnitt",
+      "stufeNoetig": 1,
+      "braucht": [
+        "ffmpeg",
+        "whisper"
+      ],
+      "werkzeuge": [
+        "mcp__airis__video_info",
+        "mcp__airis__video_einzelbilder",
+        "mcp__airis__ffmpeg",
+        "mcp__airis__transkribieren"
+      ]
+    },
+    {
+      "id": "effekte",
+      "name": "Effekte",
+      "ast": "video",
+      "icon": "✨",
+      "beschreibung": "Use for video effects: zoom/Ken Burns, color grading, transitions (xfade), text overlays, blur, speed ramps.",
+      "eltern": "schnitt",
+      "stufeNoetig": 2,
+      "braucht": [
+        "ffmpeg"
+      ],
+      "werkzeuge": [
+        "mcp__airis__video_info",
+        "mcp__airis__video_einzelbilder",
+        "mcp__airis__ffmpeg"
+      ]
+    },
+    {
+      "id": "video_audio",
+      "name": "Musik & Ton",
+      "ast": "video",
+      "icon": "🎵",
+      "beschreibung": "Use for video audio: add background music, duck/mix volume, remove silences or pauses, normalize loudness.",
+      "eltern": "schnitt",
+      "stufeNoetig": 2,
+      "braucht": [
+        "ffmpeg"
+      ],
+      "werkzeuge": [
+        "mcp__airis__video_info",
+        "mcp__airis__video_einzelbilder",
+        "mcp__airis__ffmpeg"
+      ]
+    },
+    {
+      "id": "formate",
+      "name": "Formate & Export",
+      "ast": "video",
+      "icon": "📱",
+      "beschreibung": "Use to convert videos to platform formats: 9:16 TikTok/Reels/Shorts, 16:9 YouTube, 1:1, GIF, compression.",
+      "eltern": "schnitt",
+      "stufeNoetig": 1,
+      "braucht": [
+        "ffmpeg"
+      ],
+      "werkzeuge": [
+        "mcp__airis__video_info",
+        "mcp__airis__video_einzelbilder",
+        "mcp__airis__ffmpeg"
+      ]
+    }
+  ]
+}

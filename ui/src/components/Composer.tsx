@@ -46,8 +46,12 @@ export function ModellWahl({ modus }: { modus: Modus }) {
   }
   const info = app.models.find((m) => m.name === aktuell);
   return (
-    <Aufklapp ausrichtung="rechts" titel="Modell wählen" knopf={<><span className="text-fg/90">{kurzName(aktuell) || (app.models.length ? 'Kein Modell' : 'Modelle laden …')}</span><IRunter groesse={13} /></>}>
+    <Aufklapp ausrichtung="rechts" titel="Modell wählen" knopf={<><span className="text-fg/90">{aktuell === 'auto' ? '✨ Automatisch' : kurzName(aktuell) || (app.models.length ? 'Kein Modell' : !app.verbunden ? 'Startet …' : app.status?.ollama === false ? 'Ollama aus' : 'Modelle laden …')}</span><IRunter groesse={13} /></>}>
       {(zu) => <>
+        {app.models.length > 0 && <button className="menuepunkt" onClick={() => { app.setModell(modus, 'auto'); zu(); }}>
+          <span className="flex-1 min-w-0"><span className="block">✨ Automatisch</span><span className="block text-[11px] text-muted">{modus === 'chat' ? 'Schnelles Modell; bei Aufwand „Max“ das gründliche' : 'Schwere Aufgaben (3D, Video, große Projekte, Aufwand Hoch/Max) → 35B, sonst schnelles 9B'}</span></span>
+          {aktuell === 'auto' && <IHaken className="text-accent shrink-0" />}
+        </button>}
         <MenueTitel>Lokale Modelle (Ollama)</MenueTitel>
         <div className="max-h-80 overflow-y-auto">
           {app.models.map((m: ModelInfo) => (
@@ -131,6 +135,8 @@ export function Composer(props: {
   onFileQuery?: (q: string) => void; files?: string[];
   /** kleine Info rechts unter dem Feld (Kontext, tok/s) */
   info?: ReactNode;
+  /** Schnitt-Modus: keine Ordnerwahl, kein Einfügen aus der Galerie */
+  eingebettet?: boolean;
 }) {
   const app = useApp();
   const [text, setText] = useState('');
@@ -147,7 +153,7 @@ export function Composer(props: {
 
   // Anhänge aus dem Datei-Dialog und aus der Galerie („An Chat“/„An Code“)
   useEffect(() => socket.on((m) => {
-    if (m.type === 'dateiGewaehlt' && m.zweck === props.modus) {
+    if (m.type === 'dateiGewaehlt' && m.zweck === (props.eingebettet ? 'schnitt' : props.modus)) {
       if (code) setText((t) => `${t}${t && !t.endsWith(' ') ? ' ' : ''}${m.original} `);
       else setAnhaenge((a) => [...a, { pfad: m.kopie, original: m.original, bild: istBild(m.kopie) }]);
       ref.current?.focus();
@@ -155,7 +161,7 @@ export function Composer(props: {
   }), [code, props.modus]);
   useEffect(() => {
     const e = app.einfuegen;
-    if (!e || e.ziel !== props.modus) return;
+    if (!e || e.ziel !== props.modus || props.eingebettet) return;
     if (e.text) setText((t) => (t ? `${t}\n${e.text}` : e.text!));
     if (e.bild) {
       if (code) setText((t) => `${t}${t ? ' ' : ''}${e.bild} `);
@@ -219,7 +225,7 @@ export function Composer(props: {
         <div className="flex items-center gap-1 px-2 pb-2">
           <Aufklapp className="rundknopf hover:bg-hover text-muted hover:text-fg" titel="Hinzufügen" knopf={<IPlus groesse={18} />}>
             {(zu) => <>
-              <button className="menuepunkt" onClick={() => { socket.send({ type: 'dateiWaehlen', zweck: props.modus, nurBilder: !code }); zu(); }}>
+              <button className="menuepunkt" onClick={() => { socket.send({ type: 'dateiWaehlen', zweck: props.eingebettet ? 'schnitt' : props.modus, nurBilder: !code }); zu(); }}>
                 {code ? <><IDatei groesse={15} />Datei anhängen (Pfad einfügen)</> : <><IBild groesse={15} />Bild vom PC anhängen</>}
               </button>
               <button className="menuepunkt" disabled={!app.bilder.length} onClick={() => { app.setModus('bilder'); zu(); }}><IBild groesse={15} />Bild aus der Galerie …</button>
@@ -247,7 +253,7 @@ export function Composer(props: {
       </div>
       <div className="flex items-center gap-1 mt-1.5 px-1 text-muted">
         <span className="chip !cursor-default hover:!bg-transparent"><IComputer groesse={14} />Dieser Computer</span>
-        {code && <OrdnerWahl />}
+        {code && !props.eingebettet && <OrdnerWahl />}
         <span className="ml-auto text-[11.5px] font-mono">{props.info}</span>
       </div>
     </div>

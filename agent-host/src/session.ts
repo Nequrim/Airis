@@ -7,6 +7,12 @@ import { airisTools } from './tools.js';
 import type { Aufwand, PermissionMode, ServerMsg } from './protocol.js';
 import { merkeArtefakte } from './galerie.js';
 import { ERWACHSEN_SYSTEM } from './schutz.js';
+import { fuerSitzung, zugAuswerten } from './skilltree.js';
+import { werkzeugPfade } from './werkzeuge.js';
+import { skillHinweis, type WerkzeugAufruf } from './skilltreeLogik.js';
+
+/** Skill-Werkzeuge, die nur lesen/ansehen – ohne Rückfrage erlaubt. */
+const LESEND = ['Skill', 'mcp__airis__blender_vorschau', 'mcp__airis__video_info', 'mcp__airis__video_einzelbilder', 'mcp__airis__web_suche', 'mcp__airis__webseite_lesen'];
 
 const DENKBUDGET: Record<Exclude<Aufwand, 'niedrig'>, number> = { mittel: 4096, hoch: 16384, max: 32768 };
 
@@ -26,26 +32,29 @@ export class SessionManager {
 
   isRunning(key: string) { return this.running.has(key); }
 
-  async run(opts: { key: string; cwd: string; text: string; model: string; mode: PermissionMode; resume?: string; effort?: Aufwand; erwachsen?: boolean }) {
+  async run(opts: { key: string; cwd: string; text: string; model: string; mode: PermissionMode; resume?: string; effort?: Aufwand; erwachsen?: boolean; nurAeste?: string[] }) {
     const { key } = opts;
     if (this.running.has(key)) { this.send({ type: 'error', message: 'Es läuft bereits eine Anfrage in diesem Chat.' }); return; }
     const abort = new AbortController();
+    // Skill-Tree: nur freie + aktive Skills (und ihre Werkzeuge) geben – kleine Modelle nicht überfordern
+    const sk = fuerSitzung(opts.nurAeste);
     const q = query({
-      prompt: opts.text,
+      prompt: opts.text + skillHinweis(opts.text, sk.skills),
       options: {
         cwd: opts.cwd,
         model: opts.model,
-        env: claudeEnv(opts.model, opts.effort === 'niedrig'),
+        env: claudeEnv(opts.model, opts.effort === 'niedrig', werkzeugPfade()),
         resume: opts.resume,
         permissionMode: opts.mode,
-        allowedTools: [...READ_ONLY],
-        tools: TOOLS,
+        allowedTools: [...READ_ONLY, ...LESEND],
+        tools: [...TOOLS, ...(sk.skills.length ? ['Skill'] : []), ...(sk.werkzeuge.has('Agent') ? ['Agent'] : [])],
+        skills: sk.skills,
         strictMcpConfig: true,
-        mcpServers: { airis: airisTools(() => opts.cwd) },
-        settingSources: ['project'],
+        mcpServers: { airis: airisTools(() => opts.cwd, sk.werkzeuge) },
+        settingSources: ['user', 'project'],
         includePartialMessages: true,
         abortController: abort,
-        maxTurns: 60,
+        maxTurns: 150,
         // Optional: claude.exe von einem kurzen Pfad starten (Windows-Pfadgrenze von 260 Zeichen)
         ...(process.env.AIRIS_CLAUDE_EXE ? { pathToClaudeCodeExecutable: process.env.AIRIS_CLAUDE_EXE } : {}),
         // Aufwand → Denkbudget (Ollama reicht das als „think“ an qwen3.x weiter; niedrig = gar nicht denken)
@@ -58,12 +67,20 @@ ${ERWACHSEN_SYSTEM}` : LOCAL_PROMPT_APPEND },
     });
     this.running.set(key, { q, abort });
     let error: string | undefined;
+    const aufrufe: WerkzeugAufruf[] = [];
+    let erfolgreich = false;
     try {
-      for await (const msg of q) { merkeArtefakte(opts.cwd, msg); this.send({ type: 'sdk', key, msg }); }
+      for await (const msg of q) {
+        merkeArtefakte(opts.cwd, msg);
+        if (msg.type === 'assistant') for (const b of (msg.message?.content ?? []) as any[]) if (b?.type === 'tool_use') aufrufe.push({ name: b.name, input: b.input });
+        if (msg.type === 'result') erfolgreich = msg.subtype === 'success' && !(msg as any).is_error;
+        this.send({ type: 'sdk', key, msg });
+      }
     } catch (e) {
       error = abort.signal.aborted ? undefined : String((e as Error)?.message ?? e);
     } finally {
       this.running.delete(key);
+      try { zugAuswerten(aufrufe, erfolgreich && !error); } catch { /* XP ist Nebensache */ }
       for (const [id, p] of this.pending) if (p.key === key) { this.pending.delete(id); this.send({ type: 'permissionCancelled', id }); }
       this.send({ type: 'turnEnd', key, error });
     }

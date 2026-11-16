@@ -7,7 +7,11 @@ import { chatListe, chatVerlauf, chatSenden, chatStopp, chatUmbenennen, chatLoes
 import { fakten, vergiss, vergissAlles } from './gedaechtnis.js';
 import { bilderListe, bildSerie, videoSerie, bildLoeschen, warteschlange, galerieEvents, artefakteListe } from './galerie.js';
 import { einstellungen, setzeErwachsen, einstellungsEvents, modelle18Stand, stelle18Bereit, ladeModell, pullStaende, ladeAlles18, alles18Stand } from './einstellungen.js';
+import { AUTO, waehleModell } from './modellwahl.js';
 import { lorasListe, loraHinzufuegen, loraAendern, loraLoeschen, loraEvents } from './loras.js';
+import { skillBaum, setzeSkill, skillAnleitung, skillEvents } from './skilltree.js';
+import { installiere as werkzeugInstallieren, werkzeugStaende, werkzeugEvents } from './werkzeuge.js';
+import { schnittListe, schnittNeu, schnittLaden, schnittLoeschen, srtSpeichern } from './schnitt.js';
 import { sep } from 'node:path';
 import { DATA_DIR, durchleiter } from './env.js';
 import { PROXY_PREFIX, leiteWeiter } from './proxy.js';
@@ -170,6 +174,12 @@ const einstellungenMelden = () => { clearTimeout(pullTimer); pullTimer = setTime
 einstellungsEvents.on('aenderung', einstellungenMelden);
 einstellungsEvents.on('pull', () => broadcast({ type: 'einstellungen', einstellungen: einstellungen(), modelle18: {}, pulls: pullStaende(), alles18: alles18Stand() }));
 einstellungsEvents.on('modelle', () => { einstellungenMelden(); void listModels().then((models) => broadcast({ type: 'models', models })); });
+const baumNachricht = (): ServerMsg => ({ type: 'skillBaum', ...skillBaum(), werkzeuge: werkzeugStaende() });
+let baumTimer: NodeJS.Timeout | undefined;
+const baumMelden = () => { clearTimeout(baumTimer); baumTimer = setTimeout(() => broadcast(baumNachricht()), 200); };
+skillEvents.on('aenderung', baumMelden);
+werkzeugEvents.on('aenderung', baumMelden);
+skillEvents.on('xp', (x: { xp: { id: string; name: string; n: number }[]; aufstiege: { id: string; name: string; stufe: number }[]; neuFrei: { id: string; name: string }[] }) => broadcast({ type: 'skillXp', ...x }));
 galerieEvents.on('artefakte', () => broadcast({ type: 'artefakte', liste: artefakteListe() }));
 
 wss.on('connection', (ws) => {
@@ -200,6 +210,10 @@ wss.on('connection', (ws) => {
         case 'send': {
           const erw = einstellungen().erwachsen;
           let model = m.model;
+          if (!erw && model === AUTO) {
+            model = waehleModell(m.text, m.effort ?? 'mittel', (await listModels()).map((x) => x.name), 'code') ?? model;
+            broadcast({ type: 'autoModell', key: m.key, modell: model });
+          }
           if (erw) { try { model = await stelle18Bereit(m.effort ?? 'mittel'); } catch (e) { broadcast({ type: 'turnEnd', key: m.key, error: String((e as Error).message) }); return; } }
           void sessions.run({ ...m, model, erwachsen: erw });
           return;
@@ -209,7 +223,8 @@ wss.on('connection', (ws) => {
         case 'chatSenden': {
           const erw = einstellungen().erwachsen;
           void (async () => {
-            const modell = erw ? await stelle18Bereit(m.aufwand) : m.modell;
+            const modell = erw ? await stelle18Bereit(m.aufwand)
+              : m.modell === AUTO ? (waehleModell(m.text, m.aufwand, (await listModels()).map((x) => x.name), 'chat') ?? m.modell) : m.modell;
             await chatSenden({ ...m, modell, erwachsen: erw }, broadcast);
           })().catch((e) => reply({ type: 'chatEnde', id: m.id, fehler: String(e.message) }));
           return;
@@ -227,6 +242,21 @@ wss.on('connection', (ws) => {
         case 'setzeErwachsen': setzeErwachsen(m.an); return;
         case 'modell18Laden': void ladeModell(m.groesse); return;
         case 'alles18Laden': void ladeAlles18(); return;
+        case 'skillBaum': return reply(baumNachricht());
+        case 'skillSetzen': setzeSkill(m.id, m); return;
+        case 'skillAnleitung': return reply({ type: 'skillAnleitung', id: m.id, text: skillAnleitung(m.id) });
+        case 'werkzeugInstallieren': void werkzeugInstallieren(m.werkzeug); return;
+        case 'schnittListe': return reply({ type: 'schnittListe', projekte: schnittListe() });
+        case 'schnittLaden': return reply({ type: 'schnittProjekt', projekt: schnittLaden(m.id) });
+        case 'schnittLoeschen': schnittLoeschen(m.id); return reply({ type: 'schnittListe', projekte: schnittListe() });
+        case 'srtSpeichern': srtSpeichern(m.id, m.srt); return reply({ type: 'schnittProjekt', projekt: schnittLaden(m.id) });
+        case 'schnittNeu': {
+          const f = await pickFile(false);
+          if (!f) return;
+          const projekt = schnittNeu(f);
+          reply({ type: 'schnittListe', projekte: schnittListe() });
+          return reply({ type: 'schnittProjekt', projekt });
+        }
         case 'lorasListe': return reply({ type: 'loras', loras: lorasListe() });
         case 'loraHinzufuegen': void loraHinzufuegen(m).catch((e) => reply({ type: 'loraFehler', fehler: String((e as Error).message) })); return;
         case 'loraAendern': loraAendern(m.name, m.ziel, m); return;

@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { socket } from '../lib/socket';
 import { useApp, neuerSchluessel, ordnerName } from './app';
 import { Maskottchen } from '../ui/Maskottchen';
-import { IAnpassen, IArtefakte, IMuell, IPfote, IPlus, IRakete, IRunter, IStift, ISuche, IZahnrad } from '../ui/icons';
+import { IStern, IAnpassen, IArtefakte, IMuell, IPfote, IPlus, IRakete, IRunter, IStift, ISuche, IZahnrad } from '../ui/icons';
 import { useUi } from '../lib/ui';
 
 /** Gruppe für den Verlauf: Heute, Gestern, Letzte 7 Tage, Letzte 30 Tage, Älter */
@@ -99,6 +99,7 @@ export function Seitenleiste({ onSuche }: { onSuche: () => void }) {
         <button className="navpunkt" onClick={neu}><IPlus />Neu<kbd className="ml-auto !opacity-40">Strg N</kbd></button>
         <button className="navpunkt" onClick={onSuche}><ISuche />Suchen<kbd className="ml-auto !opacity-40">Strg F</kbd></button>
         <button className={`navpunkt ${app.bereich === 'artefakte' ? 'navpunkt-an' : ''}`} onClick={() => app.setBereich('artefakte')}><IArtefakte />Artefakte</button>
+        <button className={`navpunkt ${app.bereich === 'skills' ? 'navpunkt-an' : ''}`} onClick={() => app.setBereich(app.bereich === 'skills' ? null : 'skills')}><IStern />Skills<span className="ml-auto text-[11px] text-muted">{app.skills.filter((s) => s.frei && s.aktiv && s.bereit).length}/{app.skills.length}</span></button>
         <button className={`navpunkt ${app.bereich === 'kid' ? 'navpunkt-an' : ''}`} onClick={() => app.setBereich(app.bereich === 'kid' ? null : 'kid')}><IPfote />AIRIS-KID<kbd className="ml-auto !opacity-40">Strg 4</kbd></button>
         <button className={`navpunkt ${app.bereich === 'vorschau' ? 'navpunkt-an' : ''}`} onClick={() => app.setBereich(app.bereich === 'vorschau' ? null : 'vorschau')}><IRakete />Vorschau<kbd className="ml-auto !opacity-40">Strg 5</kbd></button>
         <button className={`navpunkt ${app.bereich === 'einstellungen' ? 'navpunkt-an' : ''}`} onClick={() => app.setBereich('einstellungen')}><IAnpassen />Einstellungen</button>
