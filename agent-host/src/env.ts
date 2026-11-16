@@ -32,6 +32,8 @@ export const LOCAL_PROMPT_APPEND = [
   '3. After every step verify the result (run it, test it, render a preview and look at the PNG with Read).',
   '4. At the end compare the result with the request and list the files you created.',
   'Prefer short relative paths (relative to the working directory) for files in the project – long absolute paths are easy to mistype.',
+  'Keep every single response and tool input SHORT (max ~120 lines of code). Think briefly. Build big things in several small steps:',
+  'e.g. for Blender use the built-in helpers (kasten, tisch, stuhl, lampe, material_preset …) and run one part per call, or write a .py file and fix it with Edit instead of resending it.',
 ].join('\n');
 
 /** Eingebettetes Python (im Installer resources/python, in der Entwicklung der Build-Cache). */
@@ -63,6 +65,8 @@ export function claudeEnv(model: string, ohneDenken = false, extraPfade: string[
     ANTHROPIC_DEFAULT_OPUS_MODEL: model,
     CLAUDE_CONFIG_DIR: CLAUDE_HOME,
     CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1',
+    // Lokale Modelle denken ohne festes Budget – sonst bricht ein langer Zug mit "exceeded 32000 output tokens" ab
+    CLAUDE_CODE_MAX_OUTPUT_TOKENS: '64000',
     DISABLE_AUTOUPDATER: '1',
     DISABLE_TELEMETRY: '1',
   };

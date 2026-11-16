@@ -89,8 +89,13 @@ export async function installiere(): Promise<{ ok: true; version: string }> {
     const skript = join(ordner, 'installieren.ps1');
     writeFileSync(skript, [
       `$ErrorActionPreference = 'SilentlyContinue'`,
-      `for ($i = 0; $i -lt 120 -and (Get-Process -Name airis -ErrorAction SilentlyContinue); $i++) { Start-Sleep -Milliseconds 500 }`,
-      `Start-Process -FilePath '${join(ordner, setup)}' -ArgumentList '/P' -Wait`,
+      // bis zu 15 s auf sauberes Beenden warten …
+      `for ($i = 0; $i -lt 30 -and (Get-Process -Name airis -ErrorAction SilentlyContinue); $i++) { Start-Sleep -Milliseconds 500 }`,
+      // … sonst alle Prozesse aus dem AIRIS-Ordner beenden (App, Node-Sidecar, KID-Python), damit der Installer die Dateien ersetzen kann
+      `$ordner = '${dirname(exe)}'`,
+      `Get-Process | Where-Object { $_.Path -and $_.Path.StartsWith($ordner, [StringComparison]::OrdinalIgnoreCase) } | Stop-Process -Force`,
+      `Start-Sleep -Seconds 2`,
+      `Start-Process -FilePath '${join(ordner, setup)}' -ArgumentList '/S' -Wait`,
       `Start-Process -FilePath '${exe}'`,
     ].join('\r\n'), 'utf8');
     // über "cmd /c start" losgelöst starten, damit das Beenden von AIRIS (taskkill /T) das Skript nicht mitreißt

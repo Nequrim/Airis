@@ -12,6 +12,8 @@ export interface ChatState {
   items: Item[];
   draft: string;          // gerade gestreamter Text
   draftThinking: string;
+  /** Werkzeug, dessen Eingabe gerade gestreamt wird (Name + bisherige Zeichen) */
+  schreibtWerkzeug?: { name: string; zeichen: number };
   sessionId?: string;
   busy: boolean;
   contextTokens: number;  // zuletzt gemeldete Kontextgröße
@@ -37,6 +39,11 @@ function applyContent(s: ChatState, role: 'user' | 'assistant', content: any, ms
     for (const b of content ?? []) {
       if (b.type === 'tool_result') {
         items = items.map((it) => (it.kind === 'tool' && it.id === b.tool_use_id ? { ...it, result: toText(b.content), isError: !!b.is_error, done: true } : it));
+      } else if (b.type === 'text' && /^Output token limit hit/i.test(b.text)) {
+        items = [...items, { kind: 'thinking', id: uid(), text: '⏸ Antwort war zu lang – das Modell setzt in kleineren Schritten fort.' }];
+      } else if (b.type === 'text' && /^Base directory for this skill/i.test(b.text)) {
+        // Vom Skill-Werkzeug eingespielte Anleitung: eingeklappt statt als Nutzerblase
+        items = [...items, { kind: 'thinking', id: uid(), text: '📘 Skill geladen\n\n' + b.text }];
       } else if (b.type === 'text' && !b.text.startsWith('<')) {
         items = [...items, { kind: 'user', id: uid(), text: b.text }];
       }
@@ -78,6 +85,7 @@ export function reduceSdk(s: ChatState, msg: any): ChatState {
         if (s.items.some((it) => it.id === id)) return s;
         return { ...s, items: [...s.items, { kind: 'text', id, text: e.content_block.text ?? '', stream: true }] };
       }
+      if (e?.type === 'content_block_start' && e.content_block?.type === 'tool_use') return { ...s, schreibtWerkzeug: { name: e.content_block.name ?? '', zeichen: 0 } };
       if (e?.type === 'content_block_delta') {
         if (e.delta?.type === 'text_delta') {
           const id = `${mid}:${e.index ?? 0}`;
@@ -90,11 +98,12 @@ export function reduceSdk(s: ChatState, msg: any): ChatState {
           };
         }
         if (e.delta?.type === 'thinking_delta') return { ...s, draftThinking: s.draftThinking + e.delta.thinking };
+        if (e.delta?.type === 'input_json_delta' && s.schreibtWerkzeug) return { ...s, schreibtWerkzeug: { ...s.schreibtWerkzeug, zeichen: s.schreibtWerkzeug.zeichen + (e.delta.partial_json?.length ?? 0) } };
       }
       return s;
     }
     case 'assistant': {
-      const next = applyContent({ ...s, draft: '', draftThinking: '' }, 'assistant', msg.message?.content, msg.message?.id ?? s.streamMsgId);
+      const next = applyContent({ ...s, draft: '', draftThinking: '', schreibtWerkzeug: undefined }, 'assistant', msg.message?.content, msg.message?.id ?? s.streamMsgId);
       const u = msg.message?.usage;
       return u ? { ...next, contextTokens: Math.max(next.contextTokens, (u.input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0) + (u.output_tokens ?? 0)) } : next;
     }
@@ -104,7 +113,7 @@ export function reduceSdk(s: ChatState, msg: any): ChatState {
       const out = msg.usage?.output_tokens ?? 0;
       const tps = msg.duration_api_ms ? +(out / (msg.duration_api_ms / 1000)).toFixed(1) : null;
       return {
-        ...s, draft: '', draftThinking: '', sessionId: msg.session_id ?? s.sessionId, lastTps: tps, streamMsgId: undefined,
+        ...s, draft: '', draftThinking: '', schreibtWerkzeug: undefined, sessionId: msg.session_id ?? s.sessionId, lastTps: tps, streamMsgId: undefined,
         items: [...s.items.map((it) => (it.kind === 'text' && it.stream && !it.fertig ? { ...it, fertig: true } : it)), {
           kind: 'result', id: uid(), ok: !msg.is_error && msg.subtype === 'success', turns: msg.num_turns ?? 0,
           seconds: (msg.duration_ms ?? 0) / 1000, outTokens: out, tps,

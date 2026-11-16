@@ -4,7 +4,7 @@ import type { PermissionMode, ServerMsg } from '../../agent-host/src/protocol';
 import { socket } from './lib/socket';
 import { addError, addUser, emptyChat, fromHistory, reduceSdk, type ChatState, type Item } from './lib/chat';
 import { ToolCard } from './components/ToolCard';
-import { PermissionPrompt, type PermissionReq } from './components/PermissionPrompt';
+import { PermissionPrompt, anzeigeName, type PermissionReq } from './components/PermissionPrompt';
 import { Composer } from './components/Composer';
 import { AntwortText } from './code/Md';
 import { PeitschenFlaeche, useSlave } from './code/SlaveMode';
@@ -184,7 +184,7 @@ export default function CodeTab() {
               )}
               {chat.items.map((it) => <ItemView key={it.id} it={it} chatKey={active} />)}
               {chat.draftThinking && !chat.draft && <div className="my-1 text-muted text-sm italic whitespace-pre-wrap line-clamp-3">✻ {chat.draftThinking.slice(-300)}</div>}
-              {chat.busy && !perm && <div className="my-3 flex items-center gap-2 text-accent text-sm"><Maskottchen groesse={20} arbeitet />arbeitet …</div>}
+              {chat.busy && !perm && <div className="my-3 flex items-center gap-2 text-accent text-sm"><Maskottchen groesse={20} arbeitet />{chat.schreibtWerkzeug ? `schreibt ${anzeigeName(chat.schreibtWerkzeug.name)} … (${chat.schreibtWerkzeug.zeichen.toLocaleString("de-DE")} Zeichen)` : "arbeitet …"}</div>}
             </div>
           </div>
         </PeitschenFlaeche>

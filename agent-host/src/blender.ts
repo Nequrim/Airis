@@ -1,6 +1,6 @@
 // Blender ohne Fenster: Python-Skripte ausführen, Vorschauen rendern, exportieren.
 import { spawn } from 'node:child_process';
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, relative, resolve, sep } from 'node:path';
 const rel = (cwd: string, p: string) => { const r = relative(cwd, p); return r && !r.startsWith('..') ? r.split(sep).join('/') : p; };
@@ -39,7 +39,13 @@ async function mitSkript(code: string, datei?: string, ms?: number) {
   try { return await blender(['-b', ...(datei ? [datei] : []), '--python', py], ms); } finally { rmSync(dir, { recursive: true, force: true }); }
 }
 
-export async function blenderAusfuehren(skript: string, datei: string | undefined, cwd: string) {
+export async function blenderAusfuehren(skript: string, datei: string | undefined, cwd: string, skriptDatei?: string) {
+  if (skriptDatei) {
+    const sp = resolve(cwd, skriptDatei);
+    if (!existsSync(sp)) return { ok: false, text: `Skript-Datei nicht gefunden: ${skriptDatei}` };
+    skript = readFileSync(sp, 'utf8') + (skript ? '\n' + skript : '');
+  }
+  if (!skript.trim()) return { ok: false, text: 'Kein Skript angegeben (skript oder skript_datei).' };
   const d = datei ? resolve(cwd, datei) : undefined;
   if (d && !existsSync(d)) return { ok: false, text: `Datei nicht gefunden: ${d}` };
   // Arbeitsverzeichnis = Projektordner, damit relative Pfade im Skript funktionieren

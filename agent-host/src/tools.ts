@@ -67,9 +67,9 @@ function bauplan(ordner: string): { typ: string; befehl: string; ergebnisse: () 
 function skillWerkzeuge(cwd: () => string) {
   const t = (r: { ok: boolean; text: string }) => text(r.text, !r.ok);
   return [
-    tool('blender_ausfuehren', `Führt ein Python-Skript in Blender ohne Fenster aus (optional vorher eine .blend öffnen). Einfache Helfer sind schon geladen – nutze sie statt roher bpy-Befehle: ${HELFER_KURZ} Beispiel: neu(); boden(); haus = kasten('Haus', 6, 4, 3, farbe='beige'); tuer(haus); fenster(haus, versatz=-1.8); fenster(haus, versatz=1.8); satteldach('Dach', 6, 4, 1.8, z=3); speichern('haus.blend')`,
-      { skript: z.string().describe('Python-Code für Blender (import bpy …)'), datei: z.string().optional().describe('.blend-Datei, die vorher geöffnet wird') },
-      async (a) => t(await blenderAusfuehren(a.skript, a.datei, cwd()))),
+    tool('blender_ausfuehren', `Führt ein Python-Skript in Blender ohne Fenster aus (optional vorher eine .blend öffnen). Einfache Helfer sind schon geladen – nutze sie statt roher bpy-Befehle: ${HELFER_KURZ} Beispiel: neu(); boden(); haus = kasten('Haus', 6, 4, 3, farbe='beige'); tuer(haus); fenster(haus, versatz=-1.8); fenster(haus, versatz=1.8); satteldach('Dach', 6, 4, 1.8, z=3); speichern('haus.blend'). Lange Skripte: als .py-Datei mit Write anlegen und mit skript_datei ausführen (Fehler per Edit korrigieren, nicht neu senden).`,
+      { skript: z.string().optional().describe('Python-Code für Blender (import bpy …)'), skript_datei: z.string().optional().describe('Statt skript: eine .py-Datei im Projekt ausführen (für lange Skripte – mit Write anlegen, mit Edit korrigieren, dann nur den Dateinamen schicken)'), datei: z.string().optional().describe('.blend-Datei, die vorher geöffnet wird') },
+      async (a) => t(await blenderAusfuehren(a.skript ?? '', a.datei, cwd(), a.skript_datei))),
     tool('blender_vorschau', 'Rendert Vorschaubilder (PNG) einer .blend-Datei aus mehreren Blickwinkeln und nennt die Abmessungen. Sieh dir die PNGs danach mit Read an, um dein Modell zu prüfen.',
       { datei: z.string().describe('.blend-Datei'), ansichten: z.array(z.enum(['schraeg', 'vorne', 'seite', 'oben', 'hinten'])).optional().describe('Standard: schraeg, vorne') },
       async (a) => t(await blenderVorschau(a.datei, a.ansichten, cwd()))),

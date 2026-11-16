@@ -169,8 +169,346 @@ def abmessungen():
     pts = [o.matrix_world @ Vector(c) for o in bpy.context.scene.objects if o.type == 'MESH' for c in o.bound_box]
     if not pts: return (0, 0, 0)
     return tuple(round(max(p[i] for p in pts) - min(p[i] for p in pts), 3) for i in range(3))
+# ---- AIRIS-Experten-Helfer (Erweiterung) ----
+import random
+
+def _aktiv(o):
+    for x in bpy.context.selected_objects: x.select_set(False)
+    o.select_set(True); bpy.context.view_layer.objects.active = o
+    return o
+
+def anwenden(obj):
+    """Alle Modifikatoren anwenden (vor Export/Boolean nützlich)."""
+    _aktiv(obj)
+    for m in list(obj.modifiers):
+        try: bpy.ops.object.modifier_apply(modifier=m.name)
+        except Exception as e: print('Modifikator nicht angewendet:', m.name, e)
+    return obj
+
+def drehkoerper(name, profil, segmente=32, x=0, y=0, z=0, farbe=None, glatt=True):
+    """Rotationskörper (Vase, Flasche, Säule, Schüssel): profil = [(radius, hoehe), …] von unten nach oben."""
+    verts, faces = [], []
+    for i, (r, h) in enumerate(profil):
+        for s in range(segmente):
+            a = 2 * math.pi * s / segmente
+            verts.append((x + r * math.cos(a), y + r * math.sin(a), z + h))
+    for i in range(len(profil) - 1):
+        for s in range(segmente):
+            a, b = i * segmente + s, i * segmente + (s + 1) % segmente
+            faces.append((a, b, b + segmente, a + segmente))
+    if profil[0][0] > 0: faces.append(tuple(reversed(range(segmente))))
+    if profil[-1][0] > 0: faces.append(tuple((len(profil) - 1) * segmente + s for s in range(segmente)))
+    o = form(name, verts, faces, farbe)
+    if glatt: _aktiv(o); bpy.ops.object.shade_smooth()
+    return o
+
+def rohr(name, punkte, radius=0.05, farbe=None, geschlossen=False):
+    """Rohr/Kabel/Geländer entlang von Punkten [(x,y,z),…] – wird zu einem Mesh."""
+    kd = bpy.data.curves.new(name, 'CURVE'); kd.dimensions = '3D'; kd.bevel_depth = radius; kd.bevel_resolution = 4; kd.use_fill_caps = True
+    sp = kd.splines.new('POLY'); sp.points.add(len(punkte) - 1); sp.use_cyclic_u = geschlossen
+    for p, q in zip(sp.points, punkte): p.co = (*q, 1)
+    o = bpy.data.objects.new(name, kd); bpy.context.collection.objects.link(o)
+    _aktiv(o); bpy.ops.object.convert(target='MESH')
+    o = bpy.context.active_object; o.name = name
+    if farbe is not None: faerben(o, farbe)
+    return o
+
+def text3d(name, text, groesse=1.0, tiefe=0.1, x=0, y=0, z=0, farbe=None, ausrichtung='CENTER', stehend=True):
+    """3D-Schriftzug (wird zu einem Mesh). stehend=True → aufrecht zur Vorderseite (−Y)."""
+    bpy.ops.object.text_add(location=(x, y, z))
+    o = bpy.context.active_object; o.data.body = text; o.data.size = groesse; o.data.extrude = tiefe
+    o.data.align_x = ausrichtung
+    if stehend: o.rotation_euler = (math.radians(90), 0, 0)
+    bpy.ops.object.convert(target='MESH'); o = bpy.context.active_object; o.name = name
+    if farbe is not None: faerben(o, farbe)
+    return o
+
+def gelaende(name='Gelaende', groesse=30, hoehe=2.5, detail=80, rauheit=0.6, seed=1, farbe='gruen'):
+    """Hügelige Landschaft (Ebene + Rausch-Verschiebung)."""
+    bpy.ops.mesh.primitive_grid_add(x_subdivisions=detail, y_subdivisions=detail, size=groesse)
+    o = bpy.context.active_object; o.name = name
+    tex = bpy.data.textures.new(name + '_Rauschen', 'CLOUDS'); tex.noise_scale = groesse * 0.15 * (1.2 - rauheit); tex.noise_depth = 3
+    random.seed(seed); o.location.x += 0; m = o.modifiers.new('Huegel', 'DISPLACE'); m.texture = tex; m.strength = hoehe; m.mid_level = 0.5
+    m.texture_coords = 'GLOBAL'
+    anwenden(o); bpy.ops.object.shade_smooth()
+    if farbe is not None: faerben(o, farbe)
+    return o
+
+def hoehe_bei(obj, x, y):
+    """Z-Höhe der Oberfläche von obj (z. B. Gelände) an (x, y) – andere Objekte werden ignoriert."""
+    inv = obj.matrix_world.inverted()
+    start = inv @ Vector((x, y, 10000)); richtung = (inv.to_3x3() @ Vector((0, 0, -1))).normalized()
+    treffer, ort, _n, _i = obj.ray_cast(start, richtung)
+    return (obj.matrix_world @ ort).z if treffer else 0.0
+
+def verbinden(objekte, name):
+    """Mehrere Mesh-Teile zu EINEM Objekt verbinden (zum Verteilen, Exportieren, Bewegen)."""
+    teile = [o for o in objekte if o and o.type == 'MESH']
+    for x in bpy.context.selected_objects: x.select_set(False)
+    for o in teile: o.select_set(True)
+    bpy.context.view_layer.objects.active = teile[0]
+    bpy.ops.object.join(); o = bpy.context.active_object; o.name = name
+    return o
+
+def loeschen(*objekte):
+    """Objekte entfernen (z. B. eine Vorlage nach dem Verteilen)."""
+    for o in objekte:
+        if isinstance(o, (list, tuple)): loeschen(*o); continue
+        if o and o.name in bpy.data.objects: bpy.data.objects.remove(o, do_unlink=True)
+
+def streuen(vorlage, flaeche, anzahl=20, seed=1, skala=(0.8, 1.25), abstand_rand=0.5):
+    """Verteilt Kopien von 'vorlage' (EIN Objekt, z. B. baum(...)) zufällig auf 'flaeche'. Danach loeschen(vorlage)."""
+    random.seed(seed)
+    pts = [flaeche.matrix_world @ Vector(c) for c in flaeche.bound_box]
+    x0, x1 = min(p.x for p in pts) + abstand_rand, max(p.x for p in pts) - abstand_rand
+    y0, y1 = min(p.y for p in pts) + abstand_rand, max(p.y for p in pts) - abstand_rand
+    kopien = []
+    for i in range(anzahl):
+        x, y = random.uniform(x0, x1), random.uniform(y0, y1)
+        k = vorlage.copy(); k.data = vorlage.data; k.name = f"{vorlage.name}_{i}"
+        bpy.context.collection.objects.link(k)
+        s = random.uniform(*skala); k.scale = (s, s, s)
+        k.rotation_euler.z = random.uniform(0, 2 * math.pi)
+        k.location = (x, y, hoehe_bei(flaeche, x, y))
+        kopien.append(k)
+    return kopien
+
+def kreis_anordnen(obj, anzahl, radius, z=None, zur_mitte=True):
+    """Kopien im Kreis (Säulen, Stühle um Tisch, Zähne eines Zahnrads)."""
+    out = []
+    for i in range(anzahl):
+        a = 2 * math.pi * i / anzahl
+        k = obj if i == 0 else kopie(obj, f"{obj.name}_{i}")
+        k.location = (radius * math.cos(a), radius * math.sin(a), obj.location.z if z is None else z)
+        if zur_mitte: k.rotation_euler.z = a + math.pi / 2
+        out.append(k)
+    return out
+
+def extrudieren(obj, laenge=1.0, richtung='oben'):
+    """Flächen einer Seite herausziehen (oben/unten/vorne/hinten/links/rechts)."""
+    n = {'oben': (0, 0, 1), 'unten': (0, 0, -1), 'vorne': (0, -1, 0), 'hinten': (0, 1, 0), 'links': (-1, 0, 0), 'rechts': (1, 0, 0)}[richtung]
+    bm = bmesh.new(); bm.from_mesh(obj.data)
+    fl = [f for f in bm.faces if f.normal.dot(Vector(n)) > 0.9]
+    r = bmesh.ops.extrude_face_region(bm, geom=fl)
+    vs = [e for e in r['geom'] if isinstance(e, bmesh.types.BMVert)]
+    bmesh.ops.translate(bm, verts=vs, vec=Vector(n) * laenge)
+    bmesh.ops.delete(bm, geom=fl, context='FACES')
+    bm.to_mesh(obj.data); bm.free(); obj.data.update()
+    return obj
+
+PRESETS = {
+    'holz': dict(farbe=(0.45, 0.28, 0.14), rau=0.7), 'dunkles_holz': dict(farbe=(0.22, 0.12, 0.06), rau=0.65),
+    'metall': dict(farbe=(0.75, 0.75, 0.78), rau=0.25, metall=1.0), 'gold': dict(farbe=(1.0, 0.76, 0.3), rau=0.2, metall=1.0),
+    'kupfer': dict(farbe=(0.95, 0.55, 0.38), rau=0.3, metall=1.0), 'chrom': dict(farbe=(0.9, 0.9, 0.92), rau=0.05, metall=1.0),
+    'stein': dict(farbe=(0.45, 0.45, 0.43), rau=0.9), 'beton': dict(farbe=(0.6, 0.6, 0.58), rau=0.95),
+    'gummi': dict(farbe=(0.05, 0.05, 0.05), rau=0.9), 'kunststoff': dict(farbe=(0.9, 0.9, 0.9), rau=0.35),
+    'glas': dict(farbe=(0.85, 0.95, 1.0), glas=True), 'wasser': dict(farbe=(0.2, 0.45, 0.6), glas=True),
+    'gras': dict(farbe=(0.18, 0.5, 0.15), rau=0.95), 'sand': dict(farbe=(0.85, 0.75, 0.5), rau=1.0), 'schnee': dict(farbe=(0.95, 0.96, 1.0), rau=0.6),
+}
+
+def material_preset(obj, art, leuchten=0.0):
+    """Fertige Materialien: holz, dunkles_holz, metall, gold, kupfer, chrom, stein, beton, gummi, kunststoff, glas, wasser, gras, sand, schnee."""
+    p = PRESETS[art]
+    m = material(p['farbe'], rau=p.get('rau', 0.5), metall=p.get('metall', 0.0), glas=p.get('glas', False))
+    if leuchten:
+        b = m.node_tree.nodes.get("Principled BSDF")
+        b.inputs["Emission Color"].default_value = (*p['farbe'], 1); b.inputs["Emission Strength"].default_value = leuchten
+    obj.data.materials.clear(); obj.data.materials.append(m)
+    return obj
+
+def leuchten(obj, farbe='gelb', staerke=5.0):
+    """Objekt selbst leuchten lassen (Lampe, Neon, Bildschirm)."""
+    m = material(farbe).copy(); m.name = f"Leuchten_{obj.name}"
+    b = m.node_tree.nodes.get("Principled BSDF")
+    b.inputs["Emission Color"].default_value = (*_rgb(farbe), 1); b.inputs["Emission Strength"].default_value = staerke
+    obj.data.materials.clear(); obj.data.materials.append(m)
+    return obj
+
+def _bbox_alle():
+    pts = [o.matrix_world @ Vector(c) for o in bpy.context.scene.objects if o.type == 'MESH' and not o.name.lower().startswith(('boden', 'gelaende')) for c in o.bound_box]
+    if not pts: pts = [Vector((0, 0, 0))]
+    mn = Vector((min(p.x for p in pts), min(p.y for p in pts), min(p.z for p in pts)))
+    mx = Vector((max(p.x for p in pts), max(p.y for p in pts), max(p.z for p in pts)))
+    return mn, mx
+
+def licht_studio(staerke=1.0, himmel='hellblau'):
+    """Drei-Punkt-Licht + Himmelsfarbe – gute Grundbeleuchtung für Renderbilder."""
+    mn, mx = _bbox_alle(); r = max((mx - mn).length, 2)
+    bpy.ops.object.light_add(type='SUN', location=(r, -r, r * 1.5)); s = bpy.context.active_object; s.name = 'Sonne'; s.data.energy = 3 * staerke
+    s.rotation_euler = (math.radians(50), 0, math.radians(35))
+    bpy.ops.object.light_add(type='AREA', location=(-r, -r * 0.8, r)); f = bpy.context.active_object; f.name = 'Fuelllicht'; f.data.energy = 120 * r * staerke; f.data.size = r
+    bpy.ops.object.light_add(type='AREA', location=(0, r * 1.2, r)); k = bpy.context.active_object; k.name = 'Kantenlicht'; k.data.energy = 80 * r * staerke; k.data.size = r * 0.6
+    for l in (f, k):
+        c = l.constraints.new('TRACK_TO'); c.target = None
+        l.rotation_euler = (Vector((0, 0, 0)) - l.location).to_track_quat('-Z', 'Y').to_euler()
+    w = bpy.data.worlds.new('Welt'); bpy.context.scene.world = w; w.use_nodes = True
+    w.node_tree.nodes['Background'].inputs['Color'].default_value = (*_rgb(himmel), 1)
+    w.node_tree.nodes['Background'].inputs['Strength'].default_value = 0.6
+    return s
+
+def kamera(blick='schraeg', abstand=1.0, brennweite=50):
+    """Kamera, die alles im Bild hat. blick: schraeg, vorne, seite, oben. abstand > 1 = weiter weg."""
+    mn, mx = _bbox_alle(); mitte = (mn + mx) / 2; r = max((mx - mn).length / 2, 0.5)
+    v = {'schraeg': (0.75, -0.75, 0.5), 'vorne': (0, -1, 0.2), 'seite': (1, 0, 0.2), 'oben': (0, -0.01, 1)}[blick]
+    bpy.ops.object.camera_add(location=mitte + Vector(v).normalized() * r * 3.0 * abstand)
+    c = bpy.context.active_object; c.name = 'Kamera'; c.data.lens = brennweite
+    c.rotation_euler = (mitte - c.location).to_track_quat('-Z', 'Y').to_euler()
+    bpy.context.scene.camera = c
+    return c
+
+def rendern(datei='render.png', engine='EEVEE', samples=64, breite=1600, hoehe=900, transparent=False):
+    """Fertiges Bild rendern (engine: EEVEE schnell, CYCLES realistisch). Braucht Kamera + Licht."""
+    sc = bpy.context.scene
+    if not sc.camera: kamera()
+    if not any(o.type == 'LIGHT' for o in sc.objects): licht_studio()
+    sc.render.engine = 'CYCLES' if engine.upper() == 'CYCLES' else 'BLENDER_EEVEE'
+    if sc.render.engine == 'CYCLES':
+        sc.cycles.samples = samples; sc.cycles.use_denoising = True
+        try:
+            prefs = bpy.context.preferences.addons['cycles'].preferences
+            for typ in ('OPTIX', 'CUDA', 'HIP', 'ONEAPI'):
+                try:
+                    prefs.compute_device_type = typ; prefs.get_devices()
+                    if any(d.type == typ for d in prefs.devices):
+                        for d in prefs.devices: d.use = True
+                        sc.cycles.device = 'GPU'; break
+                except Exception: pass
+        except Exception: pass
+    sc.render.resolution_x, sc.render.resolution_y = breite, hoehe
+    sc.render.film_transparent = transparent
+    sc.render.image_settings.file_format = 'PNG'
+    sc.render.filepath = os.path.abspath(datei)
+    bpy.ops.render.render(write_still=True)
+    print('Gerendert:', sc.render.filepath)
+    return sc.render.filepath
+
+def animiere(obj, eigenschaft, werte, start=1, abstand=24, gleichmaessig=False):
+    """Keyframes: eigenschaft 'location'|'rotation_euler'|'scale', werte = Liste von (x,y,z). Rotation in Grad."""
+    for i, w in enumerate(werte):
+        setattr(obj, eigenschaft, tuple(math.radians(v) for v in w) if eigenschaft == 'rotation_euler' else w)
+        obj.keyframe_insert(data_path=eigenschaft, frame=start + i * abstand)
+    sc = bpy.context.scene; sc.frame_start = 1; sc.frame_end = max(sc.frame_end if sc.frame_end != 250 else 1, start + (len(werte) - 1) * abstand)
+    if gleichmaessig and obj.animation_data and obj.animation_data.action:
+        try:
+            for fc in obj.animation_data.action.fcurves:
+                for k in fc.keyframe_points: k.interpolation = 'LINEAR'
+        except AttributeError:
+            pass
+    return obj
+
+def drehen_animation(obj, umdrehungen=1, frames=120, achse='z'):
+    """Endlos-Drehung (z. B. Produktpräsentation)."""
+    i = 'xyz'.index(achse); a = [0, 0, 0]; b = [0, 0, 0]; b[i] = 360 * umdrehungen
+    return animiere(obj, 'rotation_euler', [tuple(a), tuple(b)], abstand=frames, gleichmaessig=True)
+
+def video_rendern(datei='animation.mp4', engine='EEVEE', fps=24, breite=1280, hoehe=720, samples=32):
+    """Animation als MP4 rendern (Blender schreibt das Video direkt)."""
+    sc = bpy.context.scene
+    if not sc.camera: kamera()
+    if not any(o.type == 'LIGHT' for o in sc.objects): licht_studio()
+    sc.render.engine = 'CYCLES' if engine.upper() == 'CYCLES' else 'BLENDER_EEVEE'
+    if sc.render.engine == 'CYCLES': sc.cycles.samples = samples
+    sc.render.fps = fps; sc.render.resolution_x, sc.render.resolution_y = breite, hoehe
+    sc.render.image_settings.media_type = 'VIDEO' if hasattr(sc.render.image_settings, 'media_type') else sc.render.image_settings.media_type
+    sc.render.image_settings.file_format = 'FFMPEG'
+    sc.render.ffmpeg.format = 'MPEG4'; sc.render.ffmpeg.codec = 'H264'; sc.render.ffmpeg.constant_rate_factor = 'MEDIUM'
+    sc.render.filepath = os.path.abspath(datei)
+    bpy.ops.render.render(animation=True)
+    print('Video:', sc.render.filepath)
+    return sc.render.filepath
+
+def starrkoerper(obj, aktiv=True, masse=1.0, form='CONVEX_HULL', reibung=0.5, sprung=0.1):
+    """Physik: aktiv=True fällt/rollt, aktiv=False ist fester Boden/Hindernis."""
+    _aktiv(obj); bpy.ops.rigidbody.object_add()
+    rb = obj.rigid_body; rb.type = 'ACTIVE' if aktiv else 'PASSIVE'; rb.mass = masse
+    rb.collision_shape = form if aktiv else 'MESH'; rb.friction = reibung; rb.restitution = sprung
+    return obj
+
+def simulieren(frames=120):
+    """Physik berechnen (danach Video rendern oder Endzustand übernehmen)."""
+    sc = bpy.context.scene; sc.frame_start = 1; sc.frame_end = frames
+    if sc.rigidbody_world: sc.rigidbody_world.point_cache.frame_end = frames
+    bpy.ops.ptcache.bake_all(bake=True)
+    return frames
+
+def stoff(obj, steif=False):
+    """Tuch/Fahne/Tischdecke (Cloth). Anderes Objekt braucht 'kollision(obj)'."""
+    m = obj.modifiers.new('Stoff', 'CLOTH')
+    if steif: m.settings.tension_stiffness = 40; m.settings.bending_stiffness = 5
+    return obj
+
+def kollision(obj):
+    obj.modifiers.new('Kollision', 'COLLISION'); return obj
+
+# ---- Fertige Objekte (schnell schöne Szenen) ----
+def baum(name='Baum', x=0, y=0, hoehe=3.0, art='laub', z=None):
+    """art: laub (runde Krone), tanne (Kegel-Stufen)."""
+    z0 = 0 if z is None else z
+    stamm = zylinder(f'{name}_Stamm', hoehe * 0.06, hoehe * 0.45, x=x, y=y, z=z0 + hoehe * 0.225, ecken=10, farbe='braun')
+    if art == 'tanne':
+        teile = [kegel(f'{name}_Krone{i}', hoehe * (0.32 - i * 0.07), hoehe * 0.35, x=x, y=y, z=z0 + hoehe * (0.45 + i * 0.18), ecken=10, farbe='dunkelgruen') for i in range(3)]
+    else:
+        teile = [kugel(f'{name}_Krone', hoehe * 0.3, x=x, y=y, z=z0 + hoehe * 0.72, glatt=False, farbe='gruen')]
+    return verbinden([stamm, *teile], name)
+
+def tisch(name='Tisch', breite=1.4, tiefe=0.8, hoehe=0.75, x=0, y=0, farbe='holz'):
+    platte = kasten(f'{name}_Platte', breite, tiefe, 0.05, x=x, y=y, z=hoehe - 0.025, farbe=farbe); abrunden(platte, 0.01)
+    beine = [kasten(f'{name}_Bein{i}', 0.06, 0.06, hoehe - 0.05, x=x + sx * (breite / 2 - 0.06), y=y + sy * (tiefe / 2 - 0.06), farbe=farbe)
+             for i, (sx, sy) in enumerate([(-1, -1), (1, -1), (-1, 1), (1, 1)])]
+    return verbinden([platte, *beine], name)
+
+def stuhl(name='Stuhl', x=0, y=0, drehung=0, farbe='holz'):
+    teile = [kasten(f'{name}_Sitz', 0.45, 0.45, 0.04, x=0, y=0, z=0.45, farbe=farbe),
+             kasten(f'{name}_Lehne', 0.45, 0.04, 0.45, x=0, y=0.205, z=0.7, farbe=farbe)]
+    teile += [kasten(f'{name}_Bein{i}', 0.04, 0.04, 0.43, x=sx * 0.2, y=sy * 0.2, farbe=farbe) for i, (sx, sy) in enumerate([(-1, -1), (1, -1), (-1, 1), (1, 1)])]
+    leer = bpy.data.objects.new(name, None); bpy.context.collection.objects.link(leer)
+    for t in teile: t.parent = leer
+    leer.location = (x, y, 0); leer.rotation_euler.z = math.radians(drehung)
+    return leer
+
+def zaun(name='Zaun', laenge=6, x=0, y=0, hoehe=1.0, abstand=0.5, farbe='holz', drehung=0):
+    n = max(2, int(laenge / abstand) + 1)
+    teile = [kasten(f'{name}_Pfosten{i}', 0.08, 0.08, hoehe, x=-laenge / 2 + i * laenge / (n - 1), farbe=farbe) for i in range(n)]
+    teile += [kasten(f'{name}_Latte{j}', laenge, 0.04, 0.08, x=0, y=0.06, z=hoehe * h, farbe=farbe) for j, h in enumerate((0.35, 0.8))]
+    leer = bpy.data.objects.new(name, None); bpy.context.collection.objects.link(leer)
+    for t in teile: t.parent = leer
+    leer.location = (x, y, 0); leer.rotation_euler.z = math.radians(drehung)
+    return leer
+
+def felsen(name='Felsen', groesse=1.0, x=0, y=0, seed=1, farbe='grau'):
+    random.seed(seed)
+    bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=2, radius=groesse, location=(x, y, groesse * 0.4))
+    o = bpy.context.active_object; o.name = name
+    for v in o.data.vertices: v.co *= random.uniform(0.75, 1.15)
+    o.scale = (1, random.uniform(0.7, 1.0), random.uniform(0.5, 0.8))
+    if farbe is not None: faerben(o, farbe)
+    return o
+
+def lampe(name='Lampe', x=0, y=0, hoehe=1.6, farbe='dunkelgrau', licht=True):
+    fuss = zylinder(f'{name}_Fuss', 0.18, 0.03, x=x, y=y, farbe=farbe)
+    stange = zylinder(f'{name}_Stange', 0.015, hoehe, x=x, y=y, farbe=farbe)
+    schirm = kegel(f'{name}_Schirm', 0.22, 0.25, x=x, y=y, z=hoehe, radius_oben=0.1, farbe='beige')
+    if licht:
+        bpy.ops.object.light_add(type='POINT', location=(x, y, hoehe - 0.05)); l = bpy.context.active_object; l.name = f'{name}_Licht'; l.data.energy = 80; l.data.color = (1, 0.85, 0.6)
+    o = verbinden([fuss, stange, schirm], name)
+    if licht: l.parent = o; l.location = (0, 0, hoehe - 0.05) if o.location.length == 0 else l.location
+    return o
+
+def pruefen():
+    """Qualitätsprüfung: Objekte, Dreiecke, offene Kanten (wichtig für 3D-Druck/Spiele)."""
+    gesamt = 0
+    for o in bpy.context.scene.objects:
+        if o.type != 'MESH': continue
+        bm = bmesh.new(); bm.from_mesh(o.data)
+        tris = sum(len(f.verts) - 2 for f in bm.faces); gesamt += tris
+        offen = sum(1 for e in bm.edges if not e.is_manifold)
+        bm.free()
+        print(f"{o.name}: {tris} Dreiecke{', ' + str(offen) + ' offene Kanten' if offen else ''}")
+    print('GESAMT Dreiecke:', gesamt, '| Abmessungen (m):', abmessungen())
+    return gesamt
+# ---- Ende Experten-Helfer ----
 # ---- Ende der AIRIS-Helfer ----
 `;
 
 /** Kurzreferenz für Werkzeugbeschreibung und Skill. */
-export const HELFER_KURZ = 'neu(), tuer(haus, breite=1, hoehe=2.1, versatz=0, seite="vorne"), fenster(haus, versatz=0, unten=1, breite=1, hoehe=1, seite="vorne"), kasten(name, breite, tiefe, hoehe, x, y, z=None, farbe), zylinder(name, radius, hoehe, x, y, z, ecken, farbe), kegel(…), kugel(name, radius, x, y, z, farbe), satteldach(name, breite, tiefe, hoehe, x, y, z, ueberstand, farbe), pyramidendach(…), loch(ziel, breite, tiefe, hoehe, x, y, z), form(name, punkte, flaechen, farbe), drehen(obj, x, y, z), verschieben(obj, x, y, z), kopie(obj, name, x, y, z), reihe(obj, anzahl, abstand_x, abstand_y), abrunden(obj), glaetten(obj), boden(groesse, farbe), faerben(obj, farbe), material(farbe, rau, metall, glas), gruppe(name, objekte), speichern("datei.blend"), abmessungen(). Farben: rot, gruen, blau, gelb, weiss, grau, schwarz, braun, holz, glas, gold … oder "#rrggbb".';
+export const HELFER_KURZ = 'Szenen: gelaende(), hoehe_bei(g, x, y), baum(art="tanne"), streuen(vorlage, flaeche, anzahl), loeschen(obj), tisch(), stuhl(), lampe(), zaun(), felsen(), verbinden(teile, name). Formen: drehkoerper(name, [(radius, hoehe)…]), rohr(name, punkte, radius), text3d(name, "Text"), extrudieren(obj, laenge, "oben"). Aussehen: material_preset(obj, "holz"|"metall"|"gold"|"glas"|…), leuchten(obj). Render: licht_studio(), kamera("schraeg"), rendern("bild.png"), video_rendern("film.mp4"), animiere(obj, "location", [werte]), drehen_animation(obj). Physik: starrkoerper(obj), simulieren(frames), stoff(obj). Prüfen: pruefen(). Grundlagen: neu(), tuer(haus, breite=1, hoehe=2.1, versatz=0, seite="vorne"), fenster(haus, versatz=0, unten=1, breite=1, hoehe=1, seite="vorne"), kasten(name, breite, tiefe, hoehe, x, y, z=None, farbe), zylinder(name, radius, hoehe, x, y, z, ecken, farbe), kegel(…), kugel(name, radius, x, y, z, farbe), satteldach(name, breite, tiefe, hoehe, x, y, z, ueberstand, farbe), pyramidendach(…), loch(ziel, breite, tiefe, hoehe, x, y, z), form(name, punkte, flaechen, farbe), drehen(obj, x, y, z), verschieben(obj, x, y, z), kopie(obj, name, x, y, z), reihe(obj, anzahl, abstand_x, abstand_y), abrunden(obj), glaetten(obj), boden(groesse, farbe), faerben(obj, farbe), material(farbe, rau, metall, glas), gruppe(name, objekte), speichern("datei.blend"), abmessungen(). Farben: rot, gruen, blau, gelb, weiss, grau, schwarz, braun, holz, glas, gold … oder "#rrggbb".';

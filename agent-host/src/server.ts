@@ -211,7 +211,7 @@ wss.on('connection', (ws) => {
         case 'addProject': {
           if (!existsSync(m.path) || !statSync(m.path).isDirectory()) return reply({ type: 'error', message: `Ordner nicht gefunden: ${m.path}` });
           setProjects([resolve(m.path), ...getProjects()]);
-          return reply({ type: 'projects', projects: getProjects() });
+          return broadcast({ type: 'projects', projects: getProjects() });
         }
         case 'pickFolder': {
           const picked = await pickFolder();
@@ -219,7 +219,7 @@ wss.on('connection', (ws) => {
           setProjects([picked, ...getProjects()]);
           return reply({ type: 'projects', projects: getProjects(), selected: picked });
         }
-        case 'removeProject': setProjects(getProjects().filter((p) => p !== m.path)); return reply({ type: 'projects', projects: getProjects() });
+        case 'removeProject': setProjects(getProjects().filter((p) => p !== m.path)); return broadcast({ type: 'projects', projects: getProjects() });
         case 'listSessions': return reply(await sitzungen(m.cwd));
         case 'loadSession': return reply({ type: 'history', sessionId: m.sessionId, messages: await getSessionMessages(m.sessionId, { dir: m.cwd }) });
         case 'send': {

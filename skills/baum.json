@@ -415,6 +415,134 @@
         "mcp__airis__video_einzelbilder",
         "mcp__airis__ffmpeg"
       ]
+    },
+    {
+      "id": "szenen",
+      "name": "Szenen & Landschaften",
+      "ast": "3d",
+      "icon": "🏞️",
+      "beschreibung": "Use to build whole 3D scenes and environments in Blender: terrain, scattering trees/rocks, villages, rooms with furniture, placing objects on uneven ground.",
+      "eltern": "modellieren",
+      "braucht": [
+        "blender"
+      ],
+      "werkzeuge": [
+        "mcp__airis__blender_ausfuehren",
+        "mcp__airis__blender_vorschau",
+        "mcp__airis__blender_export"
+      ]
+    },
+    {
+      "id": "formen",
+      "name": "Kurven, Text & Drehkörper",
+      "ast": "3d",
+      "icon": "🌀",
+      "beschreibung": "Use for curved and organic shapes in Blender: lathe/revolve objects (vases, bottles, columns, glasses), tubes and cables along paths, 3D text, extruding faces, bmesh editing.",
+      "eltern": "modellieren",
+      "braucht": [
+        "blender"
+      ],
+      "werkzeuge": [
+        "mcp__airis__blender_ausfuehren",
+        "mcp__airis__blender_vorschau",
+        "mcp__airis__blender_export"
+      ]
+    },
+    {
+      "id": "modifikatoren",
+      "name": "Modifikatoren",
+      "ast": "3d",
+      "icon": "🧩",
+      "beschreibung": "Use when a Blender model needs modifiers: array, mirror, bevel, boolean, solidify, subdivision, screw, displace, decimate, remesh, wireframe, curve, simple deform, weld, triangulate.",
+      "eltern": "modellieren",
+      "braucht": [
+        "blender"
+      ],
+      "werkzeuge": [
+        "mcp__airis__blender_ausfuehren",
+        "mcp__airis__blender_vorschau",
+        "mcp__airis__blender_export"
+      ]
+    },
+    {
+      "id": "uv_texturen",
+      "name": "UV & prozedurale Texturen",
+      "ast": "3d",
+      "icon": "🧵",
+      "beschreibung": "Use for UV unwrapping, image textures and procedural shader textures in Blender (noise, voronoi, bricks, wood/marble/rust looks), normal/bump maps and baking.",
+      "eltern": "materialien",
+      "braucht": [
+        "blender"
+      ],
+      "werkzeuge": [
+        "mcp__airis__blender_ausfuehren",
+        "mcp__airis__blender_vorschau",
+        "mcp__airis__blender_export"
+      ]
+    },
+    {
+      "id": "render_profi",
+      "name": "Kamera, Licht & Rendern",
+      "ast": "3d",
+      "icon": "📸",
+      "beschreibung": "Use for high-quality Blender renders: camera framing, depth of field, three-point and HDRI-style lighting, EEVEE vs Cycles, transparent backgrounds, product shots, turntables.",
+      "eltern": "licht_rendern",
+      "braucht": [
+        "blender"
+      ],
+      "werkzeuge": [
+        "mcp__airis__blender_ausfuehren",
+        "mcp__airis__blender_vorschau",
+        "mcp__airis__blender_export"
+      ]
+    },
+    {
+      "id": "physik",
+      "name": "Physik & Simulation",
+      "ast": "3d",
+      "icon": "💥",
+      "beschreibung": "Use for physics simulations in Blender: rigid bodies (falling, stacking, collisions, dominoes), cloth (flags, tablecloths), soft bodies, and rendering simulations to video.",
+      "eltern": "animation",
+      "braucht": [
+        "blender"
+      ],
+      "werkzeuge": [
+        "mcp__airis__blender_ausfuehren",
+        "mcp__airis__blender_vorschau",
+        "mcp__airis__blender_export"
+      ]
+    },
+    {
+      "id": "charaktere",
+      "name": "Figuren & Charaktere",
+      "ast": "3d",
+      "icon": "🧍",
+      "beschreibung": "Use to build simple low-poly characters, creatures and robots in Blender from primitives, with mirror symmetry, joints, poses, rigging with bones and simple walk/wave animations.",
+      "eltern": "rigging",
+      "braucht": [
+        "blender"
+      ],
+      "werkzeuge": [
+        "mcp__airis__blender_ausfuehren",
+        "mcp__airis__blender_vorschau",
+        "mcp__airis__blender_export"
+      ]
+    },
+    {
+      "id": "druck3d",
+      "name": "3D-Druck",
+      "ast": "3d",
+      "icon": "🖨️",
+      "beschreibung": "Use when a Blender model should be 3D printed: closed watertight meshes, wall thickness, scale in millimetres, overhangs, checking non-manifold edges, STL export.",
+      "eltern": "spiele_export",
+      "braucht": [
+        "blender"
+      ],
+      "werkzeuge": [
+        "mcp__airis__blender_ausfuehren",
+        "mcp__airis__blender_vorschau",
+        "mcp__airis__blender_export"
+      ]
     }
   ]
 }

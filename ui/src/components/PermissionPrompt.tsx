@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react';
 import { DiffView, diffFor } from './DiffView';
 import { toolSummary } from './ToolCard';
 
+/** mcp__airis__blender_ausfuehren → "Blender ausführen" */
+export const anzeigeName = (n: string) => n.startsWith("mcp__") ? n.split("__").pop()!.replace(/_/g, " ").replace(/ae/g, "ä").replace(/oe/g, "ö").replace(/ue/g, "ü").replace(/^./, (c) => c.toUpperCase()) : n;
 export interface PermissionReq { id: string; key: string; toolName: string; input: Record<string, any>; original?: string | null }
 
 /** Rechte-Abfrage wie in Claude Code: 1 = Ja, 2 = Ja für diese Sitzung, 3 = Nein (mit Grund). */
@@ -9,7 +11,7 @@ export function PermissionPrompt({ req, onAnswer }: { req: PermissionReq; onAnsw
   const [reason, setReason] = useState('');
   const [denying, setDenying] = useState(false);
   const diff = diffFor(req.toolName, req.input, req.original);
-  const verb = req.toolName === 'Bash' ? 'Diesen Befehl ausführen?' : diff ? 'Diese Änderung übernehmen?' : `${req.toolName} erlauben?`;
+  const verb = req.toolName === 'Bash' ? 'Diesen Befehl ausführen?' : diff ? 'Diese Änderung übernehmen?' : `${anzeigeName(req.toolName)} erlauben?`;
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -26,7 +28,7 @@ export function PermissionPrompt({ req, onAnswer }: { req: PermissionReq; onAnsw
   return (
     <div className="border border-accent/60 rounded-lg bg-panel overflow-hidden">
       <div className="px-3 py-2 border-b border-line font-mono text-[13px]">
-        <span className="font-semibold">{req.toolName}</span> <span className="text-muted">({toolSummary(req.toolName, req.input)})</span>
+        <span className="font-semibold">{anzeigeName(req.toolName)}</span> <span className="text-muted">({toolSummary(req.toolName, req.input)})</span>
         {req.input.file_path && <div className="text-xs text-muted truncate">{String(req.input.file_path)}</div>}
       </div>
       {req.toolName === 'Bash' && (
@@ -38,7 +40,7 @@ export function PermissionPrompt({ req, onAnswer }: { req: PermissionReq; onAnsw
         {!denying ? (
           <div className="flex flex-wrap gap-2 text-sm">
             <button className="btn-primary" onClick={() => onAnswer('allow')}><kbd>1</kbd> Ja</button>
-            <button className="btn" onClick={() => onAnswer('allowSession')}><kbd>2</kbd> Ja, {req.toolName} in dieser Sitzung nicht mehr fragen</button>
+            <button className="btn" onClick={() => onAnswer('allowSession')}><kbd>2</kbd> Ja, {anzeigeName(req.toolName)} in dieser Sitzung nicht mehr fragen</button>
             <button className="btn" onClick={() => setDenying(true)}><kbd>3</kbd> Nein, stattdessen …</button>
           </div>
         ) : (
