@@ -1,4 +1,5 @@
 // App-Einstellungen mit Inhaltsverzeichnis links (Klick springt hin, der sichtbare Abschnitt ist markiert).
+import { KontextBereich } from './Kontext';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { DesignEditor } from './DesignEditor';
 import { UpdatesBereich } from './Updates';
@@ -19,6 +20,7 @@ const ABSCHNITTE: Abschnitt[] = [
   { id: 'selbsttest', titel: 'Selbsttest', icon: '🩺', inhalt: <SelbsttestBereich /> },
   { id: 'auftraege', titel: 'Geplante Aufträge', icon: '⏰', inhalt: <AuftraegeBereich /> },
   { id: 'gedaechtnis', titel: 'Gedächtnis', icon: '🧠', inhalt: <GedaechtnisBereich /> },
+  { id: 'kontext', titel: 'Kontext & Tempo', icon: '⚡', inhalt: <KontextBereich /> },
   { id: 'bildki', titel: 'Bild-KI', icon: '🖼️', inhalt: <BildKiBereich /> },
   { id: 'erwachsen', titel: '18+-Modus', icon: '🔞', inhalt: <ErwachsenBereich />, gefahr: true },
   { id: 'info', titel: 'Über AIRIS', icon: 'ℹ️', inhalt: <div className="text-sm space-y-1">

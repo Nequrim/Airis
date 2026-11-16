@@ -30,7 +30,7 @@ interface AppKontext {
   /** Titel des aktuell offenen Gesprächs (für die Titelzeile) */
   titel: string;
   /** 18+-Modus */
-  erwachsen: boolean; bestaetigt: boolean; setzeErwachsen: (an: boolean) => void;
+  erwachsen: boolean; bestaetigt: boolean; setzeErwachsen: (an: boolean) => void; einst: Einstellungen;
   modelle18: Record<string, boolean>; pulls: PullStand[];
   /** Anzahl im 18+-Modus erstellter Bilder/Videos, die gerade ausgeblendet sind */
   versteckt: number;
@@ -140,7 +140,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     return 'Bilder';
   }, [bereich, modus, chats, chatAktiv, projekt, sitzungen, codeAktiv]);
 
-  const setzeErwachsen = useCallback((an: boolean) => { setEinst((e) => ({ erwachsen: an, bestaetigt: e.bestaetigt || an })); socket.send({ type: 'setzeErwachsen', an }); }, []);
+  const setzeErwachsen = useCallback((an: boolean) => { setEinst((e) => ({ ...e, erwachsen: an, bestaetigt: e.bestaetigt || an })); socket.send({ type: 'setzeErwachsen', an }); }, []);
   // Im 18+-Modus erstellte Bilder/Videos nur zeigen, wenn der Modus an ist
   const sichtbareBilder = useMemo(() => (einst.erwachsen ? bilder : bilder.filter((b) => !b.erwachsen)), [bilder, einst.erwachsen]);
 
@@ -148,7 +148,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     modus, setModus, bereich, setBereich, seitenleiste, setSeitenleiste, verbunden, models, status,
     modell, setModell, aufwand, setAufwand, projekte, projekt, setProjekt, sitzungen, codeAktiv, setCodeAktiv,
     chats, chatAktiv, setChatAktiv, bilder: sichtbareBilder, bildStatus, artefakte, einfuegen, schickeAn, maxTps, meldeTps, titel,
-    erwachsen: einst.erwachsen, bestaetigt: einst.bestaetigt, setzeErwachsen, modelle18, pulls,
+    einst, erwachsen: einst.erwachsen, bestaetigt: einst.bestaetigt, setzeErwachsen, modelle18, pulls,
     versteckt: bilder.length - sichtbareBilder.length,
     alles18, loras, loraFehler, skills, aeste, eigeneSkills, werkzeuge,
   };

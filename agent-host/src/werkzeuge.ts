@@ -11,6 +11,7 @@ import type { Bedarf } from './skilltreeLogik.js';
 export const WERKZEUG_ORDNER = join(DATA_DIR, 'werkzeuge');
 const BLENDER_ORDNER = join(WERKZEUG_ORDNER, 'blender');
 const FFMPEG_ORDNER = join(WERKZEUG_ORDNER, 'ffmpeg');
+const GODOT_ORDNER = join(WERKZEUG_ORDNER, 'godot');
 /** faster-whisper wird mit --target hierhin installiert (überlebt App-Updates). */
 export const PYLIB = join(WERKZEUG_ORDNER, 'pylib');
 export const WHISPER_MODELLE = join(WERKZEUG_ORDNER, 'whisper-modelle');
@@ -19,8 +20,9 @@ const QUELLEN = {
   blender: { url: 'https://download.blender.org/release/Blender5.3/blender-5.3.0-windows-x64.zip', gb: 0.43 },
   ffmpeg: { url: 'https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl.zip', gb: 0.2 },
   whisper: { url: '', gb: 0.9 },
+  godot: { url: 'https://github.com/godotengine/godot/releases/download/4.7.2-stable/Godot_v4.7.2-stable_win64.exe.zip', gb: 0.09 },
 };
-export type Werkzeug = 'blender' | 'ffmpeg' | 'whisper';
+export type Werkzeug = 'blender' | 'ffmpeg' | 'whisper' | 'godot';
 export interface WerkzeugStand { installiert: boolean; laeuft: boolean; text: string; geladen: number; gesamt: number; fehler?: string; gb: number }
 
 export const werkzeugEvents = new EventEmitter();
@@ -28,6 +30,7 @@ const stand: Record<Werkzeug, Omit<WerkzeugStand, 'installiert' | 'gb'>> = {
   blender: { laeuft: false, text: '', geladen: 0, gesamt: 0 },
   ffmpeg: { laeuft: false, text: '', geladen: 0, gesamt: 0 },
   whisper: { laeuft: false, text: '', geladen: 0, gesamt: 0 },
+  godot: { laeuft: false, text: '', geladen: 0, gesamt: 0 },
 };
 
 function suche(ordner: string, re: RegExp, tiefe = 3): string | null {
@@ -42,11 +45,12 @@ function suche(ordner: string, re: RegExp, tiefe = 3): string | null {
 let cache: Partial<Record<string, string | null>> = {};
 export const blenderExe = () => (cache.blender ??= suche(BLENDER_ORDNER, /^blender\.exe$/i));
 export const ffmpegExe = () => (cache.ffmpeg ??= suche(FFMPEG_ORDNER, /^ffmpeg\.exe$/i));
+export const godotExe = () => (cache.godot ??= suche(GODOT_ORDNER, /^godot.*_console\.exe$/i) ?? suche(GODOT_ORDNER, /^godot.*\.exe$/i));
 export const ffprobeExe = () => (cache.ffprobe ??= suche(FFMPEG_ORDNER, /^ffprobe\.exe$/i));
 const whisperDa = () => existsSync(join(PYLIB, 'faster_whisper'));
 
 export function installiert(w: Werkzeug): boolean {
-  return w === 'blender' ? !!blenderExe() : w === 'ffmpeg' ? !!ffmpegExe() : whisperDa();
+  return w === 'blender' ? !!blenderExe() : w === 'ffmpeg' ? !!ffmpegExe() : w === 'godot' ? !!godotExe() : whisperDa();
 }
 /** Bedarfe der Skills, die erfüllt sind (Internet zählt immer als vorhanden – der Skill selbst ist manuell). */
 export function vorhandeneBedarfe(): Set<Bedarf> {
@@ -55,7 +59,7 @@ export function vorhandeneBedarfe(): Set<Bedarf> {
   return s;
 }
 export function werkzeugStaende(): Record<Werkzeug, WerkzeugStand> {
-  return Object.fromEntries((['blender', 'ffmpeg', 'whisper'] as const).map((w) => [w, { ...stand[w], installiert: installiert(w), gb: QUELLEN[w].gb }])) as Record<Werkzeug, WerkzeugStand>;
+  return Object.fromEntries((['blender', 'ffmpeg', 'whisper', 'godot'] as const).map((w) => [w, { ...stand[w], installiert: installiert(w), gb: QUELLEN[w].gb }])) as Record<Werkzeug, WerkzeugStand>;
 }
 /** Ordner für PATH, damit Blender/ffmpeg auch per Bash gehen. */
 export function werkzeugPfade(): string[] {
@@ -98,9 +102,9 @@ export async function installiere(w: Werkzeug) {
       await lauf(PYTHON_EXE, ['-c', pip]);
       s.text = 'Fertig – das Sprachmodell (~0,8 GB) wird beim ersten Transkribieren geladen';
     } else {
-      const ordner = w === 'blender' ? BLENDER_ORDNER : FFMPEG_ORDNER;
+      const ordner = w === 'blender' ? BLENDER_ORDNER : w === 'godot' ? GODOT_ORDNER : FFMPEG_ORDNER;
       const zip = join(WERKZEUG_ORDNER, `${w}.zip`);
-      s.text = w === 'blender' ? 'Blender 5.3 wird geladen' : 'ffmpeg wird geladen';
+      s.text = w === 'blender' ? 'Blender 5.3 wird geladen' : w === 'godot' ? 'Godot 4.7 wird geladen' : 'ffmpeg wird geladen';
       await ladeDatei(QUELLEN[w].url, zip, (g, t) => { s.geladen = g; s.gesamt = t; melde(); });
       s.text = 'Wird entpackt …'; melde(true);
       rmSync(ordner, { recursive: true, force: true });

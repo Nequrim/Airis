@@ -1,4 +1,5 @@
 // Selbsttest: prüft alle Teile von AIRIS und meldet Probleme verständlich.
+import { ollamaUmgebung } from './system.js';
 import { spawn } from 'node:child_process';
 import { statfsSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -24,6 +25,12 @@ function lauf(programm: string, args: string[], env: Record<string, string>, ms 
 export async function selbsttest(): Promise<Pruefung[]> {
   const e: Pruefung[] = [];
   const add = (name: string, ok: boolean | 'info', info: string) => e.push({ name, ok: ok === 'info' ? null : ok, info });
+  {
+    const fa = ollamaUmgebung('OLLAMA_FLASH_ATTENTION'), kv = ollamaUmgebung('OLLAMA_KV_CACHE_TYPE');
+    const gut = fa === '1' && /^q(8|4)_0$/i.test(kv ?? '');
+    add('Ollama-Tempo', gut ? true : 'info', gut ? `Flash Attention an, Cache ${kv} – großer Kontext passt in die Grafikkarte`
+      : 'Tipp: Benutzer-Umgebungsvariablen OLLAMA_FLASH_ATTENTION=1 und OLLAMA_KV_CACHE_TYPE=q8_0 setzen und Ollama neu starten – verdoppelt den möglichen Kontext.');
+  }
 
   // Ollama und Modelle
   let modelle: string[] = [];
@@ -50,7 +57,7 @@ export async function selbsttest(): Promise<Pruefung[]> {
   else add('Grafikkarte', 'info', 'keine NVIDIA-Karte erkannt (nvidia-smi)');
 
   // Python für den Code-Agenten (genau die Umgebung, die Claude Code bekommt)
-  const env = claudeEnv('test', false, werkzeugPfade());
+  const env = claudeEnv('test', false, werkzeugPfade(), null);
   const py = await lauf('python', ['-c', 'import sys, docx, openpyxl, pptx, reportlab, matplotlib; print(sys.version.split()[0])'], env);
   add('Python im Code-Agenten', py.code === 0 && !/Microsoft Store|was not found/i.test(py.aus), py.code === 0 ? `Python ${py.aus.split(/\s+/).pop()} mit Office-/PDF-/Diagramm-Paketen` : py.aus.slice(0, 160) || `Fehlercode ${py.code}`);
   const node = await lauf('node', ['--version'], env);

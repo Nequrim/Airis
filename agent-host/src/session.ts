@@ -3,6 +3,7 @@ import { query, type Query, type PermissionResult } from '@anthropic-ai/claude-a
 import { readFileSync, existsSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { claudeEnv, TOOLS, LOCAL_PROMPT_APPEND } from './env.js';
+import { kontextVon, nurDiesesModell } from './system.js';
 import { airisTools } from './tools.js';
 import type { Aufwand, PermissionMode, ServerMsg } from './protocol.js';
 import { merkeArtefakte } from './galerie.js';
@@ -10,9 +11,24 @@ import { ERWACHSEN_SYSTEM } from './schutz.js';
 import { fuerSitzung, zugAuswerten } from './skilltree.js';
 import { werkzeugPfade } from './werkzeuge.js';
 import { skillHinweis, type WerkzeugAufruf } from './skilltreeLogik.js';
+import { befehlGefaehrlich, imProjekt } from './dauerlaufLogik.js';
+
+/** Rechte im Dauerlauf mit Befehlen (niemand kann Rückfragen beantworten). */
+function dauerlaufErlaubt(toolName: string, input: Record<string, unknown>, cwd: string): PermissionResult {
+  const nein = (message: string): PermissionResult => ({ behavior: 'deny', message });
+  if (toolName === 'Bash' || toolName === 'PowerShell') {
+    const befehl = String(input.command ?? '');
+    if (befehlGefaehrlich(befehl)) return nein('Dauerlauf: Dieser Befehl ist ohne Mensch nicht erlaubt (Löschen außerhalb, git push, Systemeingriffe, Installationen). Finde einen anderen Weg oder notiere es unter „Probleme“ in AIRIS-FORTSCHRITT.md.');
+    if (input.run_in_background) return nein('Dauerlauf: Keine Hintergrundprozesse – Server mit mcp__airis__vorschau_starten starten oder Tests direkt ausführen.');
+  }
+  const pfad = String(input.file_path ?? input.notebook_path ?? input.path ?? '');
+  if (/^(Edit|Write|MultiEdit|NotebookEdit)$/.test(toolName) && !imProjekt(pfad, cwd)) return nein('Dauerlauf: Nur Dateien im Projektordner ändern.');
+  if (/^mcp__airis__(exe_bauen|programm_ausfuehren)$/.test(toolName)) return nein('Dauerlauf: Programmstarts/Installer nur mit Mensch.');
+  return { behavior: 'allow', updatedInput: input };
+}
 
 /** Skill-Werkzeuge, die nur lesen/ansehen – ohne Rückfrage erlaubt. */
-const LESEND = ['Skill', 'mcp__airis__blender_vorschau', 'mcp__airis__video_info', 'mcp__airis__video_einzelbilder', 'mcp__airis__web_suche', 'mcp__airis__webseite_lesen'];
+const LESEND = ['Skill', 'mcp__airis__programme_suchen', 'mcp__airis__blender_vorschau', 'mcp__airis__video_info', 'mcp__airis__video_einzelbilder', 'mcp__airis__web_suche', 'mcp__airis__webseite_lesen'];
 
 const DENKBUDGET: Record<Exclude<Aufwand, 'niedrig'>, number> = { mittel: 4096, hoch: 16384, max: 32768 };
 
@@ -32,8 +48,11 @@ export class SessionManager {
 
   isRunning(key: string) { return this.running.has(key); }
 
-  async run(opts: { key: string; cwd: string; text: string; model: string; mode: PermissionMode; resume?: string; effort?: Aufwand; erwachsen?: boolean; nurAeste?: string[]; unbeaufsichtigt?: boolean }): Promise<{ text: string; fehler?: string }> {
+  async run(opts: { key: string; cwd: string; text: string; model: string; mode: PermissionMode; resume?: string; effort?: Aufwand; erwachsen?: boolean; nurAeste?: string[]; unbeaufsichtigt?: boolean | 'befehle' }): Promise<{ text: string; fehler?: string }> {
     const { key } = opts;
+    // echte Fenstergröße für Claude Code + Grafikspeicher fürs aktive Modell freiräumen (vor der Laufprüfung: keine await-Lücke danach)
+    const ctx = await kontextVon(opts.model);
+    if (!this.running.has(key)) await nurDiesesModell(opts.model);
     if (this.running.has(key)) { this.send({ type: 'error', message: 'Es läuft bereits eine Anfrage in diesem Chat.' }); return { text: '', fehler: 'läuft bereits' }; }
     const abort = new AbortController();
     // Skill-Tree: nur freie + aktive Skills (und ihre Werkzeuge) geben – kleine Modelle nicht überfordern
@@ -43,7 +62,7 @@ export class SessionManager {
       options: {
         cwd: opts.cwd,
         model: opts.model,
-        env: claudeEnv(opts.model, opts.effort === 'niedrig', werkzeugPfade()),
+        env: claudeEnv(opts.model, opts.effort === 'niedrig', werkzeugPfade(), ctx),
         resume: opts.resume,
         permissionMode: opts.mode,
         allowedTools: [...READ_ONLY, ...LESEND],
@@ -62,7 +81,10 @@ export class SessionManager {
           : opts.effort ? { maxThinkingTokens: DENKBUDGET[opts.effort] } : {}),
         systemPrompt: { type: 'preset', preset: 'claude_code', append: opts.erwachsen ? `${LOCAL_PROMPT_APPEND}
 ${ERWACHSEN_SYSTEM}` : LOCAL_PROMPT_APPEND },
-        canUseTool: (toolName, input, { signal }) => opts.unbeaufsichtigt
+        canUseTool: (toolName, input, { signal }) => opts.unbeaufsichtigt === 'befehle'
+          // Dauerlauf mit Befehlen: alles im Projekt erlaubt, gefährliche Shell-Befehle und Dateien außerhalb nie
+          ? Promise.resolve(dauerlaufErlaubt(toolName, input, opts.cwd))
+          : opts.unbeaufsichtigt
           // Geplanter Auftrag: niemand kann antworten → nur sichere Werkzeuge, alles andere ablehnen
           ? Promise.resolve(/^(Edit|Write|MultiEdit|NotebookEdit|TodoWrite|Skill|mcp__airis__(blender_|video_|ffmpeg|transkribieren|bild_erzeugen|web_suche|webseite_lesen))/.test(toolName)
             ? { behavior: 'allow' as const, updatedInput: input }

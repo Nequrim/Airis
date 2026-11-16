@@ -8,13 +8,13 @@ export interface ChatInfo { id: string; titel: string; aktualisiert: number; mod
 export interface ChatWerkzeug { name: string; info: string; ok?: boolean; laeuft?: boolean }
 export interface ChatNachricht { rolle: 'user' | 'assistant'; text: string; denken?: string; bilder?: string[]; werkzeuge?: ChatWerkzeug[]; tps?: number; sekunden?: number; modell?: string; fehler?: string }
 export interface GalerieBild { datei: string; prompt: string; seed: number; breite: number; hoehe: number; schritte: number; erstellt: number; art?: 'bild' | 'video'; erwachsen?: boolean; frames?: number; loras?: string[]; quelle?: string }
-export interface Einstellungen { erwachsen: boolean; bestaetigt: boolean }
+export interface Einstellungen { erwachsen: boolean; bestaetigt: boolean; kontext?: 'schnell' | 'maximum'; kontextLaeuft?: boolean }
 export interface PullStand { tag: string; groesse: string; laeuft: boolean; text: string; geladen: number; gesamt: number; fehler?: string }
 export type Paket = 'bild' | 'bild18' | 'video';
 /** ok: true = in Ordnung, false = Problem, null = nur Hinweis */
 export interface Pruefung { name: string; ok: boolean | null; info: string }
 export interface Auftrag { id: string; titel: string; prompt: string; projekt: string; uhrzeit: string; wiederholung: 'einmal' | 'taeglich'; aktiv: boolean; zuletzt?: number; laeuft?: boolean; ergebnis?: string; fehler?: string }
-export type Werkzeug = 'blender' | 'ffmpeg' | 'whisper';
+export type Werkzeug = 'blender' | 'ffmpeg' | 'whisper' | 'godot';
 export interface WerkzeugStand { installiert: boolean; laeuft: boolean; text: string; geladen: number; gesamt: number; fehler?: string; gb: number }
 export interface SkillAnsicht { id: string; name: string; ast: string; icon: string; beschreibung: string; eltern?: string; stufeNoetig?: number; wurzel?: boolean; manuell?: boolean; braucht?: string[]; werkzeuge?: string[]; xp: number; stufe: number; aktiv: boolean; frei: boolean; bereit: boolean }
 export interface SchnittProjekt { id: string; titel: string; erstellt: number; ordner: string; original: string; versionen: { datei: string; zeit: number }[]; srt?: string }
@@ -74,6 +74,11 @@ export type ClientMsg =
   // v0.4: 18+-Modus, Video
   | { type: 'einstellungen' }
   | { type: 'setzeErwachsen'; an: boolean }
+  | { type: 'setzeKontext'; modus: 'schnell' | 'maximum' }
+  | { type: 'dauerListe' }
+  | { type: 'dauerStart'; projekt: string; ziel: string; stunden: number; effort: Aufwand; befehle: boolean; modell?: string }
+  | { type: 'dauerStopp'; id: string }
+  | { type: 'dauerEntfernen'; id: string }
   | { type: 'modell18Laden'; groesse: 'klein' | 'mittel' | 'gross' }
   | { type: 'paketInstallieren'; paket: Paket }
   | { type: 'alles18Laden' }
@@ -142,6 +147,8 @@ export type ServerMsg =
   | { type: 'chatEnde'; id: string; nachricht?: ChatNachricht; fehler?: string }
   | { type: 'bilder'; bilder: GalerieBild[] }
   | { type: 'artefakte'; liste: Artefakt[] }
+  | { type: 'blenderLive'; projekt: string; pfad: string; zeit: number }
+  | { type: 'dauerlaeufe'; liste: Dauerlauf[] }
   /** original = gewählte Datei, kopie = Kopie in ~/.airis/anhaenge (für Vorschau und Chat-Bilder) */
   | { type: 'dateiGewaehlt'; zweck: string; original: string; kopie: string }
   | { type: 'einstellungen'; einstellungen: Einstellungen; modelle18: Record<string, boolean>; pulls: PullStand[]; alles18?: Alles18Stand }
@@ -156,3 +163,9 @@ export type ServerMsg =
   | { type: 'auftraege'; liste: Auftrag[] }
   | { type: 'zeitleiste'; datei: string; dauer: number; bilder: { t: number; pfad: string }[] }
   | { type: 'loraFehler'; fehler: string };
+
+export interface DauerRunde { nr: number; start: number; ende: number; text: string; fehler?: string }
+export interface Dauerlauf {
+  id: string; projekt: string; ziel: string; start: number; bis: number; effort: Aufwand; befehle: boolean; modell?: string;
+  runde: number; laeuft: boolean; stopp?: boolean; aktuell?: string; ende?: 'fertig' | 'zeit' | 'gestoppt' | 'fehler'; beendet?: number; runden: DauerRunde[];
+}

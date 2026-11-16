@@ -13,6 +13,7 @@ import { HELFER_KURZ } from './blenderHelfer.js';
 import { blenderAusfuehren, blenderVorschau, blenderExport } from './blender.js';
 import { videoInfo, videoEinzelbilder, ffmpegAusfuehren, transkribieren } from './video.js';
 import { fuehreAus } from './chatWerkzeuge.js';
+import { programmeText, programmAusfuehren, unityAusfuehren, godotAusfuehren, unrealAusfuehren } from './programme.js';
 
 const text = (t: string, fehler = false) => ({ content: [{ type: 'text' as const, text: t }], isError: fehler });
 
@@ -67,6 +68,21 @@ function bauplan(ordner: string): { typ: string; befehl: string; ergebnisse: () 
 function skillWerkzeuge(cwd: () => string) {
   const t = (r: { ok: boolean; text: string }) => text(r.text, !r.ok);
   return [
+    tool('programme_suchen', 'Listet installierte Programme mit Pfad zur .exe (Unity-Editoren, Unreal, Godot, OBS, Cura, LibreOffice, Office, GIMP …). Ohne Suchwort: alle.',
+      { suche: z.string().optional().describe('z. B. unity, unreal, obs, libreoffice') },
+      async (a) => text(programmeText(a.suche))),
+    tool('programm_ausfuehren', 'Startet ein installiertes Programm über seine Kommandozeile (ohne Fenster, z. B. soffice --headless --convert-to pdf, Inkscape-Export, Cura-Engine) und gibt die Ausgabe zurück. Für Programme mit eigenem Werkzeug (Blender, Unity, Godot, Unreal, ffmpeg) diese nehmen.',
+      { programm: z.string().describe('Name (wird gesucht) oder voller Pfad zur .exe'), argumente: z.array(z.string()).describe('einzelne Argumente, ohne Anführungszeichen-Tricks'), sekunden: z.number().optional().describe('Zeitlimit, Standard 300') },
+      async (a) => t(await programmAusfuehren(a, cwd()))),
+    tool('unity_ausfuehren', 'Unity ohne Fenster: legt das Projekt bei Bedarf an, kopiert ein C#-Editor-Skript nach Assets/Editor und ruft eine statische Methode auf (Szene/Prefabs bauen, Assets importieren) oder baut das Spiel (windows/webgl). Gibt Fehler aus dem Unity-Log zurück.',
+      { projekt: z.string().describe('Projektordner (relativ), wird angelegt wenn neu'), skript_datei: z.string().optional().describe('.cs-Datei mit using UnityEditor; public static class X { public static void Y() {…} }'), methode: z.string().optional().describe('z. B. SzeneBauer.Bauen'), build: z.enum(['windows', 'webgl']).optional(), version: z.string().optional().describe('z. B. 6000 oder 2022 – Standard: neueste') },
+      async (a) => t(await unityAusfuehren(a, cwd()))),
+    tool('godot_ausfuehren', 'Godot 4 ohne Fenster: GDScript ausführen (Skript mit extends SceneTree, _init() baut Szenen und speichert sie mit ResourceSaver.save) oder ein Projekt exportieren. Legt project.godot an, falls nötig.',
+      { projekt: z.string().describe('Projektordner (relativ)'), skript: z.string().optional().describe('GDScript-Code (extends SceneTree)'), skript_datei: z.string().optional(), export_preset: z.string().optional().describe('Name aus export_presets.cfg, z. B. "Windows Desktop"'), ausgabe: z.string().optional() },
+      async (a) => t(await godotAusfuehren(a, cwd()))),
+    tool('unreal_ausfuehren', 'Unreal Engine ohne Fenster: führt ein Python-Skript (import unreal) im Editor eines bestehenden .uproject aus – Assets importieren, Level bauen, Actors platzieren.',
+      { uproject: z.string().describe('Pfad zur .uproject-Datei'), skript_datei: z.string().describe('.py-Datei mit import unreal') },
+      async (a) => t(await unrealAusfuehren(a, cwd()))),
     tool('blender_ausfuehren', `Führt ein Python-Skript in Blender ohne Fenster aus (optional vorher eine .blend öffnen). Einfache Helfer sind schon geladen – nutze sie statt roher bpy-Befehle: ${HELFER_KURZ} Beispiel: neu(); boden(); haus = kasten('Haus', 6, 4, 3, farbe='beige'); tuer(haus); fenster(haus, versatz=-1.8); fenster(haus, versatz=1.8); satteldach('Dach', 6, 4, 1.8, z=3); speichern('haus.blend'). Lange Skripte: als .py-Datei mit Write anlegen und mit skript_datei ausführen (Fehler per Edit korrigieren, nicht neu senden).`,
       { skript: z.string().optional().describe('Python-Code für Blender (import bpy …)'), skript_datei: z.string().optional().describe('Statt skript: eine .py-Datei im Projekt ausführen (für lange Skripte – mit Write anlegen, mit Edit korrigieren, dann nur den Dateinamen schicken)'), datei: z.string().optional().describe('.blend-Datei, die vorher geöffnet wird') },
       async (a) => t(await blenderAusfuehren(a.skript ?? '', a.datei, cwd(), a.skript_datei))),

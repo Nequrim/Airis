@@ -1,4 +1,6 @@
 // Wandelt SDK-Nachrichten (live oder aus dem Verlauf) in eine flache Liste von Chat-Elementen um.
+import { ohneHinweis } from '../../../agent-host/src/hinweis';
+
 export type Item =
   | { kind: 'user'; id: string; text: string }
   /** stream = entstand aus Token-Deltas; fertig = die vollständige Nachricht ist eingetroffen */
@@ -35,7 +37,7 @@ function toText(c: any): string {
 function applyContent(s: ChatState, role: 'user' | 'assistant', content: any, msgId?: string): ChatState {
   let items = s.items;
   if (role === 'user') {
-    if (typeof content === 'string') return { ...s, items: [...items, { kind: 'user', id: uid(), text: content }] };
+    if (typeof content === 'string') return { ...s, items: [...items, { kind: 'user', id: uid(), text: ohneHinweis(content) }] };
     for (const b of content ?? []) {
       if (b.type === 'tool_result') {
         items = items.map((it) => (it.kind === 'tool' && it.id === b.tool_use_id ? { ...it, result: toText(b.content), isError: !!b.is_error, done: true } : it));
@@ -45,7 +47,7 @@ function applyContent(s: ChatState, role: 'user' | 'assistant', content: any, ms
         // Vom Skill-Werkzeug eingespielte Anleitung: eingeklappt statt als Nutzerblase
         items = [...items, { kind: 'thinking', id: uid(), text: '📘 Skill geladen\n\n' + b.text }];
       } else if (b.type === 'text' && !b.text.startsWith('<')) {
-        items = [...items, { kind: 'user', id: uid(), text: b.text }];
+        items = [...items, { kind: 'user', id: uid(), text: ohneHinweis(b.text) }];
       }
     }
     return { ...s, items };
@@ -67,7 +69,7 @@ export function reduceSdk(s: ChatState, msg: any): ChatState {
   switch (msg.type) {
     case 'system':
       if (msg.subtype === 'init') return { ...s, sessionId: msg.session_id };
-      if (msg.subtype === 'compact_boundary') return { ...s, items: [...s.items, { kind: 'error', id: uid(), text: 'Kontext wurde komprimiert.' }] };
+      if (msg.subtype === 'compact_boundary') return { ...s, contextTokens: 0, items: [...s.items, { kind: 'thinking', id: uid(), text: '🗜 Verlauf zusammengefasst – die KI arbeitet mit einer Kurzfassung weiter.' }] };
       return s;
     case 'stream_event': {
       const e = msg.event;

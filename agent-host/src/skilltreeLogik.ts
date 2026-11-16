@@ -1,6 +1,6 @@
 // Skill-Tree-Logik ohne Node-Abhängigkeiten (testbar): Stufen, Freischalten, aktive Skills, XP pro Zug.
 
-export type Bedarf = 'blender' | 'ffmpeg' | 'whisper' | 'internet';
+export type Bedarf = 'blender' | 'ffmpeg' | 'whisper' | 'godot' | 'internet';
 export interface SkillDef {
   id: string; name: string; ast: string; icon: string; beschreibung: string;
   /** Eltern-Skill; der Skill wird frei, sobald der Eltern-Skill `stufeNoetig` (Standard 2) erreicht */
@@ -110,6 +110,12 @@ const HINWEISE: [RegExp, string][] = [
   [/spiel|game|roblox|godot/i, 'spiele'],
   [/recherch|im internet|aktuelle?n? |suche nach|quellen/i, 'recherche'],
   [/dateien (sortier|aufräum|umbenenn)|ordner aufräum|duplikat/i, 'dateien'],
+  [/\bunity\b|c#.*spiel|prefab/i, 'unity'],
+  [/unreal|\bue5?\b|blueprint/i, 'unreal'],
+  [/godot|gdscript/i, 'godot'],
+  [/(blender|modell).*(unity|unreal|godot)|(unity|unreal|godot).*(blender|modell)/i, 'pipeline'],
+  [/programm (öffnen|starten|benutzen|steuern)|mit (obs|cura|libreoffice|gimp|inkscape|audacity)|installiert(e|en)? programm/i, 'programme'],
+  [/alltag|erinner|e-?mail|termin|zip|entpack|screenshot|drucken/i, 'alltag'],
 ];
 export function skillHinweis(text: string, aktiv: string[]): string {
   const treffer = [...new Set(HINWEISE.filter(([re, id]) => re.test(text) && aktiv.includes(id)).map(([, id]) => id))];

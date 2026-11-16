@@ -3,7 +3,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { EventEmitter } from 'node:events';
 import { DATA_DIR, OLLAMA } from './env.js';
-import { stelleVarianteSicher } from './system.js';
+import { stelleVarianteSicher, setzeKontextModus, variantenNeuBemessen } from './system.js';
 import { MODELLE_18, modell18Fuer, type Modell18 } from './modelle18.js';
 import type { Alles18Stand, Aufwand, Einstellungen, PullStand } from './protocol.js';
 import { installiere, bildStatus } from './bildki.js';
@@ -13,6 +13,23 @@ let stand: Einstellungen = (() => { try { return { erwachsen: false, bestaetigt:
 export const einstellungsEvents = new EventEmitter();
 
 export const einstellungen = () => stand;
+setzeKontextModus(stand.kontext ?? 'schnell');
+
+/** Kontext-Modus umschalten: Varianten (lc-*, lc18-*) werden neu angelegt. */
+export async function setzeKontext(modus: 'schnell' | 'maximum') {
+  stand = { ...stand, kontext: modus, kontextLaeuft: true };
+  writeFileSync(DATEI, JSON.stringify({ ...stand, kontextLaeuft: undefined }, null, 2));
+  setzeKontextModus(modus);
+  einstellungsEvents.emit('aenderung');
+  try {
+    await variantenNeuBemessen();
+    const da = await namen();
+    for (const m of Object.values(MODELLE_18)) await variante(m, da);
+  } finally {
+    stand = { ...stand, kontextLaeuft: false };
+    einstellungsEvents.emit('modelle');
+  }
+}
 export function setzeErwachsen(an: boolean) {
   stand = { ...stand, erwachsen: an, bestaetigt: stand.bestaetigt || an };
   writeFileSync(DATEI, JSON.stringify(stand, null, 2));

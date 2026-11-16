@@ -6,7 +6,7 @@ import { basename } from 'node:path';
 import { chatListe, chatVerlauf, chatSenden, chatStopp, chatUmbenennen, chatLoeschen } from './chat.js';
 import { fakten, vergiss, vergissAlles } from './gedaechtnis.js';
 import { bilderListe, bildSerie, videoSerie, bildLoeschen, warteschlange, galerieEvents, artefakteListe } from './galerie.js';
-import { einstellungen, setzeErwachsen, einstellungsEvents, modelle18Stand, stelle18Bereit, ladeModell, pullStaende, ladeAlles18, alles18Stand } from './einstellungen.js';
+import { einstellungen, setzeErwachsen, setzeKontext, einstellungsEvents, modelle18Stand, stelle18Bereit, ladeModell, pullStaende, ladeAlles18, alles18Stand } from './einstellungen.js';
 import { AUTO, waehleModell } from './modellwahl.js';
 import { lorasListe, loraHinzufuegen, loraAendern, loraLoeschen, loraEvents } from './loras.js';
 import { skillBaum, setzeSkill, skillAnleitung, skillEvents } from './skilltree.js';
@@ -31,6 +31,9 @@ import { listSessions, getSessionMessages, renameSession, deleteSession } from '
 import { SessionManager } from './session.js';
 import { listModels, status, warmup, getProjects, setProjects, pickFolder, pickFile } from './system.js';
 import type { ClientMsg, ServerMsg } from './protocol.js';
+import { liveEvents } from './blender.js';
+import { ohneHinweis } from './hinweis.js';
+import { dauerlaufVerbinden, dauerlaufStarten, dauerlaufStoppen, dauerlaufEntfernen, dauerlaeufe, dauerEvents } from './dauerlauf.js';
 
 const PORT = Number(process.env.AIRIS_PORT ?? 4317);
 /** Dauerhafter Schlüssel (überlebt Neustarts → OBS-Link bleibt gültig). */
@@ -133,11 +136,12 @@ http.on('upgrade', (req, sock, head) => {
 
 const clients = new Set<WebSocket>();
 const broadcast = (m: ServerMsg) => { const s = JSON.stringify(m); for (const c of clients) if (c.readyState === 1) c.send(s); };
+liveEvents.on('live', (e: { projekt: string; pfad: string; zeit: number }) => broadcast({ type: 'blenderLive', ...e }));
 const sessions = new SessionManager(broadcast);
 
 async function sitzungen(cwd: string): Promise<ServerMsg> {
   const list = await listSessions({ dir: cwd, limit: 100, includeProgrammatic: true }).catch(() => []);
-  return { type: 'sessions', cwd, sessions: list.map((s) => ({ sessionId: s.sessionId, title: s.customTitle || s.summary || s.firstPrompt || 'Ohne Titel', updatedAt: s.lastModified })) };
+  return { type: 'sessions', cwd, sessions: list.map((s) => ({ sessionId: s.sessionId, title: ohneHinweis(s.customTitle || s.summary || s.firstPrompt || 'Ohne Titel'), updatedAt: s.lastModified })) };
 }
 
 /** Dateien im Projekt für die @datei-Vervollständigung (ohne node_modules/.git, max. 30 Treffer). */
@@ -195,6 +199,11 @@ planerStarten(async (a) => {
   const model = waehleModell(a.prompt, 'hoch', (await listModels()).map((x) => x.name), 'code') ?? 'lc-qwen3.5-9b:latest';
   return sessions.run({ key: `auftrag-${a.id}`, cwd: a.projekt, text: a.prompt, model, mode: 'acceptEdits', effort: 'mittel', erwachsen: erw, unbeaufsichtigt: true });
 });
+dauerlaufVerbinden(async (o) => {
+  const model = o.modell && o.modell !== 'auto' ? o.modell : waehleModell(o.text, o.effort, (await listModels()).map((x) => x.name), 'code') ?? 'lc-qwen3.5-9b:latest';
+  return sessions.run({ key: o.key, cwd: o.cwd, text: o.text, model, mode: 'acceptEdits', effort: o.effort, erwachsen: einstellungen().erwachsen, unbeaufsichtigt: o.befehle ? 'befehle' : true });
+}, (key) => { void sessions.interrupt(key); });
+dauerEvents.on('aenderung', () => broadcast({ type: 'dauerlaeufe', liste: dauerlaeufe() }));
 galerieEvents.on('artefakte', () => broadcast({ type: 'artefakte', liste: artefakteListe() }));
 
 wss.on('connection', (ws) => {
@@ -255,6 +264,14 @@ wss.on('connection', (ws) => {
         case 'videoSerie': try { videoSerie(m, einstellungen().erwachsen); } catch (e) { reply({ type: 'bildFertig', fehler: String((e as Error).message) }); } return;
         case 'einstellungen': return reply(await einstellungsNachricht());
         case 'setzeErwachsen': setzeErwachsen(m.an); return;
+        case 'setzeKontext': void setzeKontext(m.modus); return;
+        case 'dauerListe': return reply({ type: 'dauerlaeufe', liste: dauerlaeufe() });
+        case 'dauerStart': {
+          if (!existsSync(m.projekt)) return reply({ type: 'error', message: 'Projektordner nicht gefunden.' });
+          dauerlaufStarten(m); return;
+        }
+        case 'dauerStopp': dauerlaufStoppen(m.id); return;
+        case 'dauerEntfernen': dauerlaufEntfernen(m.id); return;
         case 'modell18Laden': void ladeModell(m.groesse); return;
         case 'alles18Laden': void ladeAlles18(); return;
         case 'skillBaum': return reply(baumNachricht());

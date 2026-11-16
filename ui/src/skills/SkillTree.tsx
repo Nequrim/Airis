@@ -9,7 +9,7 @@ import { IDownload, IHaken, ISchloss, IX } from '../ui/icons';
 
 const STUFEN = [0, 50, 150, 400, 1000];
 const fortschritt = (xp: number, s: number) => (s >= 5 ? 1 : (xp - STUFEN[s - 1]) / (STUFEN[s] - STUFEN[s - 1]));
-const WERKZEUG_NAME: Record<string, string> = { blender: 'Blender 5.3', ffmpeg: 'ffmpeg', whisper: 'Spracherkennung (faster-whisper)', internet: 'Internet' };
+const WERKZEUG_NAME: Record<string, string> = { blender: 'Blender 5.3', ffmpeg: 'ffmpeg', whisper: 'Spracherkennung (faster-whisper)', godot: 'Godot 4.7 (Spiel-Engine)', internet: 'Internet' };
 const gb = (b: number) => `${(b / 1e9).toFixed(2)} GB`;
 
 function Sterne({ n }: { n: number }) {
@@ -102,7 +102,7 @@ export function SkillTree() {
           </div>
 
           <div className="grid gap-2" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))' }}>
-            {(['blender', 'ffmpeg', 'whisper'] as const).map((w) => <WerkzeugKarte key={w} id={w} />)}
+            {(['blender', 'ffmpeg', 'whisper', 'godot'] as const).map((w) => <WerkzeugKarte key={w} id={w} />)}
           </div>
 
           <div className="grid gap-4" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(270px, 1fr))' }}>

@@ -8,6 +8,8 @@ import { PermissionPrompt, anzeigeName, type PermissionReq } from './components/
 import { Composer } from './components/Composer';
 import { AntwortText } from './code/Md';
 import { PeitschenFlaeche, useSlave } from './code/SlaveMode';
+import { LiveModell } from './components/LiveModell';
+import { DauerlaufLeiste } from './code/Dauerlauf';
 import { useApp, neuerSchluessel, ordnerName } from './shell/app';
 import { Maskottchen } from './ui/Maskottchen';
 import { StartHinweis } from './shell/StartHinweis';
@@ -161,13 +163,14 @@ export default function CodeTab() {
 
   const infoZeile = <>
     {model === 'auto' && autoModell[active] && <span title="Automatisch gewähltes Modell">✨ {autoModell[active].replace(/^lc-|:latest$/g, '')} · </span>}
-    {chat.contextTokens > 0 && <span title={`${chat.contextTokens.toLocaleString()} Tokens im Kontext`}>Kontext {pct}%</span>}
+    {chat.contextTokens > 0 && <span className={kontextProzent > 0.8 ? "text-warn" : ""} title={`${chat.contextTokens.toLocaleString()} von ${(info?.ctx ?? 0).toLocaleString()} Tokens im Kontext${kontextProzent > 0.8 ? " – wird bald zusammengefasst" : ""}`}>Kontext {Math.min(pct, 100)}%</span>}
     {chat.lastTps ? <span> · ≈{chat.lastTps} tok/s</span> : null}
   </>;
 
   return (
     <div className="h-full flex flex-col bg-bg text-fg">
-      <div className="flex-1 min-h-0">
+      <div className="flex-1 min-h-0 relative">
+        <LiveModell projekt={project ?? null} arbeitet={chat.busy} />
         <PeitschenFlaeche>
           <div ref={scroller} className="h-full overflow-y-auto" onScroll={(e) => { const el = e.currentTarget; stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40; }}>
             <div className="max-w-3xl mx-auto px-5 py-6">
@@ -194,6 +197,7 @@ export default function CodeTab() {
           <div className="text-xs text-warn flex items-center gap-2">Kontext zu {pct} % voll.
             <button className="underline" onClick={() => send('/compact')}>Jetzt komprimieren (/compact)</button></div>
         )}
+        <DauerlaufLeiste projekt={project ?? null} modell={model} busy={chat.busy} />
         {perm && <PermissionPrompt key={perm.id} req={perm} onAnswer={(d, msg) => answer(perm, d, msg)} />}
         <Composer modus="code" busy={chat.busy} mode={mode} disabled={!project || !model}
           placeholder={project ? 'Beschreibe eine Aufgabe oder stelle eine Frage  ( / Befehle · @ Datei · Strg+K )' : 'Erst unten einen Projektordner wählen …'}

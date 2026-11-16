@@ -1,6 +1,7 @@
 // Blender ohne Fenster: Python-Skripte ausführen, Vorschauen rendern, exportieren.
 import { spawn } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { EventEmitter } from 'node:events';
 import { tmpdir } from 'node:os';
 import { join, relative, resolve, sep } from 'node:path';
 const rel = (cwd: string, p: string) => { const r = relative(cwd, p); return r && !r.startsWith('..') ? r.split(sep).join('/') : p; };
@@ -32,6 +33,22 @@ Tipp: Lade den Skill „blender“ (bzw. „modellieren“) mit dem Skill-Werkze
   });
 }
 
+/** Meldet neue Live-Modelle (der Code-Tab zeigt sie als drehbare 3D-Ansicht). */
+export const liveEvents = new EventEmitter();
+
+const LIVE_EXPORT = `
+def _airis_live(pfad):
+    import bpy, os
+    try:
+        if not any(o.type == 'MESH' for o in bpy.context.scene.objects):
+            return
+        os.makedirs(os.path.dirname(pfad), exist_ok=True)
+        bpy.ops.export_scene.gltf(filepath=pfad, export_format='GLB', use_selection=False, export_apply=True,
+                                  export_animations=False, export_cameras=False, export_lights=False)
+    except Exception as e:
+        print('AIRIS-LIVE-FEHLER', e)
+`;
+
 async function mitSkript(code: string, datei?: string, ms?: number) {
   const dir = mkdtempSync(join(tmpdir(), 'airis-blender-'));
   const py = join(dir, 'skript.py');
@@ -50,7 +67,14 @@ export async function blenderAusfuehren(skript: string, datei: string | undefine
   if (d && !existsSync(d)) return { ok: false, text: `Datei nicht gefunden: ${d}` };
   // Arbeitsverzeichnis = Projektordner, damit relative Pfade im Skript funktionieren
   const kopf = `import os\nos.chdir(${JSON.stringify(cwd)})\n${BLENDER_HELFER}\n`;
-  return mitSkript(kopf + skript, d);
+  // Live-Ansicht: Skript in try/finally ausführen und danach (auch nach einem Fehler) die Szene als GLB ablegen
+  const live = join(cwd, '.airis', 'live.glb');
+  const vorher = existsSync(live) ? statSync(live).mtimeMs : 0;
+  const rumpf = `_airis_code = ${JSON.stringify(skript)}\ntry:\n    exec(compile(_airis_code, 'skript.py', 'exec'), globals())\nfinally:\n    _airis_live(${JSON.stringify(live)})\n`;
+  const r = await mitSkript(kopf + LIVE_EXPORT + rumpf, d);
+  if (existsSync(live) && statSync(live).mtimeMs > vorher) liveEvents.emit('live', { projekt: cwd, pfad: live, zeit: Date.now() });
+  // Protokollzeilen des glTF-Exports nicht an die KI geben (kosten nur Kontext)
+  return { ...r, text: String(r.text).split('\n').filter((z) => !/\| (INFO|WARNING): |glTF 2\.0 export/.test(z)).join('\n') };
 }
 
 const ANSICHTEN: Record<string, [number, number, number]> = {

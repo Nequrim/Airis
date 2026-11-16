@@ -1,6 +1,7 @@
 import { homedir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { mkdirSync } from 'node:fs';
+import { ausgabeGrenze } from './kontextLogik.js';
 
 export const OLLAMA = process.env.AIRIS_OLLAMA ?? 'http://127.0.0.1:11434';
 export const DATA_DIR = process.env.AIRIS_HOME ?? join(homedir(), '.airis');
@@ -43,7 +44,7 @@ const PYTHON_DIR = dirname(PYTHON_EXE);
 /** Vom Server gesetzt: eigener Durchleiter (für Aufwand „Niedrig“, siehe proxy.ts). */
 export const durchleiter = { url: '', token: '' };
 
-export function claudeEnv(model: string, ohneDenken = false, extraPfade: string[] = []): Record<string, string> {
+export function claudeEnv(model: string, ohneDenken = false, extraPfade: string[] = [], ctx?: number | null): Record<string, string> {
   const ueberProxy = ohneDenken && !!durchleiter.url;
   const env: Record<string, string> = {};
   for (const [k, v] of Object.entries(process.env)) if (v !== undefined) env[k] = v;
@@ -65,8 +66,10 @@ export function claudeEnv(model: string, ohneDenken = false, extraPfade: string[
     ANTHROPIC_DEFAULT_OPUS_MODEL: model,
     CLAUDE_CONFIG_DIR: CLAUDE_HOME,
     CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1',
-    // Lokale Modelle denken ohne festes Budget – sonst bricht ein langer Zug mit "exceeded 32000 output tokens" ab
-    CLAUDE_CODE_MAX_OUTPUT_TOKENS: '64000',
+    // Lokale Modelle denken ohne festes Budget – Ausgabegrenze großzügig, aber nie größer als ein Drittel des Fensters
+    CLAUDE_CODE_MAX_OUTPUT_TOKENS: String(ausgabeGrenze(ctx)),
+    // Echte Fenstergröße: sonst nimmt Claude Code 200k an, fasst nie zusammen und Ollama schneidet still ab („Kontext 502 %“)
+    ...(ctx ? { CLAUDE_CODE_MAX_CONTEXT_TOKENS: String(ctx), CLAUDE_CODE_AUTO_COMPACT_WINDOW: String(ctx) } : {}),
     DISABLE_AUTOUPDATER: '1',
     DISABLE_TELEMETRY: '1',
   };

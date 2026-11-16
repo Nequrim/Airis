@@ -1,5 +1,7 @@
 // Ollama-Modelle, GPU-Status, Projektliste.
-import { execFile } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
+import { MODELLE_18 } from './modelle18.js';
+import { bemesseKontext, kleinereStufe, KONTEXT_GROSSE_MODELLE, type KontextModus } from './kontextLogik.js';
 import { readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { OLLAMA, DATA_DIR } from './env.js';
@@ -17,6 +19,8 @@ const VARIANTS = [
   { name: 'lc-qwen3.6-35b-a3b', from: 'qwen3.6:35b-a3b-coding' },
   { name: 'lc-qwen2.5-coder-7b', from: 'qwen2.5-coder:7b' },
   { name: 'lc-qwen2.5-coder-14b', from: 'qwen2.5-coder:14b' },
+  // 18+-Varianten ebenfalls passend bemessen (sonst bleibt ein alter, zu großer Kontext stehen)
+  ...Object.values(MODELLE_18).map((m) => ({ name: m.variante, from: m.tag })),
 ];
 let variantsChecked = false;
 
@@ -31,14 +35,25 @@ export async function maxKontext(model: string): Promise<number | null> {
   return e ? Number(e[1]) : null;
 }
 
-/** Mindestkontext: Claude Code bringt allein ~20k Tokens Systemprompt + Werkzeuge mit. */
-const MIN_KONTEXT = 32768;
-const KONTEXT_STUFEN = [262144, 196608, 131072, 98304, 65536, 49152, MIN_KONTEXT];
+let kontextModus: KontextModus = 'schnell';
+/** Vom Einstellungs-Modul gesetzt (Schnell = flüssig, Maximum = Modellmaximum). */
+export function setzeKontextModus(m: KontextModus) { kontextModus = m; variantsChecked = false; }
+export const aktuellerKontextModus = () => kontextModus;
+
+/** OLLAMA_KV_CACHE_TYPE – aus der eigenen Umgebung oder (falls AIRIS vor dem Setzen gestartet wurde) aus HKCU\Environment. */
+let kvTypCache: string | undefined | null = null;
+export function ollamaUmgebung(name: string): string | undefined {
+  if (process.env[name]) return process.env[name];
+  if (process.platform !== 'win32') return undefined;
+  try {
+    const out = execFileSync('reg', ['query', 'HKCU\Environment', '/v', name], { encoding: 'utf8', windowsHide: true });
+    return out.match(new RegExp(`${name}\s+REG_\w+\s+(\S+)`))?.[1];
+  } catch { return undefined; }
+}
+const kvTyp = () => (kvTypCache === null ? (kvTypCache = ollamaUmgebung('OLLAMA_KV_CACHE_TYPE')) : kvTypCache);
 
 /**
- * Größter Kontext, bei dem Gewichte + KV-Cache noch komplett in den Grafikspeicher passen.
- * Vorher wurde immer das Modellmaximum (262k) genommen – beim 9B auf 12 GB lag das Modell dann zu 56 % auf der CPU
- * (19 GB statt 6,6 GB, ~17 statt ~69 tok/s). Passt das Modell ohnehin nicht in die GPU, reicht der Mindestkontext.
+ * Größter Kontext, der flüssig läuft (siehe kontextLogik.ts, an deiner RTX 4070 Ti gemessen).
  * Überschreibbar mit AIRIS_KONTEXT=<Tokens>.
  */
 export async function passenderKontext(model: string): Promise<number | null> {
@@ -49,41 +64,79 @@ export async function passenderKontext(model: string): Promise<number | null> {
   if (!max) return null;
   if (fest > 0) return Math.min(fest, max);
   const gpu = await nvidiaSmi();
-  if (!gpu) return Math.min(max, 65536);                       // ohne NVIDIA-GPU: vernünftiger Mittelwert
   const gewichte = (await tags().catch(() => [])).find((m) => m.name === model || m.name === `${model}:latest`)?.size ?? 0;
-  // KV-Cache je Token (f16): 2 × Attention-Schichten × KV-Köpfe × Kopfdimension × 2 Byte; Hybridmodelle (Qwen3.5) haben
-  // nur jede n-te Schicht mit voller Attention. Faktor 1,5 für Rechenpuffer, die mit dem Kontext wachsen.
-  const intervall = wert('.full_attention_interval') || 1;
-  const schichten = Math.ceil((wert('.block_count') || 32) / intervall);
-  const kvKoepfe = wert('.attention.head_count_kv') || wert('.attention.head_count') || 8;
-  const kopfDim = wert('.attention.key_length') || (wert('.embedding_length') / (wert('.attention.head_count') || 1)) || 128;
-  const jeToken = 2 * schichten * kvKoepfe * kopfDim * 2 * 1.5;
-  const frei = gpu.totalMiB * 1024 * 1024 * 0.9 - gewichte - 1024 ** 3;   // 10 % + 1 GiB Reserve (Bild-KI, Fenster)
-  const passt = frei > 0 ? frei / jeToken : 0;
-  return Math.min(max, KONTEXT_STUFEN.find((s) => s <= passt) ?? MIN_KONTEXT);
+  return bemesseKontext({
+    max, gewichte,
+    schichten: wert('.block_count'), intervall: wert('.full_attention_interval') || 1,
+    kvKoepfe: wert('.attention.head_count_kv') || wert('.attention.head_count'),
+    kopfDim: wert('.attention.key_length') || (wert('.embedding_length') / (wert('.attention.head_count') || 1)),
+  }, gpu ?? null, kvTyp(), kontextModus);
+}
+
+/** Lädt das Modell kurz und prüft, ob es komplett im Grafikspeicher liegt. */
+async function liegtKomplettAufGpu(name: string): Promise<boolean | null> {
+  try {
+    await fetch(`${OLLAMA}/api/generate`, { method: 'POST', body: JSON.stringify({ model: name, prompt: '', keep_alive: '1m' }) });
+    const { models } = (await (await fetch(`${OLLAMA}/api/ps`)).json()) as { models: { name: string; size: number; size_vram: number }[] };
+    const m = models.find((x) => x.name === name || x.name === `${name}:latest`);
+    return m ? m.size_vram >= m.size * 0.99 : null;
+  } catch { return null; }
+}
+
+async function lege(name: string, from: string, ctx: number) {
+  const r = await fetch(`${OLLAMA}/api/create`, {
+    method: 'POST',
+    body: JSON.stringify({ model: name, from, parameters: { num_ctx: ctx }, stream: false }),
+  }).catch(() => null);
+  ctxCache.delete(name); ctxCache.delete(`${name}:latest`);
+  return !!r?.ok;
 }
 
 /** Legt eine AIRIS-Variante (lc-*, lc18-*) mit passendem Kontext an bzw. passt sie an. */
 export async function stelleVarianteSicher(name: string, from: string, vorhanden: boolean): Promise<boolean> {
-  const ziel = await passenderKontext(from);
+  let ziel = await passenderKontext(from);
   if (!ziel) return vorhanden;
   if (vorhanden) {
     const ist = Number((await zeige(name))?.parameters?.match(/num_ctx\s+(\d+)/)?.[1] ?? 0);
     if (ist === ziel) return true;
   }
-  const r = await fetch(`${OLLAMA}/api/create`, {
-    method: 'POST',
-    body: JSON.stringify({ model: name, from, parameters: { num_ctx: ziel }, stream: false }),
-  }).catch(() => null);
-  if (r?.ok) { ctxCache.delete(name); ctxCache.delete(`${name}:latest`); }
-  return !!r?.ok || vorhanden;
+  if (!(await lege(name, from, ziel))) return vorhanden;
+  // Nachprüfung (nur „Schnell“ und nur bei Modellen, die laut Rechnung in die GPU passen): sonst eine Stufe kleiner
+  if (kontextModus === 'schnell' && ziel !== KONTEXT_GROSSE_MODELLE && !process.env.AIRIS_KONTEXT) {
+    for (let i = 0; i < 3; i++) {
+      if ((await liegtKomplettAufGpu(name)) !== false) break;
+      const kleiner = kleinereStufe(ziel);
+      if (!kleiner) break;
+      ziel = kleiner;
+      await lege(name, from, ziel);
+    }
+    await fetch(`${OLLAMA}/api/generate`, { method: 'POST', body: JSON.stringify({ model: name, keep_alive: 0 }) }).catch(() => null);
+  }
+  return true;
+}
+
+/** Varianten neu bemessen (z. B. nach Umschalten Schnell/Maximum). */
+export async function variantenNeuBemessen() {
+  variantsChecked = false;
+  await ensureVariants(new Set((await tags()).flatMap((m) => [m.name, m.name.replace(/:latest$/, '')])));
+}
+
+/** Echte Kontextgröße eines Modells (num_ctx der Variante bzw. Modellmaximum). */
+export async function kontextVon(model: string): Promise<number | null> {
+  for (const k of [model, `${model}:latest`]) if (ctxCache.has(k)) return ctxCache.get(k) ?? null;
+  const s = await zeige(model);
+  const hit = s?.parameters?.match(/num_ctx\s+(\d+)/);
+  const max = Object.entries(s?.model_info ?? {}).find(([k]) => k.endsWith('.context_length'))?.[1];
+  const ctx = hit ? Number(hit[1]) : max ? Number(max) : null;
+  ctxCache.set(model, ctx);
+  return ctx;
 }
 
 async function ensureVariants(names: Set<string>) {
   if (variantsChecked) return;
   variantsChecked = true;
   for (const v of VARIANTS) {
-    if (!names.has(v.from)) continue;
+    if (!names.has(v.from) && !names.has(`${v.from}:latest`)) continue;
     await stelleVarianteSicher(v.name, v.from, names.has(`${v.name}:latest`) || names.has(v.name));
   }
 }
@@ -192,4 +245,14 @@ export function getProjects(): string[] {
 }
 export function setProjects(p: string[]) {
   writeFileSync(projectsFile, JSON.stringify([...new Set(p)], null, 2));
+}
+
+/** Entlädt andere Sprachmodelle, damit das aktive Modell den Grafikspeicher allein hat (12 GB reichen nicht für zwei). */
+export async function nurDiesesModell(model: string) {
+  try {
+    const { models } = (await (await fetch(`${OLLAMA}/api/ps`)).json()) as { models: { name: string }[] };
+    const ziel = model.replace(/:latest$/, '');
+    await Promise.all(models.filter((m) => m.name.replace(/:latest$/, '') !== ziel)
+      .map((m) => fetch(`${OLLAMA}/api/generate`, { method: 'POST', body: JSON.stringify({ model: m.name, keep_alive: 0 }) })));
+  } catch { /* Ollama nicht erreichbar – der Lauf meldet das selbst */ }
 }
