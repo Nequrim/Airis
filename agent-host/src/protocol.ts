@@ -6,10 +6,13 @@ export interface ModelInfo { name: string; sizeGB: number; ctx: number | null; r
 export type Aufwand = 'niedrig' | 'mittel' | 'hoch' | 'max';
 export interface ChatInfo { id: string; titel: string; aktualisiert: number; modell?: string }
 export interface ChatNachricht { rolle: 'user' | 'assistant'; text: string; denken?: string; bilder?: string[]; tps?: number; sekunden?: number; modell?: string; fehler?: string }
-export interface GalerieBild { datei: string; prompt: string; seed: number; breite: number; hoehe: number; schritte: number; erstellt: number; art?: 'bild' | 'video'; erwachsen?: boolean; frames?: number }
+export interface GalerieBild { datei: string; prompt: string; seed: number; breite: number; hoehe: number; schritte: number; erstellt: number; art?: 'bild' | 'video'; erwachsen?: boolean; frames?: number; loras?: string[] }
 export interface Einstellungen { erwachsen: boolean; bestaetigt: boolean }
 export interface PullStand { tag: string; groesse: string; laeuft: boolean; text: string; geladen: number; gesamt: number; fehler?: string }
 export type Paket = 'bild' | 'bild18' | 'video';
+export interface Alles18Stand { laeuft: boolean; schritt: number; schritte: number; text: string; fehler: string[] }
+export type { LoraInfo } from './lorasLogik.js';
+import type { LoraInfo } from './lorasLogik.js';
 export interface Artefakt { pfad: string; projekt: string; werkzeug: string; zeit: number }
 export interface SessionInfo { sessionId: string; title: string; updatedAt: number; cwd?: string }
 export interface StatusInfo {
@@ -62,6 +65,11 @@ export type ClientMsg =
   | { type: 'setzeErwachsen'; an: boolean }
   | { type: 'modell18Laden'; groesse: 'klein' | 'mittel' | 'gross' }
   | { type: 'paketInstallieren'; paket: Paket }
+  | { type: 'alles18Laden' }
+  | { type: 'lorasListe' }
+  | { type: 'loraHinzufuegen'; url: string; ziel: 'bild' | 'video'; staerke: number; erwachsen: boolean }
+  | { type: 'loraAendern'; name: string; ziel: 'bild' | 'video'; aktiv?: boolean; staerke?: number; erwachsen?: boolean }
+  | { type: 'loraLoeschen'; name: string; ziel: 'bild' | 'video' }
   | { type: 'videoSerie'; prompt: string; anzahl: number; breite: number; hoehe: number; frames: number; seed?: number; startbild?: string };
 
 export interface ProzessInfo {
@@ -77,6 +85,8 @@ export interface BildStatus {
   warteschlange?: number;
   /** ungefilterter Text-Encoder für den 18+-Modus vorhanden */
   erwachsenBereit?: boolean;
+  /** 18+-Bild-KI komplett (Modell + VAE + ungefilterter Encoder) */
+  erwachsenInstalliert?: boolean;
   video?: { installiert: boolean; fehlend: string[]; groesseGB: number };
   /** welches Paket gerade installiert wird */
   paket?: Paket;
@@ -106,4 +116,6 @@ export type ServerMsg =
   | { type: 'artefakte'; liste: Artefakt[] }
   /** original = gewählte Datei, kopie = Kopie in ~/.airis/anhaenge (für Vorschau und Chat-Bilder) */
   | { type: 'dateiGewaehlt'; zweck: string; original: string; kopie: string }
-  | { type: 'einstellungen'; einstellungen: Einstellungen; modelle18: Record<string, boolean>; pulls: PullStand[] };
+  | { type: 'einstellungen'; einstellungen: Einstellungen; modelle18: Record<string, boolean>; pulls: PullStand[]; alles18?: Alles18Stand }
+  | { type: 'loras'; loras: LoraInfo[] }
+  | { type: 'loraFehler'; fehler: string };

@@ -6,6 +6,8 @@ import { EventEmitter } from 'node:events';
 import { DATA_DIR } from './env.js';
 import { erzeugeBild, erzeugeVideo } from './bildki.js';
 import { pruefePrompt, ERWACHSEN_ZUSATZ } from './schutz.js';
+import { lorasListe, loraOrdner } from './loras.js';
+import { loraPrompt } from './lorasLogik.js';
 import type { Artefakt, GalerieBild } from './protocol.js';
 import { seedsFuer } from './seeds.js';
 
@@ -70,13 +72,16 @@ async function abarbeiten() {
       galerieEvents.emit('status');
       const stempel = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
       const ziel = join(BILDER, `${stempel}_${a.seed}.${a.art === 'video' ? 'webm' : 'png'}`);
+      // aktive LoRAs (18+-LoRAs nur im 18+-Modus) an den Prompt hängen
+      const lp = loraPrompt(a.prompt, lorasListe(), a.art, a.erwachsen);
+      const lo = lp.benutzt.length ? loraOrdner(a.art) : undefined;
       try {
         const datei = a.art === 'video'
-          ? await erzeugeVideo({ prompt: a.prompt, breite: a.breite, hoehe: a.hoehe, frames: a.frames ?? 49, seed: a.seed, startbild: a.startbild, schritte: a.schritte, datei: ziel })
-          : await erzeugeBild({ prompt: a.prompt, breite: a.breite, hoehe: a.hoehe, schritte: a.schritte, seed: a.seed, datei: ziel, erwachsen: a.erwachsen });
+          ? await erzeugeVideo({ prompt: lp.prompt, loraOrdner: lo, breite: a.breite, hoehe: a.hoehe, frames: a.frames ?? 49, seed: a.seed, startbild: a.startbild, schritte: a.schritte, datei: ziel })
+          : await erzeugeBild({ prompt: lp.prompt, loraOrdner: lo, breite: a.breite, hoehe: a.hoehe, schritte: a.schritte, seed: a.seed, datei: ziel, erwachsen: a.erwachsen });
         const meta: GalerieBild = {
           datei, prompt: a.prompt.replace(ERWACHSEN_ZUSATZ, ''), seed: a.seed, breite: a.breite, hoehe: a.hoehe, schritte: a.schritte, erstellt: Date.now(),
-          art: a.art, ...(a.erwachsen ? { erwachsen: true } : {}), ...(a.frames ? { frames: a.frames } : {}),
+          art: a.art, ...(a.erwachsen ? { erwachsen: true } : {}), ...(lp.benutzt.length ? { loras: lp.benutzt } : {}), ...(a.frames ? { frames: a.frames } : {}),
         };
         writeFileSync(datei.replace(/.(png|webm)$/i, '.json'), JSON.stringify(meta, null, 2));
         galerieEvents.emit('fertig', datei);

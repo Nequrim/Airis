@@ -4,6 +4,7 @@ import { useUi } from '../lib/ui';
 import { socket } from '../lib/socket';
 import { MODELLE_18 } from '../../../agent-host/src/modelle18';
 import { IDownload, IHaken } from '../ui/icons';
+import { LorasBereich } from './Loras';
 
 const gb = (b: number) => `${(b / 1e9).toFixed(1)} GB`;
 
@@ -51,6 +52,8 @@ export function ErwachsenBereich() {
       </div>
       <ul className="klein list-disc pl-5 space-y-0.5">{REGELN.map((r) => <li key={r}>{r}</li>)}</ul>
 
+      <AllesLaden />
+
       <div>
         <div className="font-medium mb-1.5">Sprachmodelle (Chat & Code) – je nach Aufwand</div>
         <div className="grid gap-2">
@@ -78,11 +81,35 @@ export function ErwachsenBereich() {
       <div>
         <div className="font-medium mb-1.5">Bilder & Videos</div>
         <div className="grid gap-2">
-          <PaketZeile titel="Ungefilterter Bild-Encoder (Z-Image, ~2,5 GB)" da={!!st?.erwachsenBereit} paket="bild18" />
+          <PaketZeile titel="18+-Bild-KI: Z-Image + ungefilterter Encoder (~6,7 GB)" da={!!st?.erwachsenInstalliert} paket="bild18" />
           <PaketZeile titel={`Video-KI Wan 2.2 TI2V 5B (~${st?.video?.groesseGB ?? 11} GB)`} da={!!st?.video?.installiert} paket="video" />
         </div>
-        {!st?.installiert && <p className="klein mt-1.5">Für den Bild-Encoder zuerst die normale Bild-KI im Bilder-Tab installieren. Die Video-KI geht auch ohne.</p>}
       </div>
+
+      <div>
+        <div className="font-medium mb-1.5">Erweiterungen (LoRAs)</div>
+        <LorasBereich />
+      </div>
+    </div>
+  );
+}
+
+function AllesLaden() {
+  const app = useApp();
+  const a = app.alles18;
+  const fertig = Object.values(app.modelle18).filter(Boolean).length === 3 && !!app.bildStatus?.erwachsenInstalliert && !!app.bildStatus?.video?.installiert;
+  return (
+    <div className="bg-err/10 border border-err/40 rounded-lg px-3 py-2.5 space-y-1.5">
+      <div className="flex items-center gap-3">
+        <div className="flex-1">
+          <div className="font-medium">Alles für 18+ laden</div>
+          <div className="klein">3 Sprachmodelle (4B, 9B, 35B) + 18+-Bild-KI + Video-KI, nacheinander (insgesamt ca. 51 GB). Abgebrochene Downloads werden fortgesetzt.</div>
+        </div>
+        {fertig ? <span className="text-ok flex items-center gap-1 text-xs"><IHaken groesse={14} />alles da</span>
+          : <button className="btn-gefahr" disabled={a?.laeuft} onClick={() => socket.send({ type: 'alles18Laden' })}><IDownload />{a?.laeuft ? 'Lädt …' : 'Alles laden'}</button>}
+      </div>
+      {a && (a.laeuft || a.text) && <div className="klein">{a.laeuft ? `Schritt ${a.schritt}/${a.schritte}: ${a.text}` : a.text}</div>}
+      {a?.fehler.map((f) => <div key={f} className="text-err text-xs">⚠ {f}</div>)}
     </div>
   );
 }
@@ -103,7 +130,7 @@ function PaketZeile({ titel, da, paket }: { titel: string; da: boolean; paket: '
       </div>
       {da ? <span className="text-ok flex items-center gap-1 text-xs"><IHaken groesse={14} />bereit</span>
         : laeuft ? <button className="btn-gefahr" onClick={() => socket.send({ type: 'bildAbbrechen' })}>Abbrechen</button>
-          : <button className="btn" disabled={!!inst?.laeuft || (paket === 'bild18' && !st?.installiert)} onClick={() => socket.send({ type: 'paketInstallieren', paket })}><IDownload />Laden</button>}
+          : <button className="btn" disabled={!!inst?.laeuft} onClick={() => socket.send({ type: 'paketInstallieren', paket })}><IDownload />Laden</button>}
     </div>
   );
 }

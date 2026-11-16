@@ -110,7 +110,7 @@ export function BilderTab() {
             ) : <button className="btn-primary !px-5 !py-2" disabled={inst.laeuft} onClick={() => socket.send({ type: 'paketInstallieren', paket: 'video' })}><IDownload />Video-KI installieren</button>}
             {inst.fehler && <div className="text-err text-sm mt-3">⚠ {inst.fehler}</div>}
           </div>
-        ) : art === 'bild' && !st.installiert ? (
+        ) : art === 'bild' && !(app.erwachsen ? st.erwachsenInstalliert : st.installiert) ? (
           <div className="max-w-xl mx-auto mt-[12vh] text-center">
             <Maskottchen groesse={56} className="mx-auto" />
             <div className="text-2xl mt-5 mb-2 font-medium">Bilder malen – komplett lokal</div>
@@ -122,11 +122,13 @@ export function BilderTab() {
                 <div className="h-1.5 bg-bg rounded overflow-hidden"><div className="h-full bg-accent" style={{ width: inst.gesamt ? `${(inst.geladen / inst.gesamt) * 100}%` : '3%' }} /></div>
                 <button className="btn-gefahr !py-0.5" onClick={() => socket.send({ type: 'bildAbbrechen' })}>Abbrechen</button>
               </div>
-            ) : <button className="btn-primary !px-5 !py-2" onClick={() => socket.send({ type: 'bildInstallieren' })}><IDownload />Bild-KI installieren</button>}
+            ) : app.erwachsen
+              ? <button className="btn-gefahr !px-5 !py-2" disabled={inst.laeuft} onClick={() => socket.send({ type: 'paketInstallieren', paket: 'bild18' })}><IDownload />18+-Bild-KI installieren (~6,7 GB)</button>
+              : <button className="btn-primary !px-5 !py-2" disabled={inst.laeuft} onClick={() => socket.send({ type: 'bildInstallieren' })}><IDownload />Bild-KI installieren</button>}
             {inst.fehler && <div className="text-err text-sm mt-3">⚠ {inst.fehler}</div>}
           </div>
         ) : <>
-          {app.erwachsen && art === 'bild' && !st.erwachsenBereit && (
+          {app.erwachsen && art === 'bild' && !st.erwachsenInstalliert && (
             <div className="max-w-3xl mx-auto mb-3 karte !py-2.5 !border-err/50 flex items-center gap-3 text-sm">
               <span className="flex-1">18+-Modus ist an, aber der ungefilterte Bild-Encoder fehlt noch (~2,5 GB).{inst.laeuft && st.paket === 'bild18' ? ` Lade … ${mb(inst.geladen)}${inst.gesamt ? ` / ${mb(inst.gesamt)}` : ''}` : ''}</span>
               {!(inst.laeuft && st.paket === 'bild18') && <button className="btn" disabled={inst.laeuft} onClick={() => socket.send({ type: 'paketInstallieren', paket: 'bild18' })}><IDownload />Laden</button>}

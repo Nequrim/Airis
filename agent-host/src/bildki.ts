@@ -71,27 +71,38 @@ export function bildStatus() {
     installiert: !f.length && !!exe, fehlend: exe ? f : ['stable-diffusion.cpp', ...f],
     ordner: ORDNER, installation, erzeugt, groesseGB: 6.4, paket,
     erwachsenBereit: existsSync(pfad(ENCODER_18)),
+    erwachsenInstalliert: !!exe && !fehlt([DATEIEN[0], DATEIEN[2], ENCODER_18]).length,
     video: { installiert: !fv.length && !!exe && kannVideoCache !== false, fehlend: exe ? fv : ['stable-diffusion.cpp', ...fv], groesseGB: 11 },
   };
 }
 
-async function lade(url: string, ziel: string, signal: AbortSignal) {
-  const r = await fetch(url, { signal, headers: { 'user-agent': 'AIRIS' } });
-  if (!r.ok || !r.body) throw new Error(`Download fehlgeschlagen (${r.status}): ${url}`);
-  installation.gesamt = Number(r.headers.get('content-length') ?? 0);
-  installation.geladen = 0;
+/** Lädt eine Datei; ein abgebrochener Download (.teil) wird per HTTP-Range fortgesetzt. */
+export async function ladeDatei(url: string, ziel: string, fortschritt: (geladen: number, gesamt: number) => void, signal?: AbortSignal) {
   mkdirSync(dirname(ziel), { recursive: true });
   const teil = ziel + '.teil';
-  let zuletzt = 0;
+  const schon = existsSync(teil) ? statSync(teil).size : 0;
+  const r = await fetch(url, { signal, headers: { 'user-agent': 'AIRIS', ...(schon ? { range: `bytes=${schon}-` } : {}) } });
+  if (r.status === 416 && schon) { renameSync(teil, ziel); return; }          // war schon vollständig
+  if (!r.ok || !r.body) throw new Error(`Download fehlgeschlagen (${r.status}): ${url}`);
+  const fortsetzen = r.status === 206 && schon > 0;
+  const rest = Number(r.headers.get('content-length') ?? 0);
+  const gesamt = fortsetzen ? schon + rest : rest;
+  let geladen = fortsetzen ? schon : 0;
+  fortschritt(geladen, gesamt);
   const zaehler = new TransformStream<Uint8Array, Uint8Array>({
-    transform(chunk, ctrl) {
-      installation.geladen += chunk.byteLength;
-      if (Date.now() - zuletzt > 300) { zuletzt = Date.now(); bildEvents.emit('status'); }
-      ctrl.enqueue(chunk);
-    },
+    transform(chunk, ctrl) { geladen += chunk.byteLength; fortschritt(geladen, gesamt); ctrl.enqueue(chunk); },
   });
-  await pipeline(Readable.fromWeb(r.body.pipeThrough(zaehler) as any), createWriteStream(teil));
+  await pipeline(Readable.fromWeb(r.body.pipeThrough(zaehler) as any), createWriteStream(teil, { flags: fortsetzen ? 'a' : 'w' }));
+  if (gesamt && statSync(teil).size !== gesamt) throw new Error(`Download unvollständig: ${url}`);
   renameSync(teil, ziel);
+}
+
+async function lade(url: string, ziel: string, signal: AbortSignal) {
+  let zuletzt = 0;
+  await ladeDatei(url, ziel, (g, t) => {
+    installation.geladen = g; installation.gesamt = t;
+    if (Date.now() - zuletzt > 300) { zuletzt = Date.now(); bildEvents.emit('status'); }
+  }, signal);
 }
 
 async function installiereSd(signal: AbortSignal) {
@@ -123,7 +134,7 @@ export async function installiere(was: Paket = 'bild') {
     // Video braucht eine aktuelle stable-diffusion.cpp-Version mit vid_gen
     if (!exe || (was === 'video' && !(await kannVideo(exe)))) { await installiereSd(abbrechen.signal); exe = sdExe(); }
     if (was === 'video' && exe && !(await kannVideo(exe))) throw new Error('Diese stable-diffusion.cpp-Version kann keine Videos (vid_gen fehlt).');
-    const liste = was === 'bild' ? DATEIEN : was === 'bild18' ? [ENCODER_18] : VIDEO_DATEIEN;
+    const liste = was === 'bild' ? DATEIEN : was === 'bild18' ? [DATEIEN[0], DATEIEN[2], ENCODER_18] : VIDEO_DATEIEN;
     for (const d of liste) {
       if (existsSync(pfad(d))) continue;
       installation.datei = d.name;
@@ -181,11 +192,12 @@ async function fuehreAus(exe: string, args: string[], ziel: string, schritte: nu
 const rund = (v: number | undefined, std: number, min = 256, max = 1536) => Math.max(min, Math.min(max, Math.round((v ?? std) / 64) * 64));
 
 /** Erzeugt ein Bild. Gibt den absoluten Pfad der PNG-Datei zurück. */
-export async function erzeugeBild(o: { prompt: string; breite?: number; hoehe?: number; datei: string; schritte?: number; seed?: number; erwachsen?: boolean }): Promise<string> {
+export async function erzeugeBild(o: { prompt: string; breite?: number; hoehe?: number; datei: string; schritte?: number; seed?: number; erwachsen?: boolean; loraOrdner?: string }): Promise<string> {
   const exe = sdExe();
   const st = bildStatus();
-  if (!exe || !st.installiert) throw new Error('Die Bild-KI ist noch nicht installiert (Bilder → Bild-KI installieren).');
-  if (o.erwachsen && !st.erwachsenBereit) throw new Error('Für den 18+-Modus fehlt noch der ungefilterte Text-Encoder (Bilder → 18+-Encoder laden, ~2,5 GB).');
+  if (o.erwachsen) {
+    if (!exe || !st.erwachsenInstalliert) throw new Error('Die 18+-Bild-KI ist noch nicht installiert (Bilder → 18+-Bild-KI installieren oder Anpassungen → 18+-Modus).');
+  } else if (!exe || !st.installiert) throw new Error('Die Bild-KI ist noch nicht installiert (Bilder → Bild-KI installieren).');
   if (erzeugt.laeuft) throw new Error('Es wird gerade schon ein Bild erzeugt.');
   const W = rund(o.breite, 1024), H = rund(o.hoehe, 1024);
   const ziel = resolve(o.datei.toLowerCase().endsWith('.png') ? o.datei : `${o.datei}.png`);
@@ -196,12 +208,13 @@ export async function erzeugeBild(o: { prompt: string; breite?: number; hoehe?: 
     '--diffusion-model', pfad(DATEIEN[0]), '--llm', llm, '--vae', pfad(DATEIEN[2]),
     '-p', o.prompt, '--cfg-scale', '1.0', '--steps', String(schritte), '-W', String(W), '-H', String(H), '-o', ziel,
     '--seed', String(o.seed ?? Math.floor(Math.random() * 2 ** 31)),
+    ...(o.loraOrdner ? ['--lora-model-dir', o.loraOrdner] : []),
   ];
   return fuehreAus(exe, args, ziel, schritte, 'Bild');
 }
 
 /** Erzeugt ein Video (WebM) mit Wan 2.2 TI2V 5B – Text→Video oder Bild→Video (startbild). */
-export async function erzeugeVideo(o: { prompt: string; breite: number; hoehe: number; frames: number; datei: string; seed?: number; startbild?: string; schritte?: number }): Promise<string> {
+export async function erzeugeVideo(o: { prompt: string; breite: number; hoehe: number; frames: number; datei: string; seed?: number; startbild?: string; schritte?: number; loraOrdner?: string }): Promise<string> {
   const exe = sdExe();
   const st = bildStatus();
   if (!exe || !st.video.installiert) throw new Error('Die Video-KI ist noch nicht installiert (Bilder → Video → Video-KI installieren).');
@@ -220,6 +233,7 @@ export async function erzeugeVideo(o: { prompt: string; breite: number; hoehe: n
     '-W', String(W), '-H', String(H), '--video-frames', String(frames), '--offload-to-cpu',
     '--seed', String(o.seed ?? Math.floor(Math.random() * 2 ** 31)), '-o', ziel,
     ...(o.startbild && existsSync(o.startbild) ? ['-i', o.startbild] : []),
+    ...(o.loraOrdner ? ['--lora-model-dir', o.loraOrdner] : []),
   ];
   return fuehreAus(exe, args, ziel, schritte, 'Video');
 }

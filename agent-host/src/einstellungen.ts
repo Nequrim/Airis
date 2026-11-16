@@ -5,7 +5,8 @@ import { EventEmitter } from 'node:events';
 import { DATA_DIR, OLLAMA } from './env.js';
 import { maxKontext } from './system.js';
 import { MODELLE_18, modell18Fuer, type Modell18 } from './modelle18.js';
-import type { Aufwand, Einstellungen, PullStand } from './protocol.js';
+import type { Alles18Stand, Aufwand, Einstellungen, PullStand } from './protocol.js';
+import { installiere, bildStatus } from './bildki.js';
 
 const DATEI = join(DATA_DIR, 'einstellungen.json');
 let stand: Einstellungen = (() => { try { return { erwachsen: false, bestaetigt: false, ...JSON.parse(readFileSync(DATEI, 'utf8')) }; } catch { return { erwachsen: false, bestaetigt: false }; } })();
@@ -86,4 +87,30 @@ export async function ladeModell(groesse: keyof typeof MODELLE_18) {
     melde();
     einstellungsEvents.emit('modelle');
   }
+}
+
+// ---------- „Alles für 18+ laden“: nacheinander, Fehler stoppen nicht den Rest ----------
+let alles: Alles18Stand = { laeuft: false, schritt: 0, schritte: 0, text: '', fehler: [] };
+export const alles18Stand = () => alles;
+
+export async function ladeAlles18() {
+  if (alles.laeuft) return;
+  const schritte: { text: string; los: () => Promise<void> }[] = [
+    ...(['klein', 'mittel', 'gross'] as const).map((g) => ({
+      text: `Sprachmodell ${MODELLE_18[g].name} (~${MODELLE_18[g].gb} GB)`,
+      los: async () => { await ladeModell(g); const f = pulls.get(MODELLE_18[g].tag)?.fehler; if (f) throw new Error(f); },
+    })),
+    { text: '18+-Bild-KI (~6,7 GB)', los: async () => { await installiere('bild18'); const st = bildStatus(); if (!st.erwachsenInstalliert) throw new Error(st.installation.fehler || 'nicht vollständig'); } },
+    { text: 'Video-KI (~11 GB)', los: async () => { await installiere('video'); const st = bildStatus(); if (!st.video.installiert) throw new Error(st.installation.fehler || 'nicht vollständig'); } },
+  ];
+  alles = { laeuft: true, schritt: 0, schritte: schritte.length, text: '', fehler: [] };
+  einstellungsEvents.emit('pull');
+  for (const [i, s] of schritte.entries()) {
+    alles.schritt = i + 1; alles.text = s.text;
+    einstellungsEvents.emit('pull');
+    try { await s.los(); } catch (err) { alles.fehler.push(`${s.text}: ${(err as Error).message}`); }
+  }
+  alles.laeuft = false; alles.text = alles.fehler.length ? 'Fertig mit Fehlern' : 'Alles geladen';
+  einstellungsEvents.emit('pull');
+  einstellungsEvents.emit('modelle');
 }

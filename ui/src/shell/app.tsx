@@ -1,6 +1,6 @@
 // Gemeinsamer App-Zustand für Hülle, Seitenleiste und die drei Modi (Chat · Code · Bilder).
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import type { Artefakt, Aufwand, BildStatus, ChatInfo, Einstellungen, GalerieBild, ModelInfo, PullStand, SessionInfo, StatusInfo } from '../../../agent-host/src/protocol';
+import type { Alles18Stand, LoraInfo, Artefakt, Aufwand, BildStatus, ChatInfo, Einstellungen, GalerieBild, ModelInfo, PullStand, SessionInfo, StatusInfo } from '../../../agent-host/src/protocol';
 import { socket } from '../lib/socket';
 
 export type Modus = 'chat' | 'code' | 'bilder';
@@ -33,6 +33,7 @@ interface AppKontext {
   modelle18: Record<string, boolean>; pulls: PullStand[];
   /** Anzahl im 18+-Modus erstellter Bilder/Videos, die gerade ausgeblendet sind */
   versteckt: number;
+  alles18?: Alles18Stand; loras: LoraInfo[]; loraFehler: string;
 }
 const Ctx = createContext<AppKontext>(null!);
 export const useApp = () => useContext(Ctx);
@@ -60,6 +61,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [einst, setEinst] = useState<Einstellungen>({ erwachsen: false, bestaetigt: false });
   const [modelle18, setModelle18] = useState<Record<string, boolean>>({});
   const [pulls, setPulls] = useState<PullStand[]>([]);
+  const [alles18, setAlles18] = useState<Alles18Stand>();
+  const [loras, setLoras] = useState<LoraInfo[]>([]);
+  const [loraFehler, setLoraFehler] = useState('');
   const projektRef = useRef(projekt); projektRef.current = projekt;
 
   const setModus = useCallback((m: Modus) => { setModusRoh(m); setBereich(null); schreib('airis.modus', m); }, []);
@@ -69,7 +73,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     const offConn = socket.onConn((ok) => {
       setVerbunden(ok);
-      if (ok) for (const t of ['listModels', 'listProjects', 'status', 'chatListe', 'bilderListe', 'bildStatus', 'artefakte', 'einstellungen'] as const) socket.send({ type: t });
+      if (ok) for (const t of ['listModels', 'listProjects', 'status', 'chatListe', 'bilderListe', 'bildStatus', 'artefakte', 'einstellungen', 'lorasListe'] as const) socket.send({ type: t });
     });
     const off = socket.on((m) => {
       switch (m.type) {
@@ -87,7 +91,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
         case 'bilder': setBilder(m.bilder); break;
         case 'bildStatus': setBildStatus(m.status); break;
         case 'artefakte': setArtefakte(m.liste); break;
-        case 'einstellungen': setEinst(m.einstellungen); setPulls(m.pulls); if (Object.keys(m.modelle18).length) setModelle18(m.modelle18); break;
+        case 'loras': setLoras(m.loras); setLoraFehler(''); break;
+        case 'loraFehler': setLoraFehler(m.fehler); break;
+        case 'einstellungen': setEinst(m.einstellungen); setPulls(m.pulls); if (m.alles18) setAlles18(m.alles18); if (Object.keys(m.modelle18).length) setModelle18(m.modelle18); break;
         case 'turnEnd': if (projektRef.current) socket.send({ type: 'listSessions', cwd: projektRef.current }); break;
       }
     });
@@ -129,6 +135,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     chats, chatAktiv, setChatAktiv, bilder: sichtbareBilder, bildStatus, artefakte, einfuegen, schickeAn, maxTps, meldeTps, titel,
     erwachsen: einst.erwachsen, bestaetigt: einst.bestaetigt, setzeErwachsen, modelle18, pulls,
     versteckt: bilder.length - sichtbareBilder.length,
+    alles18, loras, loraFehler,
   };
   return <Ctx.Provider value={wert}>{children}</Ctx.Provider>;
 }
