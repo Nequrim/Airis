@@ -2,6 +2,7 @@ import { homedir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { mkdirSync } from 'node:fs';
 import { ausgabeGrenze } from './kontextLogik.js';
+import { IST_WINDOWS, pfadListe } from './plattform.js';
 
 export const OLLAMA = process.env.AIRIS_OLLAMA ?? 'http://127.0.0.1:11434';
 export const DATA_DIR = process.env.AIRIS_HOME ?? join(homedir(), '.airis');
@@ -37,8 +38,14 @@ export const LOCAL_PROMPT_APPEND = [
   'e.g. for Blender use the built-in helpers (kasten, tisch, stuhl, lampe, material_preset …) and run one part per call, or write a .py file and fix it with Edit instead of resending it.',
 ].join('\n');
 
-/** Eingebettetes Python (im Installer resources/python, in der Entwicklung der Build-Cache). */
-export const PYTHON_EXE = process.env.AIRIS_PYTHON ?? join(homedir(), 'airis-cache', 'python', 'python.exe');
+/**
+ * Python für AIRIS-KID und den Coding-Agenten.
+ * Windows: eingebettetes Python (im Installer resources/python, in der Entwicklung der Build-Cache).
+ * Linux: virtuelle Umgebung ~/.airis/venv (legt scripts/linux/setup.sh an).
+ */
+export const PYTHON_EXE = process.env.AIRIS_PYTHON ?? (IST_WINDOWS
+  ? join(homedir(), 'airis-cache', 'python', 'python.exe')
+  : join(DATA_DIR, 'venv', 'bin', 'python'));
 const PYTHON_DIR = dirname(PYTHON_EXE);
 
 /** Vom Server gesetzt: eigener Durchleiter (für Aufwand „Niedrig“, siehe proxy.ts). */
@@ -50,11 +57,12 @@ export function claudeEnv(model: string, ohneDenken = false, extraPfade: string[
   for (const [k, v] of Object.entries(process.env)) if (v !== undefined) env[k] = v;
   const pfad = env.Path ?? env.PATH ?? '';
   delete env.PATH; delete env.Path;
+  const neuerPfad = pfadListe(...extraPfade, PYTHON_DIR, pfad);
   return {
     ...env,
-    // Beide Schreibweisen setzen: Windows-Programme lesen „Path“, Git-Bash/MSYS liest „PATH“
-    Path: [...extraPfade, PYTHON_DIR, pfad].join(';'),
-    PATH: [...extraPfade, PYTHON_DIR, pfad].join(';'),
+    // Windows: beide Schreibweisen setzen („Path“ lesen Windows-Programme, „PATH“ Git-Bash/MSYS); Linux kennt nur PATH
+    ...(IST_WINDOWS ? { Path: neuerPfad } : {}),
+    PATH: neuerPfad,
     MCP_TOOL_TIMEOUT: '1800000',
     ANTHROPIC_BASE_URL: ueberProxy ? durchleiter.url : OLLAMA,
     ANTHROPIC_AUTH_TOKEN: ueberProxy ? durchleiter.token : 'ollama',

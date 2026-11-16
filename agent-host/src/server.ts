@@ -30,6 +30,7 @@ import { WebSocketServer, type WebSocket } from 'ws';
 import { listSessions, getSessionMessages, renameSession, deleteSession } from '@anthropic-ai/claude-agent-sdk';
 import { SessionManager } from './session.js';
 import { listModels, status, warmup, getProjects, setProjects, pickFolder, pickFile } from './system.js';
+import { zeigeImOrdner } from './plattform.js';
 import type { ClientMsg, ServerMsg } from './protocol.js';
 import { liveEvents } from './blender.js';
 import { ohneHinweis } from './hinweis.js';
@@ -305,7 +306,7 @@ wss.on('connection', (ws) => {
         case 'artefakte': return reply({ type: 'artefakte', liste: artefakteListe() });
         case 'imOrdnerZeigen': {
           const f = erlaubteDatei(m.pfad);
-          if (f) execFile('explorer.exe', [`/select,${f}`], () => {});
+          if (f) zeigeImOrdner(f);
           return;
         }
         case 'dateiWaehlen': {

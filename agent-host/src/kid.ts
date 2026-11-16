@@ -6,12 +6,15 @@ import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { GRUPPE, IST_WINDOWS, beendeBaum } from './plattform.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
 /** Ordner mit app.py – im Installer neben dem Sidecar, in der Entwicklung localcode/kid */
 export const KID_DIR = resolve(process.env.AIRIS_KID_DIR ?? join(here, '..', '..', 'kid'));
 /** Eingebettetes Python – im Installer resources/python, in der Entwicklung der Build-Cache */
-export const PYTHON = resolve(process.env.AIRIS_PYTHON ?? join(homedir(), 'airis-cache', 'python', 'python.exe'));
+export const PYTHON = resolve(process.env.AIRIS_PYTHON ?? (IST_WINDOWS
+  ? join(homedir(), 'airis-cache', 'python', 'python.exe')
+  : join(process.env.AIRIS_HOME ?? join(homedir(), '.airis'), 'venv', 'bin', 'python')));
 
 type Status = 'aus' | 'startet' | 'läuft' | 'fehler';
 let child: ChildProcess | null = null;
@@ -50,6 +53,7 @@ export async function starteKid() {
   const p = spawn(PYTHON, ['-u', '-c', code], {
     cwd: KID_DIR,
     windowsHide: true,
+    ...GRUPPE,
     env: { ...process.env, PYTHONIOENCODING: 'utf-8', PYTHONUTF8: '1' },
   });
   child = p;
@@ -74,9 +78,7 @@ export async function starteKid() {
 
 export function stoppeKid() {
   beenden = true;
-  if (child?.pid) {
-    try { spawn('taskkill', ['/T', '/F', '/PID', String(child.pid)], { windowsHide: true }); } catch { child.kill(); }
-  }
+  if (child?.pid) beendeBaum(child.pid);
 }
 
 /** Leitet /kid/<pfad> an das Python-Backend weiter (Methode, Header, Body als Stream). */

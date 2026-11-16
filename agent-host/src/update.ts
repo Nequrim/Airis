@@ -7,6 +7,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync
 import { homedir, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { IST_WINDOWS } from './plattform.js';
 
 export const UPDATE_REPO = process.env.AIRIS_UPDATE_REPO ?? 'Nequrim/Airis';
 const VERSION = process.env.AIRIS_VERSION ?? '0.0.0';
@@ -39,7 +40,10 @@ export function neuer(a: string, b: string) {
 
 export interface UpdateInfo { aktuell: string; neueste: string | null; verfuegbar: boolean; notizen: string; installer: string | null }
 
+const KEIN_UPDATE_LINUX = 'Auf Linux gibt es keinen Installer: im AIRIS-Ordner „git pull“ und danach „scripts/linux/setup.sh --bauen“ ausführen.';
+
 export async function pruefe(): Promise<UpdateInfo> {
+  if (!IST_WINDOWS) throw new Error(KEIN_UPDATE_LINUX);
   const j = JSON.parse(await gh(['release', 'view', '--repo', UPDATE_REPO, '--json', 'tagName,body,assets'])) as { tagName: string; body: string; assets: { name: string }[] };
   const installer = j.assets.find((a) => /-setup\.exe$/i.test(a.name))?.name ?? null;
   const neueste = j.tagName.replace(/^v/, '');
@@ -70,6 +74,7 @@ let laeuft = false;
 
 /** Lädt den Installer, prüft die Signatur und startet die Installation, sobald AIRIS beendet ist. */
 export async function installiere(): Promise<{ ok: true; version: string }> {
+  if (!IST_WINDOWS) throw new Error(KEIN_UPDATE_LINUX);
   if (laeuft) throw new Error('Update läuft bereits.');
   laeuft = true;
   try {

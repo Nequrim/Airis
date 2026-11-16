@@ -25,7 +25,8 @@ export interface ModellMasse {
   kopfDim: number;
 }
 
-export interface GpuInfo { totalMiB: number }
+/** totalMiB = Gesamtspeicher aller Karten (bei mehreren die Summe), anzahl = Zahl der Karten. */
+export interface GpuInfo { totalMiB: number; anzahl?: number }
 
 /**
  * Größter Kontext, der flüssig läuft.
@@ -41,10 +42,15 @@ export function bemesseKontext(m: ModellMasse, gpu: GpuInfo | null, kvTyp: strin
   const attSchichten = Math.ceil((m.schichten || 32) / (m.intervall || 1));
   // ×2,75 für Rechenpuffer, die mit dem Kontext mitwachsen – geeicht an der Messung (9B, q8_0: +1,35 GiB je 32k Tokens = ~44 KiB/Token)
   const jeToken = 2 * attSchichten * (m.kvKoepfe || 8) * (m.kopfDim || 128) * kvBytes(kvTyp) * 2.75;
-  const nutzbar = gpu.totalMiB * 1024 * 1024 * 0.95 - 1024 ** 3;   // 5 % + 1 GiB Reserve (Fenster, Treiber)
+  // Eine Karte: 5 % + 1 GiB Reserve (Fenster, Treiber). Mehrere Karten: Ollama verteilt Schichten und Cache nie ganz gleichmäßig
+  // und jede Karte braucht eigene Puffer → 12 % Abschlag und 1 GiB je Karte.
+  const karten = Math.max(1, gpu.anzahl ?? 1);
+  const nutzbar = gpu.totalMiB * 1024 * 1024 * (karten > 1 ? 0.88 : 0.95) - karten * 1024 ** 3;
   if (m.gewichte > nutzbar) return Math.min(m.max, KONTEXT_GROSSE_MODELLE);
   const passt = (nutzbar - m.gewichte) / jeToken;
-  return Math.min(m.max, KONTEXT_STUFEN.find((s) => s <= passt) ?? MIN_KONTEXT);
+  // Bei mehreren Karten bleibt Platz für ein zweites Modell (KID, Bilderkennung) → höchstens 131k
+  const grenze = karten > 1 ? Math.min(m.max, KONTEXT_GROSSE_MODELLE) : m.max;
+  return Math.min(grenze, KONTEXT_STUFEN.find((s) => s <= passt) ?? MIN_KONTEXT);
 }
 
 /** Nächstkleinere Stufe (für die Nachprüfung, falls das Modell doch nicht ganz in die GPU passt). */

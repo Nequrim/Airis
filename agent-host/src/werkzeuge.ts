@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { EventEmitter } from 'node:events';
 import { DATA_DIR, PYTHON_EXE } from './env.js';
 import { ladeDatei } from './bildki.js';
+import { IST_WINDOWS, findeProgramm } from './plattform.js';
 import type { Bedarf } from './skilltreeLogik.js';
 
 export const WERKZEUG_ORDNER = join(DATA_DIR, 'werkzeuge');
@@ -43,10 +44,12 @@ function suche(ordner: string, re: RegExp, tiefe = 3): string | null {
   return null;
 }
 let cache: Partial<Record<string, string | null>> = {};
-export const blenderExe = () => (cache.blender ??= suche(BLENDER_ORDNER, /^blender\.exe$/i));
-export const ffmpegExe = () => (cache.ffmpeg ??= suche(FFMPEG_ORDNER, /^ffmpeg\.exe$/i));
-export const godotExe = () => (cache.godot ??= suche(GODOT_ORDNER, /^godot.*_console\.exe$/i) ?? suche(GODOT_ORDNER, /^godot.*\.exe$/i));
-export const ffprobeExe = () => (cache.ffprobe ??= suche(FFMPEG_ORDNER, /^ffprobe\.exe$/i));
+/** Linux: Programme kommen aus dem Paketmanager (apt) und stehen im PATH – es gibt keine Windows-ZIPs zum Nachladen. */
+const imPfad = (...namen: string[]): string | null => (IST_WINDOWS ? null : namen.map(findeProgramm).find((p) => !!p) ?? null);
+export const blenderExe = () => (cache.blender ??= imPfad('blender') ?? suche(BLENDER_ORDNER, /^blender\.exe$/i));
+export const ffmpegExe = () => (cache.ffmpeg ??= imPfad('ffmpeg') ?? suche(FFMPEG_ORDNER, /^ffmpeg\.exe$/i));
+export const godotExe = () => (cache.godot ??= imPfad('godot', 'godot4') ?? suche(GODOT_ORDNER, /^godot.*_console\.exe$/i) ?? suche(GODOT_ORDNER, /^godot.*\.exe$/i));
+export const ffprobeExe = () => (cache.ffprobe ??= imPfad('ffprobe') ?? suche(FFMPEG_ORDNER, /^ffprobe\.exe$/i));
 const whisperDa = () => existsSync(join(PYLIB, 'faster_whisper'));
 
 export function installiert(w: Werkzeug): boolean {
@@ -80,13 +83,26 @@ function lauf(exe: string, args: string[], env?: Record<string, string>): Promis
 export async function installiere(w: Werkzeug) {
   const s = stand[w];
   if (s.laeuft || installiert(w)) return;
+  if (!IST_WINDOWS && w !== 'whisper') {
+    s.fehler = w === 'godot'
+      ? 'Auf Linux: Godot von godotengine.org laden und als „godot“ in den PATH legen (z. B. nach ~/.local/bin).'
+      : `Auf Linux über den Paketmanager installieren: sudo apt install ${w}`;
+    werkzeugEvents.emit('aenderung');
+    return;
+  }
   Object.assign(s, { laeuft: true, text: 'Startet …', geladen: 0, gesamt: 0, fehler: undefined });
   let zuletzt = 0;
   const melde = (immer = false) => { if (immer || Date.now() - zuletzt > 400) { zuletzt = Date.now(); werkzeugEvents.emit('aenderung'); } };
   melde(true);
   try {
     mkdirSync(WERKZEUG_ORDNER, { recursive: true });
-    if (w === 'whisper') {
+    if (w === 'whisper' && !IST_WINDOWS) {
+      // Linux: die virtuelle Umgebung (~/.airis/venv) hat pip
+      s.text = 'faster-whisper wird installiert (pip, ~150 MB) …'; melde(true);
+      mkdirSync(PYLIB, { recursive: true });
+      await lauf(PYTHON_EXE, ['-m', 'pip', 'install', '--disable-pip-version-check', '--upgrade', '--target', PYLIB, 'faster-whisper']);
+      s.text = 'Fertig – das Sprachmodell (~0,8 GB) wird beim ersten Transkribieren geladen';
+    } else if (w === 'whisper') {
       // Das eingebettete Python hat kein pip: aktuelles pip-Wheel holen und direkt daraus starten (Wheel = ZIP, importierbar)
       s.text = 'pip wird geladen …'; melde(true);
       const pipWhl = join(WERKZEUG_ORDNER, 'pip.whl');

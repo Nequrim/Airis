@@ -25,7 +25,8 @@ export interface Artefakt { pfad: string; projekt: string; werkzeug: string; zei
 export interface SessionInfo { sessionId: string; title: string; updatedAt: number; cwd?: string }
 export interface StatusInfo {
   ollama: boolean;
-  gpu?: { name: string; usedMiB: number; totalMiB: number; util: number };
+  /** Bei mehreren Grafikkarten die Summe (Speicher addiert, Auslastung gemittelt); `karten` enthält die Einzelwerte. */
+  gpu?: { name: string; usedMiB: number; totalMiB: number; util: number; anzahl?: number; karten?: { name: string; usedMiB: number; totalMiB: number; util: number }[] };
   loaded: { name: string; sizeVramGB: number; sizeGB: number; ctx: number }[];
 }
 

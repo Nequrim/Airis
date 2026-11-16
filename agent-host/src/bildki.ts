@@ -5,13 +5,31 @@
 //   video  – Wan 2.2 TI2V 5B + umT5-XXL + Wan-2.2-VAE (~11 GB) nach ~/.airis/videoki
 // Vor jedem Bild/Video werden die Ollama-Modelle aus dem VRAM entladen, damit alles in 12 GB passt.
 import { spawn, execFile } from 'node:child_process';
-import { createWriteStream, existsSync, mkdirSync, readdirSync, renameSync, rmSync, statSync } from 'node:fs';
+import { chmodSync, createWriteStream, existsSync, mkdirSync, readdirSync, renameSync, rmSync, statSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { EventEmitter } from 'node:events';
 import { DATA_DIR, OLLAMA } from './env.js';
+import { GRUPPE, IST_WINDOWS } from './plattform.js';
 import type { Paket } from './protocol.js';
+
+/**
+ * Mehrere Grafikkarten: AIRIS_BILD_GPU=<Nr> (0, 1, …) reserviert eine Karte nur für Bilder/Videos. stable-diffusion.cpp läuft dann
+ * auf dieser Karte (GGML_VK_VISIBLE_DEVICES), die Sprachmodelle in Ollama bleiben geladen und bleiben auf den anderen Karten
+ * (dafür Ollama mit GGML_VK_VISIBLE_DEVICES=<die übrigen> starten – macht scripts/linux/setup.sh --bild-gpu).
+ * Ohne Angabe werden die Ollama-Modelle vor jedem Bild aus dem Grafikspeicher entladen (eine Karte für alles).
+ */
+const BILD_GPU = process.env.AIRIS_BILD_GPU?.trim() || undefined;
+/** Zusätzliche Argumente für stable-diffusion.cpp, z. B. AIRIS_SD_ARGS="--offload-to-cpu --vae-tiling" bei knappem Grafikspeicher (8 GB). */
+const SD_EXTRA = (process.env.AIRIS_SD_ARGS ?? '').split(/\s+/).filter(Boolean);
+
+function sdUmgebung(exe: string): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = { ...process.env };
+  if (!IST_WINDOWS) env.LD_LIBRARY_PATH = [dirname(exe), process.env.LD_LIBRARY_PATH].filter(Boolean).join(':');
+  if (BILD_GPU) env.GGML_VK_VISIBLE_DEVICES = BILD_GPU;
+  return env;
+}
 
 const ORDNER = join(DATA_DIR, 'bildki');
 const VIDEO_ORDNER = join(DATA_DIR, 'videoki');
@@ -41,13 +59,16 @@ let erzeugt: { laeuft: boolean; schritt: number; schritte: number; text: string 
 let abbrechen: AbortController | null = null;
 
 function sdExe(): string | null {
+  // Eigener Build (z. B. mit Vulkan selbst kompiliert): AIRIS_SD=/pfad/zu/sd-cli
+  if (process.env.AIRIS_SD) return existsSync(process.env.AIRIS_SD) ? process.env.AIRIS_SD : null;
   const bin = join(ORDNER, 'sd');
   if (!existsSync(bin)) return null;
+  const name = IST_WINDOWS ? /^sd(-cli)?\.exe$/i : /^sd(-cli)?$/;
   const suche = (d: string): string | null => {
     for (const e of readdirSync(d, { withFileTypes: true })) {
       const p = join(d, e.name);
       if (e.isDirectory()) { const r = suche(p); if (r) return r; }
-      else if (/^sd(-cli)?\.exe$/i.test(e.name)) return p;
+      else if (name.test(e.name)) return p;
     }
     return null;
   };
@@ -58,7 +79,7 @@ function sdExe(): string | null {
 let kannVideoCache: boolean | null = null;
 function kannVideo(exe: string): Promise<boolean> {
   if (kannVideoCache !== null) return Promise.resolve(kannVideoCache);
-  return new Promise((res) => execFile(exe, ['--help'], { windowsHide: true, timeout: 20000 }, (_e, out, err) => {
+  return new Promise((res) => execFile(exe, ['--help'], { windowsHide: true, timeout: 20000, env: sdUmgebung(exe) }, (_e, out, err) => {
     kannVideoCache = /vid_gen/.test(`${out}${err}`);
     res(kannVideoCache);
   }));
@@ -108,17 +129,28 @@ async function lade(url: string, ziel: string, signal: AbortSignal) {
 
 async function installiereSd(signal: AbortSignal) {
   installation.datei = 'stable-diffusion.cpp (Vulkan)';
-  const rel = await (await fetch('https://api.github.com/repos/leejet/stable-diffusion.cpp/releases/latest', { headers: { 'user-agent': 'AIRIS' } })).json() as { assets: { name: string; browser_download_url: string }[] };
-  const asset = rel.assets.find((a) => /bin-win-vulkan-x64\.zip$/.test(a.name));
-  if (!asset) throw new Error('Kein Windows-Vulkan-Paket im aktuellen stable-diffusion.cpp-Release gefunden');
+  // Die letzten Releases durchsuchen – nicht jedes enthält ein Paket für jedes System (Linux-Vulkan fehlt zeitweise)
+  const rels = await (await fetch('https://api.github.com/repos/leejet/stable-diffusion.cpp/releases?per_page=12', { headers: { 'user-agent': 'AIRIS' } })).json() as { assets?: { name: string; browser_download_url: string }[] }[];
+  const muster = IST_WINDOWS ? /bin-win-vulkan-x64\.zip$/ : /bin-Linux-Ubuntu-[\d.]+-x86_64-vulkan\.zip$/;
+  const asset = Array.isArray(rels) ? rels.flatMap((r) => r.assets ?? []).find((a) => muster.test(a.name)) : undefined;
+  if (!asset) {
+    throw new Error(IST_WINDOWS
+      ? 'Kein Windows-Vulkan-Paket in den aktuellen stable-diffusion.cpp-Releases gefunden'
+      : 'Kein Linux-Vulkan-Paket in den letzten stable-diffusion.cpp-Releases gefunden. Selbst bauen: scripts/linux/setup.sh --sd-bauen (danach AIRIS_SD=<Pfad zu sd-cli> setzen).');
+  }
   const zip = join(ORDNER, 'sd.zip');
   await lade(asset.browser_download_url, zip, signal);
   rmSync(join(ORDNER, 'sd'), { recursive: true, force: true });
   await new Promise<void>((res, rej) => {
-    const p = spawn('powershell.exe', ['-NoProfile', '-Command', `Expand-Archive -Force '${zip}' '${join(ORDNER, 'sd')}'`], { windowsHide: true });
+    const p = IST_WINDOWS
+      ? spawn('powershell.exe', ['-NoProfile', '-Command', `Expand-Archive -Force '${zip}' '${join(ORDNER, 'sd')}'`], { windowsHide: true })
+      : spawn('unzip', ['-o', '-q', zip, '-d', join(ORDNER, 'sd')]);
+    p.on('error', (e) => rej(new Error((e as NodeJS.ErrnoException).code === 'ENOENT' ? 'Zum Entpacken fehlt „unzip“ (sudo apt install unzip).' : String(e.message))));
     p.on('exit', (c) => (c === 0 ? res() : rej(new Error('Entpacken fehlgeschlagen'))));
   });
   rmSync(zip, { force: true });
+  const exe = sdExe();
+  if (exe && !IST_WINDOWS) chmodSync(exe, 0o755);
   kannVideoCache = null;
 }
 
@@ -164,7 +196,7 @@ async function entladeOllama() {
 async function fuehreAus(exe: string, args: string[], ziel: string, schritte: number, art: string, vorschau?: string) {
   erzeugt = { laeuft: true, schritt: 0, schritte, text: 'Speicher wird freigemacht …' };
   bildEvents.emit('status');
-  await entladeOllama();
+  if (!BILD_GPU) await entladeOllama();     // eine reservierte Bild-Karte → die Sprachmodelle können geladen bleiben
   // Live-Zwischenbild: sd.cpp überschreibt die Vorschau-PNG nach jedem Schritt (--preview proj, kostet gemessen 0–3 %)
   let vorschauZeit = 0;
   const vorschauBlick = vorschau ? setInterval(() => {
@@ -179,7 +211,7 @@ async function fuehreAus(exe: string, args: string[], ziel: string, schritte: nu
   }, 200) : undefined;
   try {
     await new Promise<void>((res, rej) => {
-      const p = spawn(exe, args, { cwd: dirname(exe), windowsHide: true });
+      const p = spawn(exe, [...args, ...SD_EXTRA], { cwd: dirname(exe), windowsHide: true, env: sdUmgebung(exe), ...GRUPPE });
       let rest = '';
       const lies = (d: Buffer) => {
         const s = d.toString();

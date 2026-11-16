@@ -4,6 +4,7 @@ import { existsSync, statSync } from 'node:fs';
 import { createConnection } from 'node:net';
 import { resolve } from 'node:path';
 import { EventEmitter } from 'node:events';
+import { GRUPPE, beendeBaum } from './plattform.js';
 
 export interface ProzessInfo {
   id: string; titel: string; befehl: string; ordner: string; art: 'vorschau' | 'build';
@@ -41,7 +42,7 @@ export async function starte(o: { befehl: string; ordner: string; titel?: string
     id, titel: o.titel || o.befehl.slice(0, 60), befehl: o.befehl, ordner, art: o.art ?? 'vorschau',
     status: 'startet', port: o.port ?? null, url: null, code: null, gestartet: Date.now(), log: [],
   };
-  const kind = spawn(o.befehl, { cwd: ordner, shell: true, windowsHide: true, env: { ...process.env, ...o.env, FORCE_COLOR: '0', BROWSER: 'none' } });
+  const kind = spawn(o.befehl, { cwd: ordner, shell: true, windowsHide: true, ...GRUPPE, env: { ...process.env, ...o.env, FORCE_COLOR: '0', BROWSER: 'none' } });
   prozesse.set(id, { info, kind });
   const melde = () => prozessEvents.emit('aenderung', info);
 
@@ -88,9 +89,7 @@ export async function starte(o: { befehl: string; ordner: string; titel?: string
 export function stoppe(id: string): boolean {
   const p = prozesse.get(id);
   if (!p) return false;
-  if (p.kind.pid && p.kind.exitCode === null) {
-    spawn('taskkill', ['/T', '/F', '/PID', String(p.kind.pid)], { windowsHide: true });
-  }
+  if (p.kind.pid && p.kind.exitCode === null) beendeBaum(p.kind.pid);
   p.info.status = 'beendet';
   prozessEvents.emit('aenderung', p.info);
   return true;

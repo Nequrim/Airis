@@ -143,9 +143,10 @@ export function Seitenleiste({ onSuche }: { onSuche: () => void }) {
         <div className="w-8 h-8 rounded-full bg-panel border border-line grid place-items-center"><Maskottchen groesse={20} /></div>
         <div className="min-w-0 flex-1 leading-tight">
           <div className="text-[13px]">AIRIS <span className="text-muted">· lokal</span></div>
-          <div className="text-[11px] text-muted truncate flex items-center gap-1.5">
+          <div className="text-[11px] text-muted truncate flex items-center gap-1.5"
+            title={gpu?.karten?.map((k, i) => `${i}: ${k.name} – ${(k.usedMiB / 1024).toFixed(1)}/${(k.totalMiB / 1024).toFixed(0)} GB, ${k.util}%`).join('\n')}>
             <span className={`w-1.5 h-1.5 rounded-full ${!app.verbunden ? 'bg-err' : app.status?.ollama === false ? 'bg-warn' : 'bg-ok'}`} />
-            {!app.verbunden ? 'Backend getrennt' : app.status?.ollama === false ? 'Ollama aus' : gpu ? `GPU ${gpu.util}% · ${(gpu.usedMiB / 1024).toFixed(1)}/${(gpu.totalMiB / 1024).toFixed(0)} GB` : 'bereit'}
+            {!app.verbunden ? 'Backend getrennt' : app.status?.ollama === false ? 'Ollama aus' : gpu ? `${gpu.anzahl ? `${gpu.anzahl}× GPU` : 'GPU'} ${gpu.util}% · ${(gpu.usedMiB / 1024).toFixed(1)}/${(gpu.totalMiB / 1024).toFixed(0)} GB` : 'bereit'}
           </div>
         </div>
         <button className="rundknopf hover:bg-hover text-muted hover:text-fg" title="Einstellungen" onClick={() => app.setBereich('einstellungen')}><IZahnrad /></button>

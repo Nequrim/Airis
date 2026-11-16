@@ -16,6 +16,8 @@ Lokaler KI-Arbeitsplatz für Windows – komplett offline mit Modellen über Oll
 
 Voraussetzungen: **Ollama** (läuft in der Taskleiste) und **Git for Windows** (für die Bash-Befehle des Agenten).
 
+**Linux (Pop!_OS/Ubuntu, auch mit AMD-Karten wie der RX 580 über Vulkan):** siehe [docs/LINUX.md](docs/LINUX.md) – `scripts/linux/setup.sh`, danach `airis`.
+
 ## Code-Tab
 - Modelle: AIRIS legt beim Start Varianten `lc-*` mit dem **größten Kontext an, der noch komplett in den Grafikspeicher passt**
   (RTX 4070 Ti 12 GB, qwen3.5 9B: 65.536 Tokens, 100 % GPU, ~62 tok/s – mit dem Maximum von 262k lag es zu 56 % auf der CPU bei ~17 tok/s).

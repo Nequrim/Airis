@@ -1,5 +1,6 @@
 // Ollama-Modelle, GPU-Status, Projektliste.
-import { execFile, execFileSync } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
+import { gpuStatus, waehleDatei, waehleOrdner } from './plattform.js';
 import { MODELLE_18 } from './modelle18.js';
 import { bemesseKontext, kleinereStufe, KONTEXT_GROSSE_MODELLE, type KontextModus } from './kontextLogik.js';
 import { readFileSync, writeFileSync, existsSync } from 'node:fs';
@@ -182,15 +183,8 @@ export async function listModels(): Promise<ModelInfo[]> {
   return out.sort((a, b) => Number(!!b.recommended) - Number(!!a.recommended) || Number(b.name.startsWith('lc-')) - Number(a.name.startsWith('lc-')) || a.name.localeCompare(b.name));
 }
 
-function nvidiaSmi(): Promise<StatusInfo['gpu']> {
-  return new Promise((resolve) => {
-    execFile('nvidia-smi', ['--query-gpu=name,memory.used,memory.total,utilization.gpu', '--format=csv,noheader,nounits'], (err, out) => {
-      if (err) return resolve(undefined);
-      const [name, used, total, util] = out.trim().split('\n')[0].split(',').map((s) => s.trim());
-      resolve({ name, usedMiB: +used, totalMiB: +total, util: +util });
-    });
-  });
-}
+/** Alle Grafikkarten (NVIDIA oder AMD, auch mehrere) als ein Status – siehe plattform.ts. */
+const nvidiaSmi = (): Promise<StatusInfo['gpu']> => gpuStatus();
 
 export async function status(): Promise<StatusInfo> {
   const gpu = await nvidiaSmi();
@@ -210,34 +204,11 @@ export async function warmup(model: string) {
   await fetch(`${OLLAMA}/api/generate`, { method: 'POST', body: JSON.stringify({ model, prompt: '', keep_alive: '30m' }) });
 }
 
-/** Nativer Windows-Ordnerdialog (läuft im Backend, funktioniert daher auch im Tauri-Fenster). */
-export function pickFolder(): Promise<string | null> {
-  const ps = [
-    'Add-Type -AssemblyName System.Windows.Forms;',
-    '$d = New-Object System.Windows.Forms.FolderBrowserDialog;',
-    "$d.Description = 'Projektordner für AIRIS wählen'; $d.UseDescriptionForTitle = $true;",
-    '$f = New-Object System.Windows.Forms.Form -Property @{TopMost=$true};',
-    'if ($d.ShowDialog($f) -eq [System.Windows.Forms.DialogResult]::OK) { [Console]::OutputEncoding = [Text.Encoding]::UTF8; $d.SelectedPath }',
-  ].join(' ');
-  return new Promise((resolve) => {
-    execFile('powershell.exe', ['-NoProfile', '-STA', '-Command', ps], { windowsHide: true }, (err, out) => resolve(err ? null : out.trim() || null));
-  });
-}
+/** Nativer Ordnerdialog (läuft im Backend, funktioniert daher auch im Tauri-Fenster bzw. Browser). */
+export const pickFolder = (): Promise<string | null> => waehleOrdner();
 
 /** Nativer Datei-Öffnen-Dialog. */
-export function pickFile(nurBilder = false): Promise<string | null> {
-  const filter = nurBilder ? 'Bilder|*.png;*.jpg;*.jpeg;*.webp;*.gif;*.bmp' : 'Alle Dateien|*.*|Bilder|*.png;*.jpg;*.jpeg;*.webp;*.gif';
-  const ps = [
-    'Add-Type -AssemblyName System.Windows.Forms;',
-    '$d = New-Object System.Windows.Forms.OpenFileDialog;',
-    `$d.Filter = '${filter}'; $d.Title = 'Datei an AIRIS anhängen';`,
-    '$f = New-Object System.Windows.Forms.Form -Property @{TopMost=$true};',
-    'if ($d.ShowDialog($f) -eq [System.Windows.Forms.DialogResult]::OK) { [Console]::OutputEncoding = [Text.Encoding]::UTF8; $d.FileName }',
-  ].join(' ');
-  return new Promise((resolve) => {
-    execFile('powershell.exe', ['-NoProfile', '-STA', '-Command', ps], { windowsHide: true }, (err, out) => resolve(err ? null : out.trim() || null));
-  });
-}
+export const pickFile = (nurBilder = false): Promise<string | null> => waehleDatei(nurBilder);
 
 const projectsFile = join(DATA_DIR, 'projects.json');
 export function getProjects(): string[] {
