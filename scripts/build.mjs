@@ -70,7 +70,7 @@ export function baue() {
     mkdirSync(join(root, 'release'), { recursive: true });
     const fertig = dateien.map((d) => { const z = join(root, 'release', d.split(/[\\/]/).pop()); copyFileSync(d, z); return z; });
     if (upd) for (const z of fertig) {
-      execSync(`npx tauri signer sign -f "${upd.key}" -p "${upd.passwort}" "${z}"`, { cwd: root, stdio: ['ignore', 'ignore', 'inherit'] });
+      execSync(`npx tauri signer sign -f "${upd.key}" -p "${upd.passwort}" "${z}"`, { cwd: root, stdio: ['ignore', 'ignore', 'inherit'], env: ohneSchluesselEnv() });
       if (!existsSync(z + '.sig')) throw new Error(`Signieren fehlgeschlagen: ${z}`);
     }
     console.log(`\nLinux-Pakete:\n${fertig.join('\n')}`);
@@ -85,7 +85,7 @@ export function baue() {
   if (upd) {
     // Installer mit dem privaten Schlüssel signieren (minisign-Format wie beim Tauri-Updater) → <setup>.sig
     const ziel = join(root, 'release', setup);
-    execSync(`npx tauri signer sign -f "${upd.key}" -p "${upd.passwort}" "${ziel}"`, { cwd: root, stdio: ['ignore', 'ignore', 'inherit'] });
+    execSync(`npx tauri signer sign -f "${upd.key}" -p "${upd.passwort}" "${ziel}"`, { cwd: root, stdio: ['ignore', 'ignore', 'inherit'], env: ohneSchluesselEnv() });
     if (!existsSync(ziel + '.sig')) throw new Error('Signieren fehlgeschlagen');
   }
   console.log(`\nInstaller: ${join(root, 'release', setup)}`);
@@ -93,3 +93,9 @@ export function baue() {
 }
 
 if (process.argv[1]?.endsWith('build.mjs')) baue();
+
+/** Signieren mit -f/-p: die CI-Variablen TAURI_SIGNING_PRIVATE_KEY(_PASSWORD) würden sonst doppelt übergeben (tauri lehnt das ab). */
+function ohneSchluesselEnv() {
+  const { TAURI_SIGNING_PRIVATE_KEY: _k, TAURI_SIGNING_PRIVATE_KEY_PASSWORD: _p, ...rest } = process.env;
+  return rest;
+}
