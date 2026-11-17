@@ -12,3 +12,7 @@ __pycache__/
 # Signierschlüssel liegen NIE im Repo (sie sind unter %USERPROFILE%\.airis-signing)
 *.key
 passwort.txt
+
+# lokale Ablage entfernter Dateien / Vorschau-Konfiguration
+.alt/
+.claude/

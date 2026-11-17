@@ -16,6 +16,7 @@ import type { Paket } from './protocol.js';
 
 const ORDNER = join(DATA_DIR, 'bildki');
 const VIDEO_ORDNER = join(DATA_DIR, 'videoki');
+import { bildUmgebung } from './hardware.js';
 export const VORSCHAU = join(DATA_DIR, 'bildvorschau', 'live.png');
 interface Datei { name: string; url: string; ordner: string }
 const DATEIEN: Datei[] = [
@@ -81,12 +82,33 @@ export function bildStatus() {
   };
 }
 
-/** Lädt eine Datei; ein abgebrochener Download (.teil) wird per HTTP-Range fortgesetzt. */
-export async function ladeDatei(url: string, ziel: string, fortschritt: (geladen: number, gesamt: number) => void, signal?: AbortSignal) {
+/** Ohne neue Daten so lange → Verbindung gilt als hängend und wird neu aufgebaut (Fortsetzen per Range). */
+export const STILLSTAND_MS = Number(process.env.AIRIS_STILLSTAND_MS ?? 60_000);
+
+/**
+ * Lädt eine Datei; ein abgebrochener Download (.teil) wird per HTTP-Range fortgesetzt.
+ * Hängt die Verbindung (60 s keine Daten) oder bricht sie ab, wird bis zu 3× automatisch neu versucht.
+ */
+export async function ladeDatei(url: string, ziel: string, fortschritt: (geladen: number, gesamt: number) => void, signal?: AbortSignal, versuche = 4) {
+  for (let v = 1; ; v++) {
+    try { return await ladeEinmal(url, ziel, fortschritt, signal); }
+    catch (e) {
+      if (signal?.aborted || v >= versuche || /\((4\d\d)\)/.test(String((e as Error).message))) throw e;   // abgebrochen oder 4xx: kein Neuversuch
+      await new Promise((r) => setTimeout(r, Math.min(15_000, 2000 * v)));
+    }
+  }
+}
+
+async function ladeEinmal(url: string, ziel: string, fortschritt: (geladen: number, gesamt: number) => void, signal?: AbortSignal) {
   mkdirSync(dirname(ziel), { recursive: true });
   const teil = ziel + '.teil';
   const schon = existsSync(teil) ? statSync(teil).size : 0;
-  const r = await fetch(url, { signal, headers: { 'user-agent': 'AIRIS', ...(schon ? { range: `bytes=${schon}-` } : {}) } });
+  const waechter = new AbortController();
+  let stillstand = setTimeout(() => waechter.abort(), STILLSTAND_MS);
+  const lebt = () => { clearTimeout(stillstand); stillstand = setTimeout(() => waechter.abort(), STILLSTAND_MS); };
+  const beide = signal ? AbortSignal.any([signal, waechter.signal]) : waechter.signal;
+  try {
+  const r = await fetch(url, { signal: beide, headers: { 'user-agent': 'AIRIS', ...(schon ? { range: `bytes=${schon}-` } : {}) } });
   if (r.status === 416 && schon) { renameSync(teil, ziel); return; }          // war schon vollständig
   if (!r.ok || !r.body) throw new Error(`Download fehlgeschlagen (${r.status}): ${url}`);
   const fortsetzen = r.status === 206 && schon > 0;
@@ -95,11 +117,15 @@ export async function ladeDatei(url: string, ziel: string, fortschritt: (geladen
   let geladen = fortsetzen ? schon : 0;
   fortschritt(geladen, gesamt);
   const zaehler = new TransformStream<Uint8Array, Uint8Array>({
-    transform(chunk, ctrl) { geladen += chunk.byteLength; fortschritt(geladen, gesamt); ctrl.enqueue(chunk); },
+    transform(chunk, ctrl) { lebt(); geladen += chunk.byteLength; fortschritt(geladen, gesamt); ctrl.enqueue(chunk); },
   });
   await pipeline(Readable.fromWeb(r.body.pipeThrough(zaehler) as any), createWriteStream(teil, { flags: fortsetzen ? 'a' : 'w' }));
   if (gesamt && statSync(teil).size !== gesamt) throw new Error(`Download unvollständig: ${url}`);
   renameSync(teil, ziel);
+  } catch (e) {
+    if (waechter.signal.aborted && !signal?.aborted) throw new Error(`Verbindung hängt (${STILLSTAND_MS / 1000} s ohne Daten) – wird fortgesetzt`);
+    throw e;
+  } finally { clearTimeout(stillstand); }
 }
 
 async function lade(url: string, ziel: string, signal: AbortSignal) {
@@ -124,9 +150,14 @@ async function installiereSd(signal: AbortSignal) {
   kannVideoCache = null;
 }
 
-/** Lädt fehlende Teile eines Pakets. Läuft im Hintergrund; Fortschritt über bildStatus()/bildEvents. */
-export async function installiere(was: Paket = 'bild') {
-  if (installation.laeuft) return;
+let installKette: Promise<void> = Promise.resolve();
+/** Lädt fehlende Teile eines Pakets. Mehrere Anfragen laufen nacheinander (nicht mehr still verworfen). */
+export function installiere(was: Paket = 'bild'): Promise<void> {
+  installKette = installKette.then(() => installiereJetzt(was));
+  return installKette;
+}
+
+async function installiereJetzt(was: Paket) {
   mkdirSync(ORDNER, { recursive: true });
   abbrechen = new AbortController();
   installation = { laeuft: true, datei: '', geladen: 0, gesamt: 0, fehler: '' };
@@ -166,7 +197,8 @@ async function entladeOllama() {
 export async function fuehreAus(exe: string, args: string[], ziel: string, schritte: number, art: string, vorschau?: string) {
   erzeugt = { laeuft: true, schritt: 0, schritte, text: 'Speicher wird freigemacht …' };
   bildEvents.emit('status');
-  await entladeOllama();
+  const gpu = bildUmgebung();
+  if (!gpu.eigeneKarte) await entladeOllama();          // mehrere GPUs: Bild-KI hat ihre eigene Karte, Chat läuft weiter
   // Live-Zwischenbild: sd.cpp überschreibt die Vorschau-PNG nach jedem Schritt (--preview proj, kostet gemessen 0–3 %)
   let vorschauZeit = 0;
   const vorschauBlick = vorschau ? setInterval(() => {
@@ -181,7 +213,7 @@ export async function fuehreAus(exe: string, args: string[], ziel: string, schri
   }, 200) : undefined;
   try {
     await new Promise<void>((res, rej) => {
-      const p = spawn(exe, args, { cwd: dirname(exe), windowsHide: true });
+      const p = spawn(exe, args, { cwd: dirname(exe), windowsHide: true, env: { ...process.env, ...gpu.env } });
       let rest = '';
       const lies = (d: Buffer) => {
         const s = d.toString();

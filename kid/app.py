@@ -1038,22 +1038,24 @@ def server_starten(port):
 
 
 def ollama_starten():
-    """Unter Windows Ollama im Hintergrund starten, falls installiert und nicht aktiv."""
-    if llm.version() or sys.platform != "win32":
+    """Unter Windows Ollama im Hintergrund starten, falls installiert und wirklich nicht aktiv.
+    Immer über die Ollama-App (nicht „ollama serve“): nur die App kennt den eingestellten Modell-Ordner
+    (z. B. auf Laufwerk D:) – ein nacktes „serve“ würde mit leerem Standardordner starten."""
+    if sys.platform != "win32":
         return
-    import shutil
-    import subprocess
-    kandidaten = [shutil.which("ollama"),
-                  os.path.join(os.environ.get("LOCALAPPDATA", ""), "Programs", "Ollama", "ollama.exe")]
-    for exe in kandidaten:
-        if exe and os.path.isfile(exe):
-            try:
-                subprocess.Popen([exe, "serve"], creationflags=0x08000000,  # CREATE_NO_WINDOW
-                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-                print("Ollama wird gestartet …")
-            except Exception as e:
-                print("Ollama-Start fehlgeschlagen:", e)
+    import time
+    for _ in range(6):                      # Ollama kann kurz beschäftigt sein (Modelle anlegen) – nicht vorschnell starten
+        if llm.version():
             return
+        time.sleep(5)
+    import subprocess
+    app = os.path.join(os.environ.get("LOCALAPPDATA", ""), "Programs", "Ollama", "ollama app.exe")
+    if os.path.isfile(app):
+        try:
+            subprocess.Popen([app], creationflags=0x08000000, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            print("Ollama-App wird gestartet …")
+        except Exception as e:
+            print("Ollama-Start fehlgeschlagen:", e)
 
 
 def main():

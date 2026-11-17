@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { quellenZusatz } from '../../../agent-host/src/quellen';
-import { istSchwer, waehleModell } from '../../../agent-host/src/modellwahl';
+import { waehleModell } from '../../../agent-host/src/modellwahl';
 
 describe('Quellen bei Websuche', () => {
   const urls = ['https://www.blender.org/download/', 'https://de.wikipedia.org/wiki/Blender', 'https://www.blender.org/news/'];
@@ -17,22 +17,20 @@ describe('Quellen bei Websuche', () => {
   });
 });
 
-describe('Automatische Modellwahl', () => {
-  const da = ['lc-qwen3.5-9b:latest', 'lc-qwen3.6-35b-a3b:latest', 'qwen3-vl:8b'];
-  it('schwere Aufgaben bekommen das große Modell', () => {
-    expect(waehleModell('Baue ein Low-Poly-Haus in Blender', 'mittel', da)).toBe('lc-qwen3.6-35b-a3b:latest');
-    expect(waehleModell('Schneide die Pausen aus meinem Video', 'mittel', da)).toBe('lc-qwen3.6-35b-a3b:latest');
-    expect(waehleModell('Benenne die Variable um', 'hoch', da)).toBe('lc-qwen3.6-35b-a3b:latest');
+describe('Automatische Modellwahl (Katalog: ein Modell pro Fenster und Aufwand)', () => {
+  const da = ['lc-qwen3.5-9b:latest', 'lc-qwen3.6-35b:latest', 'lc-qwen3-coder-30b:latest', 'lc-qwen3.6-35b-a3b:latest', 'qwen3-vl:8b'];
+  it('Chat: Niedrig/Mittel = 9B, Hoch/Max = 35B', () => {
+    expect(waehleModell('x', 'mittel', da, 'chat')).toBe('lc-qwen3.5-9b');
+    expect(waehleModell('x', 'max', da, 'chat')).toBe('lc-qwen3.6-35b');
   });
-  it('einfache Aufgaben bekommen das schnelle Modell', () => {
-    expect(waehleModell('Erstelle hallo.py, die Hallo ausgibt', 'mittel', da)).toBe('lc-qwen3.5-9b:latest');
-    expect(istSchwer('Was macht diese Funktion?', 'niedrig')).toBe(false);
+  it('Code: nur Code-Modelle', () => {
+    expect(waehleModell('x', 'niedrig', da, 'code')).toBe('lc-qwen3-coder-30b');
+    expect(waehleModell('x', 'hoch', da, 'code')).toBe('lc-qwen3.6-35b-a3b');
+    expect(waehleModell('x', 'mittel', da, 'code', 'qwen3-vl:8b')).toBe('lc-qwen3-coder-30b');
   });
-  it('Chat nimmt das große Modell nur bei Max, Fallbacks funktionieren', () => {
-    expect(waehleModell('Erkläre mir Blender', 'hoch', da, 'chat')).toBe('lc-qwen3.5-9b:latest');
-    expect(waehleModell('Erkläre mir Blender', 'max', da, 'chat')).toBe('lc-qwen3.6-35b-a3b:latest');
-    expect(waehleModell('Blender-Haus', 'mittel', ['lc-qwen3.5-9b:latest'])).toBe('lc-qwen3.5-9b:latest');
-    expect(waehleModell('x', 'mittel', ['qwen3-vl:8b'])).toBe('qwen3-vl:8b');
-    expect(waehleModell('x', 'mittel', [])).toBeNull();
+  it('Fallbacks', () => {
+    expect(waehleModell('x', 'max', ['lc-qwen3.5-9b:latest'], 'chat')).toBe('lc-qwen3.5-9b');
+    expect(waehleModell('x', 'mittel', [], 'chat')).toBeNull();
+    expect(waehleModell('x', 'mittel', ['qwen3-vl:8b'], 'code')).toBeNull();
   });
 });

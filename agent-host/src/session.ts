@@ -2,7 +2,9 @@
 import { query, type Query, type PermissionResult } from '@anthropic-ai/claude-agent-sdk';
 import { readFileSync, existsSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
-import { claudeEnv, TOOLS, LOCAL_PROMPT_APPEND } from './env.js';
+import { claudeEnv, TOOLS, LOCAL_PROMPT_APPEND, DATA_DIR } from './env.js';
+import { claudeProgramm } from './plattform.js';
+import { KATALOG } from './katalog.js';
 import { kontextVon, nurDiesesModell } from './system.js';
 import { airisTools } from './tools.js';
 import type { Aufwand, PermissionMode, ServerMsg } from './protocol.js';
@@ -30,7 +32,28 @@ function dauerlaufErlaubt(toolName: string, input: Record<string, unknown>, cwd:
 /** Skill-Werkzeuge, die nur lesen/ansehen – ohne Rückfrage erlaubt. */
 const LESEND = ['Skill', 'mcp__airis__programme_suchen', 'mcp__airis__blender_vorschau', 'mcp__airis__video_info', 'mcp__airis__video_einzelbilder', 'mcp__airis__web_suche', 'mcp__airis__webseite_lesen'];
 
-const DENKBUDGET: Record<Exclude<Aufwand, 'niedrig'>, number> = { mittel: 4096, hoch: 16384, max: 32768 };
+const DENKBUDGET: Record<Exclude<Aufwand, 'niedrig'>, number> = { mittel: KATALOG.code.mittel.denkBudget, hoch: KATALOG.code.hoch.denkBudget, max: KATALOG.code.max.denkBudget };
+let claudeExe: string | undefined | null = null;
+const claudePfad = () => (claudeExe === null ? (claudeExe = claudeProgramm(DATA_DIR)) : claudeExe);
+
+/** Unteragenten für den Code-Agenten: laufen mit DEMSELBEN Modell (kein zweites Modell im Grafikspeicher). */
+const UNTERAGENTEN = {
+  erkunder: {
+    description: 'Durchsucht und liest das Projekt (nur lesend) und fasst zusammen, wo was steht. Für Überblick, Fehlersuche, „wo wird X benutzt?“.',
+    prompt: 'Du bist ein Erkunder-Unteragent. Lies nur (Read, Glob, Grep), ändere nichts. Antworte mit einer knappen Zusammenfassung: relevante Dateien mit Zeilennummern und was dort passiert.',
+    tools: ['Read', 'Glob', 'Grep'], model: 'inherit',
+  },
+  tester: {
+    description: 'Führt Tests, Builds und Typprüfungen aus und meldet Fehler mit Ursache. Nach Änderungen benutzen.',
+    prompt: 'Du bist ein Tester-Unteragent. Finde die passenden Test-/Build-Befehle des Projekts (package.json, Makefile, pyproject …), führe sie aus und melde kurz: was lief, was schlug fehl, vermutete Ursache mit Datei:Zeile. Ändere keinen Code.',
+    tools: ['Read', 'Glob', 'Grep', 'Bash'], model: 'inherit',
+  },
+  pruefer: {
+    description: 'Prüft geänderten Code auf Fehler, Sicherheitslücken und Vereinfachungen (Code-Review), ohne selbst zu ändern.',
+    prompt: 'Du bist ein Prüfer-Unteragent (Code-Review). Lies die geänderten Dateien, suche echte Fehler (Logik, Grenzfälle, Sicherheit) und unnötige Komplexität. Antworte mit einer priorisierten Liste: Datei:Zeile – Problem – Vorschlag. Ändere nichts.',
+    tools: ['Read', 'Glob', 'Grep'], model: 'inherit',
+  },
+} as const;
 
 type Send = (m: ServerMsg) => void;
 interface Pending { resolve: (r: PermissionResult) => void; key: string; toolName: string; input: Record<string, unknown> }
@@ -57,6 +80,8 @@ export class SessionManager {
     const abort = new AbortController();
     // Skill-Tree: nur freie + aktive Skills (und ihre Werkzeuge) geben – kleine Modelle nicht überfordern
     const sk = fuerSitzung(opts.nurAeste);
+    // Unteragenten selbstständig: ab Aufwand „Mittel“ laut Katalog (Erkunder, Tester, Prüfer)
+    const mitUnteragenten = KATALOG.code[opts.effort ?? 'mittel'].unteragenten > 0;
     const q = query({
       prompt: opts.text + skillHinweis(opts.text, sk.skills),
       options: {
@@ -66,7 +91,8 @@ export class SessionManager {
         resume: opts.resume,
         permissionMode: opts.mode,
         allowedTools: [...READ_ONLY, ...LESEND],
-        tools: [...TOOLS, ...(sk.skills.length ? ['Skill'] : []), ...(sk.werkzeuge.has('Agent') ? ['Agent'] : [])],
+        tools: [...TOOLS, ...(sk.skills.length ? ['Skill'] : []), ...(sk.werkzeuge.has('Agent') || mitUnteragenten ? ['Agent'] : [])],
+        ...(mitUnteragenten ? { agents: UNTERAGENTEN as unknown as Record<string, { description: string; prompt: string; tools?: string[]; model?: 'inherit' }> } : {}),
         skills: sk.skills,
         strictMcpConfig: true,
         mcpServers: { airis: airisTools(() => opts.cwd, sk.werkzeuge) },
@@ -75,7 +101,7 @@ export class SessionManager {
         abortController: abort,
         maxTurns: 150,
         // Optional: claude.exe von einem kurzen Pfad starten (Windows-Pfadgrenze von 260 Zeichen)
-        ...(process.env.AIRIS_CLAUDE_EXE ? { pathToClaudeCodeExecutable: process.env.AIRIS_CLAUDE_EXE } : {}),
+        ...(claudePfad() ? { pathToClaudeCodeExecutable: claudePfad() } : {}),
         // Aufwand → Denkbudget (Ollama reicht das als „think“ an qwen3.x weiter; niedrig = gar nicht denken)
         ...(opts.effort === 'niedrig' ? { thinking: { type: 'disabled' as const } }
           : opts.effort ? { maxThinkingTokens: DENKBUDGET[opts.effort] } : {}),

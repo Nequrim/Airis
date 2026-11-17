@@ -1,0 +1,213 @@
+// Einrichtungs-Assistent: prüft nach der Installation Treiber, Programme, Werkzeuge und Modelle und richtet sie
+// mit Zustimmung des Nutzers ein (jeder Schritt per Knopf; Systemänderungen unter Linux über pkexec mit eigenem Passwortdialog).
+import { EventEmitter } from 'node:events';
+import { execFile, spawn } from 'node:child_process';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { DATA_DIR, OLLAMA } from './env.js';
+import { WIN, LINUX } from './plattform.js';
+import { ladeDatei, bildStatus, installiere as bildInstallieren, bildEvents } from './bildki.js';
+import { installiert as werkzeugDa, installiere as werkzeugInstallieren, werkzeugStaende, werkzeugEvents } from './werkzeuge.js';
+import { tonInstallieren, stimmenBereit, musikBereit, tonEvents } from './anime/ton.js';
+import { trainingInstallieren, trainingStand, trainingEvents } from './anime/training.js';
+import { hatNvidia } from './plattform.js';
+import { PAKETE, paketBereit, paketLaden, paketStaende, modellEvents, type ModellPaket } from './modelle.js';
+import { ollamaPull, pullStaende, einstellungsEvents } from './einstellungen.js';
+import { hardware, gpuEinstellung, scanne, plan } from './hardware.js';
+import { modellVorschlag, sichtbareKarten } from './hardwareLogik.js';
+import { ALLE_SPRACHMODELLE, downloadGb } from './katalog.js';
+import { ollamaUmgebung, variantenPruefen } from './system.js';
+import type { EinrichtungPunkt, EinrichtungStand } from './protocol.js';
+
+export const einrichtungEvents = new EventEmitter();
+const MERKER = join(DATA_DIR, 'einrichtung.json');
+const melde = () => einrichtungEvents.emit('aenderung');
+
+let ollamaLaeuft = false, ollamaVersion = '';
+async function pruefeOllama() {
+  try { const v = await (await fetch(`${OLLAMA}/api/version`, { signal: AbortSignal.timeout(15_000) })).json() as { version: string }; ollamaLaeuft = true; ollamaVersion = v.version; }
+  catch { ollamaLaeuft = false; }
+}
+let modellNamen = new Set<string>();
+async function pruefeModelle() {
+  try { const j = await (await fetch(`${OLLAMA}/api/tags`, { signal: AbortSignal.timeout(15_000) })).json() as { models: { name: string }[] }; modellNamen = new Set(j.models.flatMap((m) => [m.name, m.name.replace(/:latest$/, '')])); } catch { /* Ollama aus */ }
+}
+const hatBefehl = (b: string) => new Promise<boolean>((ok) => execFile(WIN ? 'where' : 'which', [b], { windowsHide: true }, (e) => ok(!e)));
+
+const laufend = new Map<string, { text: string; fehler?: string }>();
+let befehle: Record<string, boolean> = {};
+
+/** Linux: Root-Befehle über pkexec (grafischer Passwortdialog – das Passwort gibt der Nutzer selbst ein). */
+function alsRoot(skript: string): Promise<void> {
+  return new Promise((ok, fehler) => {
+    const p = spawn('pkexec', ['sh', '-c', skript], { stdio: ['ignore', 'pipe', 'pipe'] });
+    let aus = '';
+    p.stdout.on('data', (d) => { aus = (aus + d).slice(-4000); }); p.stderr.on('data', (d) => { aus = (aus + d).slice(-4000); });
+    p.on('error', fehler);
+    p.on('exit', (c) => (c === 0 ? ok() : fehler(new Error(c === 126 || c === 127 ? 'Abgebrochen (Passwortdialog geschlossen).' : `Fehlgeschlagen (Code ${c}): ${aus.split('\n').slice(-4).join(' ')}`))));
+  });
+}
+
+/** Ollama-Dienst (Linux) passend zur GPU-Einstellung: Vulkan für AMD (z. B. RX 580), Flash Attention, kleiner KV-Cache, sichtbare Karten. */
+export function ollamaOverride(): string {
+  const p = plan();
+  const env = { OLLAMA_VULKAN: '1', OLLAMA_FLASH_ATTENTION: '1', OLLAMA_KV_CACHE_TYPE: 'q8_0', ...(p.hauptKarten.length ? sichtbareKarten(p.hauptKarten) : {}) };
+  return ['[Service]', ...Object.entries(env).map(([k, v]) => `Environment="${k}=${v}"`), ''].join('\n');
+}
+const OVERRIDE_DATEI = '/etc/systemd/system/ollama.service.d/airis.conf';
+const overrideAktuell = () => { try { return readFileSync(OVERRIDE_DATEI, 'utf8') === ollamaOverride(); } catch { return false; } };
+
+export function einrichtungStand(): EinrichtungStand {
+  const hw = hardware();
+  const punkte: EinrichtungPunkt[] = [];
+  const st = (id: string, ok: boolean): Pick<EinrichtungPunkt, 'status' | 'text'> => {
+    const l = laufend.get(id);
+    if (l && !l.fehler) return { status: 'laeuft', text: l.text };
+    if (l?.fehler) return { status: 'fehler', text: l.fehler };
+    return { status: ok ? 'ok' : 'fehlt' };
+  };
+  // --- System / Treiber ---
+  punkte.push({ id: 'ollama', gruppe: 'system', name: 'Ollama', zweck: 'Läuft die Sprachmodelle lokal', empfohlen: true, ...st('ollama', ollamaLaeuft), ...(ollamaLaeuft ? { text: `Version ${ollamaVersion}` } : {}) });
+  if (WIN) {
+    const nv = hw?.gpus.find((g) => g.hersteller === 'nvidia');
+    const alt = nv?.treiber && Number(nv.treiber.split('.')[0]) < 570;
+    if (nv) punkte.push({ id: 'treiber', gruppe: 'system', name: `NVIDIA-Treiber (${nv.treiber ?? '?'})`, zweck: 'Für CUDA/Vulkan der Bild-, Video- und Sprach-KI', empfohlen: true, status: alt ? 'manuell' : 'ok', text: alt ? 'Veraltet – bitte über die NVIDIA-App aktualisieren' : 'Aktuell genug', link: 'https://www.nvidia.com/de-de/software/nvidia-app/' });
+    const tempo = ollamaUmgebung('OLLAMA_FLASH_ATTENTION') === '1' && /^q(8|4)_0$/i.test(ollamaUmgebung('OLLAMA_KV_CACHE_TYPE') ?? '');
+    punkte.push({ id: 'ollama-tempo', gruppe: 'system', name: 'Ollama-Tempo', zweck: 'Flash Attention + kleiner KV-Cache: doppelter Kontext im Grafikspeicher', empfohlen: true, ...st('ollama-tempo', tempo) });
+  }
+  if (LINUX) {
+    const amd = hw?.gpus.some((g) => g.hersteller === 'amd');
+    punkte.push({ id: 'vulkan', gruppe: 'system', name: 'Vulkan-Treiber (Mesa)', zweck: amd ? 'Damit Ollama und die Bild-KI deine AMD-Karten nutzen' : 'Grafikkarten-Schnittstelle für Bild-/Video-KI', empfohlen: true, ...st('vulkan', !!befehle.vulkaninfo && (hw?.gpus.length ?? 0) > 0) });
+    punkte.push({ id: 'ollama-dienst', gruppe: 'system', name: 'Ollama für deine Grafikkarten', zweck: `Vulkan an, Flash Attention, Karten ${plan().hauptKarten.join(', ') || '–'} (${gpuEinstellung().modus === 'zusammen' ? 'zusammen wie eine GPU' : 'Aufgaben verteilt'})`, empfohlen: true, ...st('ollama-dienst', overrideAktuell()) });
+    punkte.push({ id: 'pakete', gruppe: 'system', name: 'Systemprogramme', zweck: 'ffmpeg, ripgrep, GitHub CLI (Updates), zenity (Dialoge)', empfohlen: true, ...st('pakete', ['ffmpeg', 'rg', 'gh', 'zenity'].every((b) => befehle[b])) });
+  }
+  // --- Sprachmodelle (Vorschlag nach Hardware) ---
+  const vorschlag = hw ? modellVorschlag(hw, gpuEinstellung()).modelle : ALLE_SPRACHMODELLE.slice(0, 1);
+  for (const m of ALLE_SPRACHMODELLE) {
+    const da = modellNamen.has(m.quelle) || modellNamen.has(m.variante);
+    const pull = pullStaende().find((x) => x.tag === m.quelle);
+    punkte.push({ id: `llm:${m.quelle}`, gruppe: 'modell', name: m.name, zweck: `${m.code ? 'Code-Fenster' : 'Chat-Fenster'}${downloadGb(m, [...modellNamen]) === 0 ? ' · teilt die Gewichte mit einem vorhandenen Modell' : ''}`, gb: downloadGb(m, [...modellNamen]), empfohlen: vorschlag.includes(m),
+      status: da ? 'ok' : pull?.laeuft ? 'laeuft' : pull?.fehler ? 'fehler' : 'fehlt', text: pull?.laeuft ? pull.text : pull?.fehler, geladen: pull?.geladen, gesamt: pull?.gesamt });
+  }
+  // --- Bild/Video ---
+  const b = bildStatus();
+  punkte.push({ id: 'bild', gruppe: 'modell', name: 'Bild-KI (Z-Image Turbo)', zweck: 'Bilder – Stufe Niedrig/Mittel', gb: 9, empfohlen: true, ...st('bild', b.installiert), ...(b.installation.laeuft ? { status: 'laeuft' as const, text: b.installation.datei, geladen: b.installation.geladen, gesamt: b.installation.gesamt } : {}) });
+  punkte.push({ id: 'video', gruppe: 'modell', name: 'Video-KI (Wan 2.2 5B)', zweck: 'Videos – Stufe Niedrig/Mittel', gb: 11, empfohlen: true, ...st('video', b.video.installiert) });
+  for (const p of paketStaende()) {
+    punkte.push({ id: `paket:${p.id}`, gruppe: 'modell', name: p.name, zweck: p.zweck, gb: p.gb, empfohlen: p.id === 'flux2' || p.id === 'seedvr2' || p.id === 'ltx',
+      status: p.bereit ? 'ok' : p.laeuft ? 'laeuft' : p.fehler ? 'fehler' : 'fehlt', text: p.laeuft ? p.datei : p.fehler, geladen: p.geladen, gesamt: p.gesamt });
+  }
+  // --- Werkzeuge ---
+  const w = werkzeugStaende();
+  for (const id of ['ffmpeg', 'whisper', 'blender'] as const) {
+    const x = w[id];
+    punkte.push({ id: `werkzeug:${id}`, gruppe: 'werkzeug', name: { ffmpeg: 'ffmpeg (Videoschnitt)', whisper: 'Spracherkennung (Whisper)', blender: 'Blender (3D)' }[id], zweck: { ffmpeg: 'Videos schneiden, zusammenfügen', whisper: 'Untertitel, Diktat', blender: '3D-Modelle' }[id], gb: x.gb, empfohlen: id !== 'blender',
+      status: x.installiert ? 'ok' : x.laeuft ? 'laeuft' : x.fehler ? 'fehler' : 'fehlt', text: x.laeuft ? x.text : x.fehler, geladen: x.geladen, gesamt: x.gesamt });
+  }
+  punkte.push({ id: 'ton:stimmen', gruppe: 'werkzeug', name: 'Stimmen (Qwen3-TTS)', zweck: 'Vorlesen im Chat, Anime-Stimmen', gb: 8, empfohlen: true, ...st('ton:stimmen', stimmenBereit()) });
+  punkte.push({ id: 'ton:musik', gruppe: 'werkzeug', name: 'Musik (ACE-Step)', zweck: 'Anime-Musik', gb: 6, empfohlen: false, ...st('ton:musik', musikBereit()) });
+  if (hatNvidia()) {
+    const t = trainingStand();
+    punkte.push({ id: 'training', gruppe: 'werkzeug', name: 'Training (musubi-tuner)', zweck: 'Eigene Figuren/Stile als LoRA trainieren (NVIDIA)', gb: 20, empfohlen: false,
+      status: t.bereit ? 'ok' : t.installiertLaeuft ? 'laeuft' : t.fehler ? 'fehler' : 'fehlt', text: t.installiertLaeuft ? t.text : t.fehler });
+  }
+  let erledigt = false;
+  try { erledigt = JSON.parse(readFileSync(MERKER, 'utf8')).erledigt === true; } catch { /* erster Start */ }
+  return { punkte, erledigt, laeuft: [...laufend.values()].some((l) => !l.fehler) || punkte.some((p) => p.status === 'laeuft') };
+}
+
+async function ausfuehren(id: string) {
+  laufend.set(id, { text: 'Startet …' }); melde();
+  const text = (t: string) => { laufend.set(id, { text: t }); melde(); };
+  try {
+    if (id === 'ollama') {
+      if (WIN) {
+        const ziel = join(DATA_DIR, 'downloads', 'OllamaSetup.exe');
+        mkdirSync(join(DATA_DIR, 'downloads'), { recursive: true });
+        await ladeDatei('https://ollama.com/download/OllamaSetup.exe', ziel, (g, t) => text(`Lade Ollama … ${t ? Math.round((g / t) * 100) : 0} %`));
+        text('Installiert Ollama …');
+        await new Promise<void>((ok, f) => { const p = spawn(ziel, ['/VERYSILENT', '/NORESTART', '/SUPPRESSMSGBOXES'], { windowsHide: true }); p.on('exit', (c) => (c === 0 ? ok() : f(new Error(`Installer-Code ${c}`)))); p.on('error', f); });
+      } else {
+        text('Installiert Ollama (Passwortdialog) …');
+        await alsRoot('curl -fsSL https://ollama.com/install.sh | sh');
+      }
+      for (let i = 0; i < 30 && !ollamaLaeuft; i++) { await new Promise((r) => setTimeout(r, 1000)); await pruefeOllama(); }
+    } else if (id === 'ollama-tempo' && WIN) {
+      for (const [k, v] of [['OLLAMA_FLASH_ATTENTION', '1'], ['OLLAMA_KV_CACHE_TYPE', 'q8_0']]) await new Promise<void>((ok, f) => execFile('setx', [k, v], { windowsHide: true }, (e) => (e ? f(e) : ok())));
+      laufend.set(id, { text: '', fehler: 'Gesetzt – bitte Ollama einmal beenden (Symbol unten rechts) und neu starten.' }); melde(); return;
+    } else if (id === 'vulkan') {
+      text('Installiert Mesa-Vulkan (Passwortdialog) …');
+      await alsRoot('apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y mesa-vulkan-drivers vulkan-tools libvulkan1');
+      await scanne();
+    } else if (id === 'ollama-dienst') {
+      text('Richtet den Ollama-Dienst ein (Passwortdialog) …');
+      const inhalt = ollamaOverride().replace(/'/g, `'"'"'`);
+      await alsRoot(`mkdir -p /etc/systemd/system/ollama.service.d && printf '%s' '${inhalt}' > ${OVERRIDE_DATEI} && systemctl daemon-reload && systemctl restart ollama`);
+    } else if (id === 'pakete') {
+      text('Installiert Systemprogramme (Passwortdialog) …');
+      await alsRoot('apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y ffmpeg ripgrep gh zenity');
+    } else if (id.startsWith('llm:')) {
+      const quelle = id.slice(4);
+      laufend.delete(id); melde();
+      const f = await ollamaPull(quelle, 'einrichtung', async () => { variantenPruefen(); });
+      if (f) throw new Error(f);
+    } else if (id === 'bild' || id === 'video') {
+      laufend.delete(id); melde();
+      await bildInstallieren(id);
+      const s = bildStatus();
+      if (id === 'bild' ? !s.installiert : !s.video.installiert) throw new Error(s.installation.fehler || 'nicht vollständig');
+    } else if (id.startsWith('paket:')) {
+      const p = id.slice(6) as ModellPaket;
+      if (!PAKETE[p]) throw new Error('Unbekanntes Paket');
+      laufend.delete(id); melde();
+      paketLaden(p);
+      while (paketStaende().find((x) => x.id === p)?.laeuft) await new Promise((r) => setTimeout(r, 1500));
+      if (!paketBereit(p)) throw new Error(paketStaende().find((x) => x.id === p)?.fehler ?? 'nicht vollständig');
+    } else if (id.startsWith('werkzeug:')) {
+      const w = id.slice(9) as 'ffmpeg' | 'whisper' | 'blender';
+      laufend.delete(id); melde();
+      await werkzeugInstallieren(w);
+      if (!werkzeugDa(w)) throw new Error(werkzeugStaende()[w].fehler ?? 'nicht vollständig');
+    } else if (id === 'training') {
+      laufend.delete(id); melde();
+      await trainingInstallieren();
+      const t = trainingStand();
+      if (!t.bereit) throw new Error(t.fehler ?? 'nicht vollständig');
+    } else if (id.startsWith('ton:')) {
+      text('Richtet die Python-Umgebung ein (mehrere GB) …');
+      await tonInstallieren(id.slice(4) as 'stimmen' | 'musik');
+    } else throw new Error(`Unbekannter Schritt ${id}`);
+    laufend.delete(id);
+  } catch (e) {
+    laufend.set(id, { text: '', fehler: String((e as Error).message) });
+  } finally {
+    await aktualisieren();
+  }
+}
+
+let kette: Promise<void> = Promise.resolve();
+/** Einen Schritt (id) oder „alles“ (optionen.ids = Liste) nacheinander ausführen – Downloads blockieren sich nicht gegenseitig. */
+export async function einrichtungSchritt(schritt: string, optionen?: Record<string, unknown>) {
+  if (schritt === 'fertig') { writeFileSync(MERKER, JSON.stringify({ erledigt: true, zeit: Date.now() })); melde(); return; }
+  if (schritt === 'pruefen') { await scanne(); await aktualisieren(); return; }
+  const ids = schritt === 'alles' ? (Array.isArray(optionen?.ids) ? (optionen!.ids as string[]) : []) : [schritt];
+  for (const id of ids) { laufend.set(id, { text: 'Wartet …' }); }
+  melde();
+  for (const id of ids) kette = kette.then(() => ausfuehren(id));
+  await kette;
+}
+
+async function aktualisieren() {
+  await Promise.all([pruefeOllama(), pruefeModelle()]);
+  if (LINUX) befehle = Object.fromEntries(await Promise.all(['vulkaninfo', 'ffmpeg', 'rg', 'gh', 'zenity'].map(async (b) => [b, await hatBefehl(b)] as const)));
+  melde();
+}
+void aktualisieren();
+// Ollama kann beim Start kurz beschäftigt sein (Varianten anlegen) – solange nicht erreichbar, regelmäßig neu prüfen
+setInterval(() => { if (!ollamaLaeuft || !modellNamen.size) void aktualisieren(); }, 10_000).unref();
+// Fortschritt aller Installer zusammenführen (gedrosselt), damit Assistent und Downloads-Seite live mitlaufen
+let drossel: NodeJS.Timeout | undefined;
+const gedrosselt = () => { if (!drossel) drossel = setTimeout(() => { drossel = undefined; melde(); }, 500); };
+for (const e of [einstellungsEvents, bildEvents, modellEvents, werkzeugEvents, trainingEvents, tonEvents]) for (const n of ['aenderung', 'status', 'pull', 'modelle', 'stand']) e.on(n, gedrosselt);
+einstellungsEvents.on('modelle', () => void pruefeModelle().then(melde));
+setInterval(() => { if ([...laufend.values()].some((l) => !l.fehler)) melde(); }, 1500).unref();

@@ -113,7 +113,7 @@ export async function videoMit(modell: VideoModell, a: VideoAuftrag): Promise<st
 export async function hochskalieren(eingabe: string, ausgabe: string, faktor = 2, fps = 24): Promise<string> {
   if (!paketBereit('seedvr2')) throw new Error('SeedVR2 ist noch nicht geladen.');
   const istVideo = /\.(mp4|webm|mov|mkv|avi)$/i.test(eingabe);
-  const basis = ['-M', 'vid_upscale', '--diffusion-model', dateiPfad('seedvr2', 'diffusion'), '--vae', dateiPfad('seedvr2', 'vae'), '--upscale-factor', String(faktor), '-s', '42'];
+  const basis = ['-M', 'vid_upscale', '--diffusion-model', dateiPfad('seedvr2', 'diffusion'), '--vae', dateiPfad('seedvr2', 'vae'), '--upscale-factor', String(faktor), '-s', '42', '--vae-tiling', '--offload-to-cpu'];
   if (!istVideo) {
     const ziel = mitEndung(ausgabe, '.png');
     return fuehreAus(exe(), [...basis, '-i', eingabe, '-o', ziel], ziel, 1, 'Hochskalieren');

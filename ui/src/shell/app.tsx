@@ -3,8 +3,12 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import type { SkillAnsicht, Werkzeug, WerkzeugStand, Alles18Stand, LoraInfo, Artefakt, Aufwand, BildStatus, ChatInfo, Einstellungen, GalerieBild, ModelInfo, PullStand, SessionInfo, StatusInfo } from '../../../agent-host/src/protocol';
 import { socket } from '../lib/socket';
 import { useUi } from '../lib/ui';
+import { erlaubtIn } from '../../../agent-host/src/katalog';
 
-export type Modus = 'chat' | 'code' | 'bilder' | 'schnitt' | 'anime';
+export type Modus = 'chat' | 'code' | 'bilder';
+const MODI_GUELTIG: Modus[] = ['chat', 'code', 'bilder'];
+/** Gespeicherter Modus aus älteren Versionen (Schnitt/Anime gibt es nicht mehr – läuft jetzt über den Chat) → Chat. */
+export const gueltigerModus = (m: unknown): Modus => (MODI_GUELTIG.includes(m as Modus) ? (m as Modus) : 'chat');
 export type Bereich = 'kid' | 'vorschau' | 'einstellungen' | 'artefakte' | 'skills' | null;
 /** Etwas, das in das Eingabefeld eines Modus übernommen werden soll (z. B. Bild aus der Galerie). */
 export interface Einfuegen { ziel: 'chat' | 'code' | 'bilder'; text?: string; bild?: string; n: number }
@@ -17,7 +21,7 @@ interface AppKontext {
   modus: Modus; setModus: (m: Modus) => void;
   bereich: Bereich; setBereich: (b: Bereich) => void;
   seitenleiste: boolean; setSeitenleiste: (b: boolean) => void;
-  verbunden: boolean; models: ModelInfo[]; status?: StatusInfo;
+  verbunden: boolean; models: ModelInfo[]; modelleGeladen: boolean; status?: StatusInfo;
   modell: (m: Modus) => string; setModell: (m: Modus, name: string) => void;
   aufwand: (m: Modus) => Aufwand; setAufwand: (m: Modus, a: Aufwand) => void;
   projekte: string[]; projekt?: string; setProjekt: (p?: string) => void;
@@ -42,11 +46,12 @@ const Ctx = createContext<AppKontext>(null!);
 export const useApp = () => useContext(Ctx);
 
 export function AppProvider({ children }: { children: ReactNode }) {
-  const [modus, setModusRoh] = useState<Modus>(() => lies('airis.modus', 'code'));
+  const [modus, setModusRoh] = useState<Modus>(() => gueltigerModus(lies('airis.modus', 'chat')));
   const [bereich, setBereich] = useState<Bereich>(null);
   const [seitenleiste, setSeitenleiste] = useState(() => lies('airis.seitenleiste', true));
   const [verbunden, setVerbunden] = useState(false);
   const [models, setModels] = useState<ModelInfo[]>([]);
+  const [modelleGeladen, setModelleGeladen] = useState(false);
   const [status, setStatus] = useState<StatusInfo>();
   const [modelle, setModelle] = useState<Record<string, string>>(() => lies('airis.modelle', { code: lies('lc.model', '') }));
   const [aufwaende, setAufwaende] = useState<Record<string, Aufwand>>(() => lies('airis.aufwand', { chat: 'mittel', code: 'mittel' }));
@@ -85,7 +90,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     });
     const off = socket.on((m) => {
       switch (m.type) {
-        case 'models': setModels(m.models); break;
+        case 'models': setModels(m.models); setModelleGeladen(true); break;
         case 'projects':
           setProjekte(m.projects);
           if (m.selected) setProjekt(m.selected);
@@ -115,12 +120,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
     return () => { off(); offConn(); clearInterval(t); };
   }, [setProjekt, ui]);
 
-  // Ungültig gewordenes Modell → Empfehlung
+  // Standard ist „Automatisch“ (= Katalog: ein Modell pro Aufwand-Stufe). Ein gewähltes Modell bleibt nur, wenn es
+  // noch existiert und im Fenster erlaubt ist (Code: nur Code-Modelle).
   const modell = useCallback((m: Modus) => {
     const w = modelle[m];
-    if (w === 'auto' && models.length) return 'auto';
-    if (w && models.some((x) => x.name === w)) return w;
-    return models.find((x) => x.recommended === 'default')?.name ?? models[0]?.name ?? '';
+    if (w && w !== 'auto' && models.some((x) => x.name === w) && (m === 'bilder' || erlaubtIn(m, w))) return w;
+    return 'auto';
   }, [modelle, models]);
   const setModell = useCallback((m: Modus, name: string) => setModelle((x) => { const n = { ...x, [m]: name }; schreib('airis.modelle', n); return n; }), []);
   const aufwand = useCallback((m: Modus) => aufwaende[m] ?? 'mittel', [aufwaende]);
@@ -134,8 +139,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   const titel = useMemo(() => {
     if (bereich) return { kid: 'AIRIS-KID', vorschau: 'Vorschau & Prozesse', einstellungen: 'Einstellungen', artefakte: 'Artefakte', skills: 'Skill-Tree' }[bereich];
-    if (modus === 'schnitt') return 'Videoschnitt';
-    if (modus === 'anime') return 'Anime-Studio';
     if (modus === 'chat') return chats.find((c) => c.id === chatAktiv)?.titel ?? 'Neuer Chat';
     if (modus === 'code') return (projekt && sitzungen[projekt]?.find((s) => s.sessionId === codeAktiv)?.title) || (projekt ? projekt.split(/[\\/]/).pop()! : 'Code');
     return 'Bilder';
@@ -146,7 +149,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const sichtbareBilder = useMemo(() => (einst.erwachsen ? bilder : bilder.filter((b) => !b.erwachsen)), [bilder, einst.erwachsen]);
 
   const wert: AppKontext = {
-    modus, setModus, bereich, setBereich, seitenleiste, setSeitenleiste, verbunden, models, status,
+    modus, setModus, bereich, setBereich, seitenleiste, setSeitenleiste, verbunden, models, modelleGeladen, status,
     modell, setModell, aufwand, setAufwand, projekte, projekt, setProjekt, sitzungen, codeAktiv, setCodeAktiv,
     chats, chatAktiv, setChatAktiv, bilder: sichtbareBilder, bildStatus, artefakte, einfuegen, schickeAn, maxTps, meldeTps, titel,
     einst, erwachsen: einst.erwachsen, bestaetigt: einst.bestaetigt, setzeErwachsen, modelle18, pulls,

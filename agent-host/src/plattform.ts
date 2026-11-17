@@ -1,6 +1,7 @@
 // Plattform-Unterschiede Windows ↔ Linux an einer Stelle (Pfade, Archive, Dialoge, Wachhalten, Ordner zeigen).
 import { execFile, execFileSync, spawn, type ChildProcess } from 'node:child_process';
-import { existsSync, mkdirSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
+import { gunzipSync } from 'node:zlib';
 import { delimiter, dirname, join } from 'node:path';
 
 export const WIN = process.platform === 'win32';
@@ -76,4 +77,20 @@ export function hatNvidia(): boolean {
 }
 
 /** PATH-Liste zusammensetzen. */
+/** Linux: das gepackt mitgelieferte Claude-Programm einmalig nach ~/.airis/bin entpacken (AppImage-kompatibel). */
+export function claudeProgramm(datenOrdner: string): string | undefined {
+  if (process.env.AIRIS_CLAUDE_EXE) return process.env.AIRIS_CLAUDE_EXE;
+  if (WIN) return undefined;
+  const gz = join(dirname(process.argv[1] ?? ''), 'claude.gz');
+  if (!existsSync(gz)) return undefined;
+  const groesse = statSync(gz).size;
+  const ziel = join(datenOrdner, 'bin', `claude-${groesse}`);
+  if (!existsSync(ziel)) {
+    mkdirSync(dirname(ziel), { recursive: true });
+    writeFileSync(`${ziel}.teil`, gunzipSync(readFileSync(gz)), { mode: 0o755 });
+    renameSync(`${ziel}.teil`, ziel);
+  }
+  return ziel;
+}
+
 export const pfadListe = (...teile: string[]) => teile.filter(Boolean).join(PFAD_TRENNER);

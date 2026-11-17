@@ -1,5 +1,6 @@
 // Bilder-Modus: Bild aus Text (Serien mit Seeds), Galerie, große Ansicht, an Chat/Code schicken.
 import { useEffect, useRef, useState } from 'react';
+import { BILD_KATALOG, BILD_NAMEN } from '../../../agent-host/src/katalog';
 import type { GalerieBild } from '../../../agent-host/src/protocol';
 import { socket } from '../lib/socket';
 import { useApp, dateiUrl, vor } from '../shell/app';
@@ -36,7 +37,10 @@ export function BilderTab() {
   const [art, setArt] = useState<'bild' | 'video'>('bild');
   const [vFormat, setVFormat] = useState('16:9');
   const [sekunden, setSekunden] = useState(4);
-  const [team, setTeam] = useState<'schnell' | 'team' | 'beste'>('team');
+  // KI-Team (mehrere Modelle + Jury) ist ein eigener Schalter, standardmäßig aus – sonst arbeitet pro Aufwand-Stufe genau EIN Bildmodell
+  const [kiTeam, setKiTeam] = useState(false);
+  const aufwand = app.aufwand('bilder');
+  const team = kiTeam ? (aufwand === 'max' ? 'beste' as const : 'team' as const) : undefined;
   const [anime, setAnime] = useState(false);
   const [startbild, setStartbild] = useState<string | null>(null);
   const [bearbeiten, setBearbeiten] = useState<string | null>(null);
@@ -58,13 +62,13 @@ export function BilderTab() {
     if (art === 'video') {
       const vf = VIDEO_FORMATE.find((x) => x.id === vFormat) ?? VIDEO_FORMATE[0];
       setLaufFormat({ b: vf.b, h: vf.h, video: true });
-      socket.send({ type: 'videoSerie', prompt: p.trim(), anzahl: Math.min(n, 4), breite: vf.b, hoehe: vf.h, frames: Math.round(sekunden * 24) + 1, sekunden, fps: 24, team, anime, seed: s ?? (seed.trim() ? Number(seed) : undefined), startbild: startbild ?? undefined });
+      socket.send({ type: 'videoSerie', prompt: p.trim(), anzahl: Math.min(n, 4), breite: vf.b, hoehe: vf.h, frames: Math.round(sekunden * 24) + 1, sekunden, fps: 24, team, aufwand: kiTeam ? undefined : aufwand, anime, seed: s ?? (seed.trim() ? Number(seed) : undefined), startbild: startbild ?? undefined });
       return;
     }
     const fm = FORMATE.find((x) => x.id === f) ?? FORMATE[0];
     const quelle = bearbeiten ? app.bilder.find((b) => b.datei === bearbeiten) : undefined;
     setLaufFormat({ b: quelle?.breite ?? fm.b, h: quelle?.hoehe ?? fm.h, video: false });
-    socket.send({ type: 'bildSerie', prompt: p.trim(), anzahl: n, breite: quelle?.breite ?? fm.b, hoehe: quelle?.hoehe ?? fm.h, schritte: bearbeiten ? Math.max(schritte, 12) : schritte, seed: s ?? (seed.trim() ? Number(seed) : undefined), startbild: bearbeiten ?? undefined, staerke: bearbeiten ? staerke : undefined, team, anime });
+    socket.send({ type: 'bildSerie', prompt: p.trim(), anzahl: n, breite: quelle?.breite ?? fm.b, hoehe: quelle?.hoehe ?? fm.h, schritte: bearbeiten ? Math.max(schritte, 12) : schritte, seed: s ?? (seed.trim() ? Number(seed) : undefined), startbild: bearbeiten ?? undefined, staerke: bearbeiten ? staerke : undefined, team, aufwand: kiTeam || bearbeiten ? undefined : aufwand, anime });
   };
   const wiederverwenden = (b: GalerieBild) => {
     setPrompt(b.prompt);
@@ -210,11 +214,15 @@ export function BilderTab() {
                 ))}
               </div>
               </>}
-              <div className="flex items-center gap-0.5 bg-bg/60 rounded-lg p-0.5" title="KI-Team: mehrere KIs erzeugen Varianten, eine Jury-KI wählt die beste und verbessert sie">
-                {([['schnell', 'Schnell', '1 Modell'], ['team', 'Team', 'mehrere KIs + Jury'], ['beste', 'Beste', 'alle KIs ×2, Korrektur, Hochskalieren']] as const).map(([id, name, info]) => (
-                  <button key={id} title={info} onClick={() => setTeam(id)} className={`segment !h-7 !px-2 ${team === id ? 'segment-an' : ''}`}><span className="text-[11.5px]">{id === 'team' ? '✦ ' : ''}{name}</span></button>
-                ))}
+              <div className="flex items-center gap-0.5 bg-bg/60 rounded-lg p-0.5" title="Aufwand: pro Stufe genau ein Bildmodell – Max = Spitzenmodell + Hochskalieren">
+                {(['niedrig', 'mittel', 'hoch', 'max'] as const).map((a) => {
+                  const st = BILD_KATALOG[a];
+                  const name = art === 'video' ? BILD_NAMEN[st.video] : `${BILD_NAMEN[anime ? st.animeBild : st.bild]}${st.hochskalieren ? ' + SeedVR2' : ''}`;
+                  return <button key={a} title={name} onClick={() => app.setAufwand('bilder', a)} className={`segment !h-7 !px-2 ${aufwand === a && !kiTeam ? 'segment-an' : ''}`}><span className="text-[11.5px]">{a[0].toUpperCase() + a.slice(1)}</span></button>;
+                })}
               </div>
+              <span className="klein">{kiTeam ? 'KI-Team' : art === 'video' ? BILD_NAMEN[BILD_KATALOG[aufwand].video] : BILD_NAMEN[anime ? BILD_KATALOG[aufwand].animeBild : BILD_KATALOG[aufwand].bild]}</span>
+              <button className={`chip ${kiTeam ? '!text-accent' : ''}`} title="KI-Team: mehrere Bildmodelle erzeugen Varianten, eine Jury-KI wählt die beste (langsamer)" onClick={() => setKiTeam((x) => !x)}>✦ KI-Team {kiTeam ? 'an' : 'aus'}</button>
               <button className={`chip ${anime ? '!text-accent' : ''}`} title="Anime-Stil: Anime-Spezialist zuerst, Regie schreibt Anime-Tags" onClick={() => setAnime((a) => !a)}>{anime ? '🌸 Anime an' : '🌸 Anime'}</button>
               <label className="chip" title="Anzahl (Serie mit verschiedenen Seeds)">Anzahl
                 <select value={anzahl} onChange={(e) => setAnzahl(+e.target.value)} className="bg-transparent text-fg outline-none">{(art === 'video' ? [1, 2, 3, 4] : [1, 2, 3, 4, 6, 8]).map((n) => <option key={n} className="bg-panel">{n}</option>)}</select>

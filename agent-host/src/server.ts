@@ -6,15 +6,21 @@ import { basename } from 'node:path';
 import { chatListe, chatVerlauf, chatSenden, chatStopp, chatUmbenennen, chatLoeschen } from './chat.js';
 import { fakten, vergiss, vergissAlles } from './gedaechtnis.js';
 import { bilderListe, bildSerie, videoSerie, bildLoeschen, warteschlange, galerieEvents, artefakteListe } from './galerie.js';
-import { einstellungen, setzeErwachsen, setzeKontext, einstellungsEvents, modelle18Stand, stelle18Bereit, ladeModell, pullStaende, ladeAlles18, alles18Stand } from './einstellungen.js';
-import { AUTO, waehleModell } from './modellwahl.js';
+import { einstellungen, setzeErwachsen, setzeKontext, einstellungsEvents, modelle18Stand, stelle18Bereit, ladeModell, ollamaPull, pullAbbrechen, pullStaende, ladeAlles18, alles18Stand } from './einstellungen.js';
+import { AUTO, waehleMitFehlend } from './modellwahl.js';
+import type { Aufwand } from './protocol.js';
 import { lorasListe, loraHinzufuegen, loraAendern, loraLoeschen, loraEvents } from './loras.js';
 import { skillBaum, setzeSkill, skillAnleitung, skillEvents } from './skilltree.js';
-import { installiere as werkzeugInstallieren, werkzeugStaende, werkzeugEvents } from './werkzeuge.js';
-import { diktat, zeitleiste } from './video.js';
+import { installiere as werkzeugInstallieren, werkzeugStaende, werkzeugEvents, werkzeugAbbrechen } from './werkzeuge.js';
+import { diktat } from './video.js';
 import { selbsttest } from './selbsttest.js';
 import { auftraege, auftragSpeichern, auftragLoeschen, auftragAusfuehren, planerStarten, auftragEvents } from './auftraege.js';
-import { schnittListe, schnittNeu, schnittLaden, schnittLoeschen, srtSpeichern } from './schnitt.js';
+import { scanne, hardware, gpuEinstellung, setzeGpuEinstellung, plan, hardwareEvents, hardwareStarten } from './hardware.js';
+import { modellVorschlag } from './hardwareLogik.js';
+import { videoStarten } from './chatWerkzeuge.js';
+import { chatKarteSetzen } from './chat.js';
+import { vorlesen, vorlesenStoppen } from './vorlesen.js';
+import { einrichtungStand, einrichtungSchritt, einrichtungEvents } from './einrichtung.js';
 import { sep } from 'node:path';
 import { DATA_DIR, durchleiter } from './env.js';
 import { PROXY_PREFIX, leiteWeiter } from './proxy.js';
@@ -29,7 +35,7 @@ import { randomBytes } from 'node:crypto';
 import { WebSocketServer, type WebSocket } from 'ws';
 import { listSessions, getSessionMessages, renameSession, deleteSession } from '@anthropic-ai/claude-agent-sdk';
 import { SessionManager } from './session.js';
-import { listModels, status, warmup, getProjects, setProjects, pickFolder, pickFile } from './system.js';
+import { listModels, variantenPruefen, status, warmup, getProjects, setProjects, pickFolder, pickFile } from './system.js';
 import type { ClientMsg, ServerMsg } from './protocol.js';
 import { liveEvents } from './blender.js';
 import { zeigeImOrdner } from './plattform.js';
@@ -202,7 +208,7 @@ let pullTimer: NodeJS.Timeout | undefined;
 const einstellungenMelden = () => { clearTimeout(pullTimer); pullTimer = setTimeout(() => void einstellungsNachricht().then(broadcast), 200); };
 einstellungsEvents.on('aenderung', einstellungenMelden);
 einstellungsEvents.on('pull', () => broadcast({ type: 'einstellungen', einstellungen: einstellungen(), modelle18: {}, pulls: pullStaende(), alles18: alles18Stand() }));
-einstellungsEvents.on('modelle', () => { einstellungenMelden(); void listModels().then((models) => broadcast({ type: 'models', models })); });
+einstellungsEvents.on('modelle', () => { variantenPruefen(); einstellungenMelden(); void listModels().then((models) => broadcast({ type: 'models', models })); });
 const baumNachricht = (): ServerMsg => ({ type: 'skillBaum', ...skillBaum(), werkzeuge: werkzeugStaende() });
 let baumTimer: NodeJS.Timeout | undefined;
 const baumMelden = () => { clearTimeout(baumTimer); baumTimer = setTimeout(() => broadcast(baumNachricht()), 200); };
@@ -210,13 +216,27 @@ skillEvents.on('aenderung', baumMelden);
 werkzeugEvents.on('aenderung', baumMelden);
 skillEvents.on('xp', (x: { xp: { id: string; name: string; n: number }[]; aufstiege: { id: string; name: string; stufe: number }[]; neuFrei: { id: string; name: string }[] }) => broadcast({ type: 'skillXp', ...x }));
 auftragEvents.on('aenderung', () => broadcast({ type: 'auftraege', liste: auftraege() }));
+/** Katalog-Modell für Fenster + Aufwand; fehlt es, wird es sofort im Hintergrund geladen (Ersatzmodell bis dahin). */
+async function katalogModell(fenster: 'chat' | 'code', aufwand: Aufwand, gewaehlt: string = AUTO): Promise<string> {
+  const { modell, fehlt } = waehleMitFehlend(aufwand, (await listModels()).map((x) => x.name), fenster, gewaehlt);
+  if (fehlt) void ollamaPull(fehlt.quelle, fenster, async () => { variantenPruefen(); });
+  if (!modell) throw new Error(fehlt ? `Das Modell „${fehlt.name}“ (${fehlt.gb} GB) wird gerade geladen – Fortschritt unter Einstellungen → Modelle & Downloads.` : 'Kein passendes Modell installiert.');
+  return modell;
+}
+const hardwareNachricht = (): ServerMsg => {
+  const hw = hardware();
+  return { type: 'hardware', hardware: hw, einstellung: gpuEinstellung(), plan: plan(), vorschlag: hw ? modellVorschlag(hw, gpuEinstellung()) : undefined };
+};
+hardwareEvents.on('aenderung', () => broadcast(hardwareNachricht()));
+einrichtungEvents.on('aenderung', () => broadcast({ type: 'einrichtung', stand: einrichtungStand() }));
+hardwareStarten();
 planerStarten(async (a) => {
   const erw = einstellungen().erwachsen;
-  const model = waehleModell(a.prompt, 'hoch', (await listModels()).map((x) => x.name), 'code') ?? 'lc-qwen3.5-9b:latest';
+  const model = await katalogModell('code', 'hoch');
   return sessions.run({ key: `auftrag-${a.id}`, cwd: a.projekt, text: a.prompt, model, mode: 'acceptEdits', effort: 'mittel', erwachsen: erw, unbeaufsichtigt: true });
 });
 dauerlaufVerbinden(async (o) => {
-  const model = o.modell && o.modell !== 'auto' ? o.modell : waehleModell(o.text, o.effort, (await listModels()).map((x) => x.name), 'code') ?? 'lc-qwen3.5-9b:latest';
+  const model = await katalogModell('code', o.effort, o.modell || AUTO);
   return sessions.run({ key: o.key, cwd: o.cwd, text: o.text, model, mode: 'acceptEdits', effort: o.effort, erwachsen: einstellungen().erwachsen, unbeaufsichtigt: o.befehle ? 'befehle' : true });
 }, (key) => { void sessions.interrupt(key); });
 dauerEvents.on('aenderung', () => broadcast({ type: 'dauerlaeufe', liste: dauerlaeufe() }));
@@ -250,9 +270,9 @@ wss.on('connection', (ws) => {
         case 'send': {
           const erw = einstellungen().erwachsen;
           let model = m.model;
-          if (!erw && model === AUTO) {
-            model = waehleModell(m.text, m.effort ?? 'mittel', (await listModels()).map((x) => x.name), 'code') ?? model;
-            broadcast({ type: 'autoModell', key: m.key, modell: model });
+          if (!erw) {
+            try { model = await katalogModell('code', m.effort ?? 'mittel', m.model); } catch (e) { broadcast({ type: 'turnEnd', key: m.key, error: String((e as Error).message) }); return; }
+            if (m.model === AUTO) broadcast({ type: 'autoModell', key: m.key, modell: model });
           }
           if (erw) { try { model = await stelle18Bereit(m.effort ?? 'mittel'); } catch (e) { broadcast({ type: 'turnEnd', key: m.key, error: String((e as Error).message) }); return; } }
           void sessions.run({ ...m, model, erwachsen: erw });
@@ -264,7 +284,7 @@ wss.on('connection', (ws) => {
           const erw = einstellungen().erwachsen;
           void (async () => {
             const modell = erw ? await stelle18Bereit(m.aufwand)
-              : m.modell === AUTO ? (waehleModell(m.text, m.aufwand, (await listModels()).map((x) => x.name), 'chat') ?? m.modell) : m.modell;
+              : await katalogModell('chat', m.aufwand, m.modell);
             await chatSenden({ ...m, modell, erwachsen: erw }, broadcast);
           })().catch((e) => reply({ type: 'chatEnde', id: m.id, fehler: String(e.message) }));
           return;
@@ -302,7 +322,20 @@ wss.on('connection', (ws) => {
         case 'modellPakete': return reply({ type: 'modellPakete', pakete: paketStaende() });
         case 'modellPaketLaden': paketLaden(m.id); return;
         case 'modellPaketAbbrechen': paketAbbrechen(m.id); return;
-        case 'videoSerie': try { videoSerie(m, einstellungen().erwachsen); } catch (e) { reply({ type: 'bildFertig', fehler: String((e as Error).message) }); } return;
+        case 'videoSerie': try {
+          // vom Chat bestätigtes langes Video: Karte (gleiche Id) wird zur Video-Karte und meldet sich, wenn fertig
+          const chat = m.auftragId?.match(/^chat:([a-z0-9-]+):/i)?.[1];
+          if (chat && m.auftragId) videoStarten({ ...m, auftragId: m.auftragId }, einstellungen().erwachsen, (k) => chatKarteSetzen(chat, k, broadcast));
+          else videoSerie(m, einstellungen().erwachsen);
+        } catch (e) { reply({ type: 'bildFertig', fehler: String((e as Error).message) }); } return;
+        case 'chatKarteSetzen': chatKarteSetzen(m.chatId, m.karte, broadcast); return;
+        case 'vorlesen': { const id = m.id; void vorlesen(m.text, (t) => reply({ type: 'vorleseTeil', id, ...t })); return; }
+        case 'vorlesenStopp': vorlesenStoppen(); return;
+        case 'hardware': return reply(hardwareNachricht());
+        case 'hardwareScannen': await scanne(); return broadcast(hardwareNachricht());
+        case 'gpuEinstellung': await setzeGpuEinstellung(m.einstellung); return broadcast(hardwareNachricht());
+        case 'einrichtung': return reply({ type: 'einrichtung', stand: einrichtungStand() });
+        case 'einrichtungSchritt': void einrichtungSchritt(m.schritt, m.optionen); return;
         case 'einstellungen': return reply(await einstellungsNachricht());
         case 'setzeErwachsen': setzeErwachsen(m.an); return;
         case 'setzeKontext': void setzeKontext(m.modus); return;
@@ -314,28 +347,19 @@ wss.on('connection', (ws) => {
         case 'dauerStopp': dauerlaufStoppen(m.id); return;
         case 'dauerEntfernen': dauerlaufEntfernen(m.id); return;
         case 'modell18Laden': void ladeModell(m.groesse); return;
+        case 'sprachmodellLaden': void ollamaPull(m.quelle, 'katalog', async () => { variantenPruefen(); }); return;
+        case 'pullAbbrechen': pullAbbrechen(m.tag); return;
         case 'alles18Laden': void ladeAlles18(); return;
         case 'skillBaum': return reply(baumNachricht());
         case 'skillSetzen': setzeSkill(m.id, m); return;
         case 'skillAnleitung': return reply({ type: 'skillAnleitung', id: m.id, text: skillAnleitung(m.id) });
         case 'werkzeugInstallieren': void werkzeugInstallieren(m.werkzeug); return;
-        case 'schnittListe': return reply({ type: 'schnittListe', projekte: schnittListe() });
-        case 'schnittLaden': return reply({ type: 'schnittProjekt', projekt: schnittLaden(m.id) });
-        case 'schnittLoeschen': schnittLoeschen(m.id); return reply({ type: 'schnittListe', projekte: schnittListe() });
+        case 'werkzeugAbbrechen': werkzeugAbbrechen(m.werkzeug); return;
         case 'selbsttest': return reply({ type: 'selbsttest', ergebnis: await selbsttest() });
         case 'auftraege': return reply({ type: 'auftraege', liste: auftraege() });
         case 'auftragSpeichern': try { auftragSpeichern(m.auftrag); } catch (e) { reply({ type: 'error', message: String((e as Error).message) }); } return;
         case 'auftragLoeschen': auftragLoeschen(m.id); return;
         case 'auftragJetzt': void auftragAusfuehren(m.id); return;
-        case 'zeitleiste': { const z = await zeitleiste(m.datei); return reply({ type: 'zeitleiste', datei: m.datei, ...z }); }
-        case 'srtSpeichern': srtSpeichern(m.id, m.srt); return reply({ type: 'schnittProjekt', projekt: schnittLaden(m.id) });
-        case 'schnittNeu': {
-          const f = await pickFile(false);
-          if (!f) return;
-          const projekt = schnittNeu(f);
-          reply({ type: 'schnittListe', projekte: schnittListe() });
-          return reply({ type: 'schnittProjekt', projekt });
-        }
         case 'lorasListe': return reply({ type: 'loras', loras: lorasListe() });
         case 'loraHinzufuegen': void loraHinzufuegen(m).catch((e) => reply({ type: 'loraFehler', fehler: String((e as Error).message) })); return;
         case 'loraAendern': loraAendern(m.name, m.ziel, m); return;
@@ -391,5 +415,5 @@ http.listen(PORT, '127.0.0.1', () => {
 });
 
 for (const sig of ['SIGINT', 'SIGTERM', 'SIGBREAK', 'exit'] as const) {
-  process.on(sig, () => { stoppeKid(); stoppeAlle(); if (sig !== 'exit') process.exit(0); });
+  process.on(sig, () => { stoppeKid(); stoppeAlle(); vorlesenStoppen(); if (sig !== 'exit') process.exit(0); });
 }

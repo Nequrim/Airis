@@ -50,11 +50,12 @@ export async function trainingInstallieren() {
   melde({ installiertLaeuft: true, fehler: undefined, text: 'Training wird eingerichtet …' });
   try {
     mkdirSync(TR, { recursive: true });
-    if (!existsSync(UV)) throw new Error('Zuerst im Anime-Studio „Stimmen“ installieren (bringt uv mit).');
+    if (!existsSync(UV)) throw new Error('Zuerst „Stimmen (Qwen3-TTS)“ installieren (Einstellungen → Modelle & Downloads) – bringt uv mit.');
+    if (!existsSync(VAE)) throw new Error('Zuerst die Bild-KI installieren (Einstellungen → Modelle & Downloads) – das Training braucht deren VAE.');
     if (!existsSync(join(MUSUBI, 'pyproject.toml'))) {
       melde({ text: 'musubi-tuner wird geladen …' });
       const zip = join(TR, 'musubi.zip');
-      await ladeDatei('https://codeload.github.com/kohya-ss/musubi-tuner/zip/refs/heads/main', zip, () => {});
+      await ladeDatei('https://codeload.github.com/kohya-ss/musubi-tuner/zip/f8a1b03794a49239a3539015075f5123d6c07d66', zip, () => {});
       const tmp = join(TR, 'tmp'); rmSync(tmp, { recursive: true, force: true }); mkdirSync(tmp, { recursive: true });
       await entpacken(zip, tmp);
       renameSync(join(tmp, readdirSync(tmp)[0]), MUSUBI);

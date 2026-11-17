@@ -6,9 +6,12 @@ import { homedir, hostname, release, userInfo } from 'node:os';
 import { DATA_DIR, OLLAMA } from './env.js';
 import { faehigkeiten, passenderKontext } from './system.js';
 import { fakten, automatischMerken } from './gedaechtnis.js';
-import { CHAT_WERKZEUGE, fuehreAus } from './chatWerkzeuge.js';
+import { werkzeugeFuer, fuehreAus, type WerkzeugKontext } from './chatWerkzeuge.js';
+import { KATALOG } from './katalog.js';
+import { leihe, plan } from './hardware.js';
+import { parallelePlaetze } from './hardwareLogik.js';
 import { quellenZusatz } from './quellen.js';
-import type { Aufwand, ChatInfo, ChatNachricht, ServerMsg } from './protocol.js';
+import type { Aufwand, ChatInfo, ChatKarte, ChatNachricht, ServerMsg } from './protocol.js';
 import { ERWACHSEN_SYSTEM } from './schutz.js';
 
 const ORDNER = join(DATA_DIR, 'chats');
@@ -54,15 +57,24 @@ function systemPrompt(werkzeuge: boolean): string {
     `PC: ${hostname()}, Windows ${release()}, Benutzer ${userInfo().username}, Benutzerordner ${homedir()}.`,
     f.length ? `Was du über den Nutzer weißt:\n${f.map((x) => `- ${x.text}`).join('\n')}` : '',
     werkzeuge
-      ? 'Du hast Werkzeuge: Bilder erzeugen, im Web suchen und Seiten lesen, Dateien/Ordner lesen, Fakten merken/vergessen. Nutze sie selbstständig, wenn sie helfen (z. B. Websuche für aktuelle Infos, merken, wenn der Nutzer etwas Persönliches erzählt). Erfinde keine Fakten – suche lieber.'
+      ? [
+        'Du kannst (mit Werkzeugen) ALLES, was AIRIS kann – nutze sie selbstständig, wenn sie helfen:',
+        '- Bilder (bild_erzeugen, auch Anime-Stil und mit Referenzbild) und Videos von 2 s bis 10 min (video_erzeugen).',
+        '- Videoschnitt: kürzen, zusammenfügen, Untertitel einbrennen, Tempo, Musik unterlegen, Format, GIF (video_bearbeiten), video_info, transkribieren (Untertitel aus Sprache).',
+        '- Anime-Studio: aus einem Thema Drehbuch, Figuren, japanische Stimmen mit deutschen Untertiteln, Musik und fertigen Film (anime_erstellen → Nutzer klickt „Produzieren“; anime_stand, anime_stoppen, figur_trainieren).',
+        '- Web (web_suche, webseite_lesen), Dateien/Ordner lesen, Fakten merken/vergessen.',
+        '- Bei großen Aufgaben: zerlege sie und gib Teilaufgaben an Unteragenten (unteragent), wenn verfügbar – mehrere in einer Runde laufen auf mehreren Grafikkarten gleichzeitig.',
+        'Lange Aufträge (Anime-Produktion, Training, Videos über 1 min) startet der Nutzer selbst per Knopf – kündige sie nur an. Erfinde keine Fakten – suche lieber.',
+      ].join('\n')
       : '',
   ].filter(Boolean).join('\n');
 }
 
-/** Denken lohnt sich nur bei echten Aufgaben – bei „Hallo“ oder „Wie heiße ich?“ kostet es nur Zeit. */
+/** Denken lohnt sich nur bei echten Aufgaben – bei „Hallo“ oder „Wie heiße ich?“ kostet es nur Zeit. Stufe laut Katalog. */
 export function sollDenken(text: string, aufwand: Aufwand): boolean {
-  if (aufwand === 'niedrig') return false;
-  if (aufwand === 'hoch' || aufwand === 'max') return true;
+  const d = KATALOG.chat[aufwand].denken;
+  if (d === 'aus') return false;
+  if (d === 'immer') return true;
   const t = text.toLowerCase();
   if (t.length > 280 || /```/.test(t)) return true;
   return /\b(warum|wieso|erkl[äa]r|beweis|berechne|rechne|l[öo]se|analys|vergleich|plan|strategie|optimier|debug|fehler|schritt f[üu]r schritt|code|programm|funktion|algorithm|r[äa]tsel|logik)/.test(t);
@@ -83,6 +95,51 @@ function bildBase64(pfad: string): string | null {
 export const ohneFremdbilder = (t: string) => t.replace(/!\[[^\]]*\]\((?:https?:)?\/\/[^)]*\)/g, '').replace(/\n{3,}/g, '\n\n').trim();
 
 const laufend = new Map<string, AbortController>();
+
+/** Karte in einer gespeicherten Chat-Nachricht ersetzen/ergänzen (z. B. Video im Hintergrund fertig) und melden. */
+export function chatKarteSetzen(chatId: string, k: ChatKarte, senden: (m: ServerMsg) => void) {
+  const c = lies(chatId);
+  if (c) {
+    for (let i = c.nachrichten.length - 1; i >= 0; i--) {
+      const ks = c.nachrichten[i].karten;
+      const j = ks?.findIndex((x) => x.id === k.id) ?? -1;
+      if (ks && j >= 0) { ks[j] = k; schreib(c); break; }
+    }
+  }
+  senden({ type: 'chatKarte', id: chatId, karte: k });
+}
+
+/** Ein Unteragent: eigene, kurze Unterhaltung mit demselben Modell, nur lesende Werkzeuge, liefert eine Zusammenfassung. */
+async function unteragentLaufen(o: { modell: string; rolle: string; aufgabe: string; erwachsen: boolean; aufwand: Aufwand; chatId: string; signal: AbortSignal; schritt: (s: string) => void }): Promise<string> {
+  const instanz = leihe(true);
+  try {
+    const ctx: WerkzeugKontext = { erwachsen: o.erwachsen, aufwand: o.aufwand, chatId: o.chatId, tiefe: 1 };
+    const kann = faehigkeiten(o.modell);
+    const nachrichten: any[] = [
+      { role: 'system', content: `Du bist ein Unteragent von AIRIS mit der Rolle „${o.rolle}“. Erledige genau die gegebene Aufgabe gründlich und selbstständig mit deinen (nur lesenden) Werkzeugen. Antworte am Ende mit einer kompakten, faktengenauen Zusammenfassung (Quellen/Dateipfade nennen). Denke und antworte auf Deutsch.` },
+      { role: 'user', content: o.aufgabe },
+    ];
+    let text = '';
+    for (let runde = 0; runde < 6; runde++) {
+      const r = await fetch(`${instanz.url}/api/chat`, {
+        method: 'POST', signal: o.signal,
+        body: JSON.stringify({ model: o.modell, messages: nachrichten, stream: false, keep_alive: '30m', ...(kann.includes('thinking') ? { think: true } : {}), ...(kann.includes('tools') ? { tools: werkzeugeFuer(ctx) } : {}) }),
+      });
+      if (!r.ok) throw new Error(`Ollama (${instanz.url}): ${r.status} ${await r.text().catch(() => '')}`.trim());
+      const d = await r.json() as { message?: { content?: string; thinking?: string; tool_calls?: { function: { name: string; arguments: Record<string, any> } }[] } };
+      text = d.message?.content ?? '';
+      const aufrufe = d.message?.tool_calls ?? [];
+      if (!aufrufe.length) break;
+      nachrichten.push({ role: 'assistant', content: text, tool_calls: aufrufe });
+      for (const { function: f } of aufrufe) {
+        const e = await fuehreAus(f.name, f.arguments ?? {}, ctx);
+        o.schritt(e.info);
+        nachrichten.push({ role: 'tool', tool_name: f.name, content: e.text });
+      }
+    }
+    return ohneFremdbilder(text) || '(keine Antwort)';
+  } finally { instanz.zurueck(); }
+}
 
 export function chatStopp(id: string) { laufend.get(id)?.abort(); }
 
@@ -127,6 +184,25 @@ export async function chatSenden(
   const antwort: ChatNachricht = { rolle: 'assistant', text: '', denken: '', modell: o.modell };
   /** Quellen aus Websuche/Webseiten – werden angehängt, falls die Antwort sie nicht nennt */
   const quellen: string[] = [];
+  /** Karte anzeigen bzw. aktualisieren – während der Antwort im Stream, danach in der gespeicherten Nachricht. */
+  let fertig = false;
+  const karte = (k: ChatKarte) => {
+    if (fertig) return chatKarteSetzen(o.id, k, senden);
+    const liste = (antwort.karten ??= []);
+    const i = liste.findIndex((x) => x.id === k.id);
+    if (i >= 0) liste[i] = k; else liste.push(k);
+    senden({ type: 'chatDelta', id: o.id, karte: k });
+  };
+  const ctx: WerkzeugKontext = {
+    erwachsen: !!o.erwachsen, aufwand: o.aufwand, chatId: o.id, tiefe: 0, karte,
+    unteragent: (rolle, aufgabe, karteId) => {
+      const schritte: string[] = [];
+      return unteragentLaufen({ modell: o.modell, rolle, aufgabe, erwachsen: !!o.erwachsen, aufwand: o.aufwand, chatId: o.id, signal: abort.signal,
+        schritt: (s) => { schritte.push(s); karte({ id: karteId, art: 'unteragent', rolle, aufgabe, laeuft: true, schritte: schritte.slice(-6) }); } });
+    },
+  };
+  const maxUnteragenten = KATALOG.chat[o.aufwand].unteragenten;
+  let unteragentenBisher = 0;
   try {
     // Werkzeug-Schleife: höchstens 6 Runden (Modell → Werkzeug → Modell …)
     for (let runde = 0; runde < 6; runde++) {
@@ -135,7 +211,7 @@ export async function chatSenden(
         body: JSON.stringify({
           model: o.modell, messages: nachrichten, stream: true, keep_alive: '30m',
           ...(kann.includes('thinking') ? { think: denken } : {}),
-          ...(mitWerkzeugen ? { tools: CHAT_WERKZEUGE } : {}),
+          ...(mitWerkzeugen ? { tools: werkzeugeFuer(ctx) } : {}),
           ...(num_ctx ? { options: { num_ctx } } : {}),
         }),
       });
@@ -163,13 +239,28 @@ export async function chatSenden(
       }
       if (!aufrufe.length) break;
       nachrichten.push({ role: 'assistant', content: text, ...(gedacht ? { thinking: gedacht } : {}), tool_calls: aufrufe.map((f) => ({ function: f })) });
-      for (const f of aufrufe) {
+      // Unteragenten derselben Runde parallel (so viele, wie es freie Grafikkarten gibt), Rest der Reihe nach
+      const plaetze = parallelePlaetze(plan());
+      const vorab = new Map<number, Promise<Awaited<ReturnType<typeof fuehreAus>>>>();
+      const ua = aufrufe.map((f, i) => ({ f, i })).filter((x) => x.f.name === 'unteragent');
+      for (const x of ua) {
+        if (unteragentenBisher >= maxUnteragenten) { vorab.set(x.i, Promise.resolve({ ok: false, info: 'Unteragenten-Limit erreicht', text: `Fehler: höchstens ${maxUnteragenten} Unteragenten auf dieser Aufwand-Stufe. Mach den Rest selbst.` })); continue; }
+        unteragentenBisher++;
+      }
+      if (plaetze > 1) {
+        let aktiv = 0; const warte: (() => void)[] = [];
+        const platz = async () => { while (aktiv >= plaetze) await new Promise<void>((ok) => warte.push(ok)); aktiv++; };
+        const frei = () => { aktiv--; warte.shift()?.(); };
+        for (const x of ua) if (!vorab.has(x.i)) vorab.set(x.i, (async () => { await platz(); try { return await fuehreAus('unteragent', x.f.arguments ?? {}, ctx); } finally { frei(); } })());
+      }
+      for (const [i, f] of aufrufe.entries()) {
         senden({ type: 'chatDelta', id: o.id, werkzeug: { name: f.name, info: '…', laeuft: true } });
-        const e = await fuehreAus(f.name, f.arguments ?? {}, !!o.erwachsen);
+        const e = await (vorab.get(i) ?? fuehreAus(f.name, f.arguments ?? {}, ctx));
         if (e.ok && f.name === 'web_suche') quellen.push(...(e.text.match(/https?:\/\/[^\s)\]]+/g) ?? []).slice(0, 3));
         if (e.ok && f.name === 'webseite_lesen' && typeof f.arguments?.url === 'string') quellen.unshift(f.arguments.url);
         (antwort.werkzeuge ??= []).push({ name: f.name, info: e.info, ok: e.ok });
         if (e.bild) (antwort.bilder ??= []).push(e.bild);
+        if (e.karte) karte(e.karte);
         senden({ type: 'chatDelta', id: o.id, werkzeug: { name: f.name, info: e.info, ok: e.ok }, bild: e.bild });
         nachrichten.push({ role: 'tool', tool_name: f.name, content: e.text });
       }
@@ -184,7 +275,8 @@ export async function chatSenden(
     antwort.text = ohneFremdbilder(antwort.text);
     antwort.sekunden = +((Date.now() - start) / 1000).toFixed(1);
     if (!antwort.denken) delete antwort.denken;
-    if (antwort.text || antwort.denken || antwort.fehler || antwort.bilder) c.nachrichten.push(antwort);
+    if (antwort.text || antwort.denken || antwort.fehler || antwort.bilder || antwort.karten) c.nachrichten.push(antwort);
+    fertig = true;
     c.aktualisiert = Date.now();
     schreib(c);
     senden({ type: 'chatEnde', id: o.id, nachricht: antwort, fehler: antwort.fehler });

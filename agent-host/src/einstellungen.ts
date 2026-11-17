@@ -67,15 +67,26 @@ export async function stelle18Bereit(aufwand: Aufwand): Promise<string> {
 const pulls = new Map<string, PullStand>();
 export const pullStaende = () => [...pulls.values()];
 
+const abbrecher = new Map<string, AbortController>();
+/** Laufenden Ollama-Download abbrechen (Ollama setzt beim nächsten Mal fort). */
+export function pullAbbrechen(tag: string) { abbrecher.get(tag)?.abort(); }
+
 export async function ladeModell(groesse: keyof typeof MODELLE_18) {
   const m = MODELLE_18[groesse];
-  if (!m || pulls.get(m.tag)?.laeuft) return;
-  const s: PullStand = { tag: m.tag, groesse, laeuft: true, text: 'Startet …', geladen: 0, gesamt: 0 };
-  pulls.set(m.tag, s);
+  if (!m) return;
+  await ollamaPull(m.tag, groesse, async () => { await variante(m, await namen()); });
+}
+
+/** Lädt ein beliebiges Ollama-Modell mit Fortschritt (für Katalog, 18+ und Einrichtung). */
+export async function ollamaPull(tag: string, groesse = '', danach?: () => Promise<void>): Promise<string | undefined> {
+  if (pulls.get(tag)?.laeuft) return;
+  const s: PullStand = { tag, groesse, laeuft: true, text: 'Startet …', geladen: 0, gesamt: 0 };
+  pulls.set(tag, s);
+  const ab = new AbortController(); abbrecher.set(tag, ab);
   const melde = () => einstellungsEvents.emit('pull');
   melde();
   try {
-    const r = await fetch(`${OLLAMA}/api/pull`, { method: 'POST', body: JSON.stringify({ model: m.tag, stream: true }) });
+    const r = await fetch(`${OLLAMA}/api/pull`, { method: 'POST', body: JSON.stringify({ model: tag, stream: true }), signal: ab.signal });
     if (!r.ok || !r.body) throw new Error(`Ollama: ${r.status}`);
     const dec = new TextDecoder(); let puffer = ''; let zuletzt = 0;
     for await (const stueck of r.body as unknown as AsyncIterable<Uint8Array>) {
@@ -92,15 +103,17 @@ export async function ladeModell(groesse: keyof typeof MODELLE_18) {
       }
     }
     s.text = 'Wird eingerichtet …'; melde();
-    await variante(m, await namen());
+    await danach?.();
     s.text = 'Fertig';
   } catch (e) {
-    s.fehler = String((e as Error).message);
+    s.fehler = ab.signal.aborted ? 'Abgebrochen – „Laden“ setzt fort' : String((e as Error).message);
   } finally {
     s.laeuft = false;
+    abbrecher.delete(tag);
     melde();
     einstellungsEvents.emit('modelle');
   }
+  return s.fehler;
 }
 
 // ---------- „Alles für 18+ laden“: nacheinander, Fehler stoppen nicht den Rest ----------

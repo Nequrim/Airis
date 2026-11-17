@@ -6,8 +6,15 @@ export interface ModelInfo { name: string; sizeGB: number; ctx: number | null; r
 export type Aufwand = 'niedrig' | 'mittel' | 'hoch' | 'max';
 export interface ChatInfo { id: string; titel: string; aktualisiert: number; modell?: string }
 export interface ChatWerkzeug { name: string; info: string; ok?: boolean; laeuft?: boolean }
-export interface ChatNachricht { rolle: 'user' | 'assistant'; text: string; denken?: string; bilder?: string[]; werkzeuge?: ChatWerkzeug[]; tps?: number; sekunden?: number; modell?: string; fehler?: string }
-export interface GalerieBild { datei: string; prompt: string; seed: number; breite: number; hoehe: number; schritte: number; erstellt: number; art?: 'bild' | 'video'; erwachsen?: boolean; frames?: number; loras?: string[]; quelle?: string; sekunden?: number; team?: { modus: string; modell: string; note?: number; begruendung?: string } }
+/** Ergebnis-/Rückfrage-Karten im Chat-Verlauf (Video, Anime, Unteragent, Bestätigung langer Aufträge). */
+export type ChatKarte =
+  | { id: string; art: 'video'; titel: string; datei?: string; laeuft?: boolean; fehler?: string }
+  | { id: string; art: 'anime'; projektId: string }
+  | { id: string; art: 'unteragent'; rolle: string; aufgabe: string; ergebnis?: string; laeuft?: boolean; schritte?: string[] }
+  | { id: string; art: 'bestaetigen'; titel: string; text: string; knopf: string; aktion: ClientMsg; erledigt?: boolean }
+  | { id: string; art: 'datei'; titel: string; datei: string };
+export interface ChatNachricht { rolle: 'user' | 'assistant'; text: string; denken?: string; bilder?: string[]; werkzeuge?: ChatWerkzeug[]; karten?: ChatKarte[]; tps?: number; sekunden?: number; modell?: string; fehler?: string }
+export interface GalerieBild { datei: string; prompt: string; seed: number; breite: number; hoehe: number; schritte: number; erstellt: number; art?: 'bild' | 'video'; erwachsen?: boolean; frames?: number; loras?: string[]; quelle?: string; sekunden?: number; team?: { modus: string; modell: string; note?: number; begruendung?: string }; herkunft?: string }
 export interface Einstellungen { erwachsen: boolean; bestaetigt: boolean; kontext?: 'schnell' | 'maximum'; kontextLaeuft?: boolean }
 export interface PullStand { tag: string; groesse: string; laeuft: boolean; text: string; geladen: number; gesamt: number; fehler?: string }
 export type Paket = 'bild' | 'bild18' | 'video';
@@ -17,7 +24,12 @@ export interface Auftrag { id: string; titel: string; prompt: string; projekt: s
 export type Werkzeug = 'blender' | 'ffmpeg' | 'whisper' | 'godot';
 export interface WerkzeugStand { installiert: boolean; laeuft: boolean; text: string; geladen: number; gesamt: number; fehler?: string; gb: number }
 export interface SkillAnsicht { id: string; name: string; ast: string; icon: string; beschreibung: string; eltern?: string; stufeNoetig?: number; wurzel?: boolean; manuell?: boolean; braucht?: string[]; werkzeuge?: string[]; xp: number; stufe: number; aktiv: boolean; frei: boolean; bereit: boolean }
-export interface SchnittProjekt { id: string; titel: string; erstellt: number; ordner: string; original: string; versionen: { datei: string; zeit: number }[]; srt?: string }
+export type { Gpu, Hardware, GpuEinstellung, InstanzPlan } from './hardwareLogik.js';
+import type { Hardware, GpuEinstellung, InstanzPlan } from './hardwareLogik.js';
+import type { Sprachmodell } from './katalog.js';
+/** Einrichtungs-Assistent: ein Schritt je Teil (Treiber/Programme/Modelle), mit Zustimmung des Nutzers */
+export interface EinrichtungPunkt { id: string; gruppe: 'system' | 'programm' | 'modell' | 'werkzeug'; name: string; zweck: string; gb?: number; status: 'fehlt' | 'ok' | 'laeuft' | 'fehler' | 'manuell'; text?: string; geladen?: number; gesamt?: number; empfohlen: boolean; link?: string }
+export interface EinrichtungStand { punkte: EinrichtungPunkt[]; erledigt: boolean; laeuft: boolean }
 export interface Alles18Stand { laeuft: boolean; schritt: number; schritte: number; text: string; fehler: string[] }
 export type { LoraInfo } from './lorasLogik.js';
 /** Note der Jury-KI für einen Kandidaten (1–10). */
@@ -71,7 +83,7 @@ export type ClientMsg =
   | { type: 'gedaechtnis' }
   | { type: 'gedaechtnisVergessen'; text?: string }
   | { type: 'bilderListe' }
-  | { type: 'bildSerie'; prompt: string; anzahl: number; breite: number; hoehe: number; schritte?: number; seed?: number; startbild?: string; staerke?: number; team?: 'schnell' | 'team' | 'beste'; anime?: boolean }
+  | { type: 'bildSerie'; prompt: string; anzahl: number; breite: number; hoehe: number; schritte?: number; seed?: number; startbild?: string; staerke?: number; team?: 'schnell' | 'team' | 'beste'; anime?: boolean; aufwand?: Aufwand; herkunft?: string; auftragId?: string }
   | { type: 'bildLoeschen'; datei: string }
   | { type: 'imOrdnerZeigen'; pfad: string }
   | { type: 'artefakte' }
@@ -85,6 +97,8 @@ export type ClientMsg =
   | { type: 'dauerStopp'; id: string }
   | { type: 'dauerEntfernen'; id: string }
   | { type: 'modell18Laden'; groesse: 'klein' | 'mittel' | 'gross' }
+  | { type: 'sprachmodellLaden'; quelle: string }
+  | { type: 'pullAbbrechen'; tag: string }
   | { type: 'paketInstallieren'; paket: Paket }
   | { type: 'alles18Laden' }
   // v0.6: Skill-Tree, Werkzeuge, Schnitt
@@ -92,12 +106,15 @@ export type ClientMsg =
   | { type: 'skillSetzen'; id: string; aktiv?: boolean; freischalten?: boolean }
   | { type: 'skillAnleitung'; id: string }
   | { type: 'werkzeugInstallieren'; werkzeug: Werkzeug }
-  | { type: 'schnittListe' }
-  | { type: 'schnittNeu' }
-  | { type: 'schnittLaden'; id: string }
-  | { type: 'schnittLoeschen'; id: string }
-  | { type: 'srtSpeichern'; id: string; srt: string }
-  | { type: 'zeitleiste'; datei: string }
+  | { type: 'werkzeugAbbrechen'; werkzeug: Werkzeug }
+  | { type: 'chatKarteSetzen'; chatId: string; karte: ChatKarte }
+  | { type: 'vorlesen'; id: string; text: string }
+  | { type: 'vorlesenStopp' }
+  | { type: 'hardware' }
+  | { type: 'hardwareScannen' }
+  | { type: 'gpuEinstellung'; einstellung: GpuEinstellung }
+  | { type: 'einrichtung' }
+  | { type: 'einrichtungSchritt'; schritt: string; optionen?: Record<string, unknown> }
   | { type: 'selbsttest' }
   | { type: 'auftraege' }
   | { type: 'auftragSpeichern'; auftrag: Auftrag }
@@ -107,7 +124,7 @@ export type ClientMsg =
   | { type: 'loraHinzufuegen'; url: string; ziel: 'bild' | 'video'; staerke: number; erwachsen: boolean }
   | { type: 'loraAendern'; name: string; ziel: 'bild' | 'video'; aktiv?: boolean; staerke?: number; erwachsen?: boolean }
   | { type: 'loraLoeschen'; name: string; ziel: 'bild' | 'video' }
-  | { type: 'videoSerie'; prompt: string; anzahl: number; breite: number; hoehe: number; frames: number; seed?: number; startbild?: string; team?: 'schnell' | 'team' | 'beste'; sekunden?: number; fps?: number; anime?: boolean }
+  | { type: 'videoSerie'; prompt: string; anzahl: number; breite: number; hoehe: number; frames: number; seed?: number; startbild?: string; team?: 'schnell' | 'team' | 'beste'; sekunden?: number; fps?: number; anime?: boolean; aufwand?: Aufwand; herkunft?: string; auftragId?: string }
   | { type: 'modellPakete' }
   | { type: 'modellPaketLaden'; id: 'ltx' | 's2v' | 'anima' | 'flux2' | 'seedvr2' }
   | { type: 'modellPaketAbbrechen'; id: 'ltx' | 's2v' | 'anima' | 'flux2' | 'seedvr2' }
@@ -163,7 +180,8 @@ export type ServerMsg =
   | { type: 'bildFertig'; datei?: string; fehler?: string }
   | { type: 'chatListe'; chats: ChatInfo[] }
   | { type: 'chatVerlauf'; id: string; nachrichten: ChatNachricht[] }
-  | { type: 'chatDelta'; id: string; text?: string; denken?: string; werkzeug?: ChatWerkzeug; bild?: string }
+  | { type: 'chatDelta'; id: string; text?: string; denken?: string; werkzeug?: ChatWerkzeug; bild?: string; karte?: ChatKarte }
+  | { type: 'chatKarte'; id: string; karte: ChatKarte }
   | { type: 'gedaechtnis'; fakten: { text: string; seit: number }[] }
   | { type: 'chatEnde'; id: string; nachricht?: ChatNachricht; fehler?: string }
   | { type: 'bilder'; bilder: GalerieBild[] }
@@ -185,11 +203,11 @@ export type ServerMsg =
   | { type: 'skillAnleitung'; id: string; text: string }
   | { type: 'autoModell'; key: string; modell: string }
   | { type: 'skillXp'; xp: { id: string; name: string; n: number }[]; aufstiege: { id: string; name: string; stufe: number }[]; neuFrei: { id: string; name: string }[] }
-  | { type: 'schnittListe'; projekte: SchnittProjekt[] }
-  | { type: 'schnittProjekt'; projekt: SchnittProjekt }
+  | { type: 'hardware'; hardware: Hardware | null; einstellung: GpuEinstellung; plan: InstanzPlan; vorschlag?: { modelle: Sprachmodell[]; hinweis: string } }
+  | { type: 'einrichtung'; stand: EinrichtungStand }
+  | { type: 'vorleseTeil'; id: string; datei?: string; nr: number; von: number; fertig?: boolean; fehler?: string; status?: string }
   | { type: 'selbsttest'; ergebnis: Pruefung[] }
   | { type: 'auftraege'; liste: Auftrag[] }
-  | { type: 'zeitleiste'; datei: string; dauer: number; bilder: { t: number; pfad: string }[] }
   | { type: 'loraFehler'; fehler: string };
 
 export interface DauerRunde { nr: number; start: number; ende: number; text: string; fehler?: string }

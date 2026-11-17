@@ -105,9 +105,9 @@ function skillWerkzeuge(cwd: () => string) {
       { datei: z.string().describe('Video- oder Audiodatei'), sprache: z.string().optional().describe('z. B. de, en; leer = automatisch'), ausgabe: z.string().optional().describe('Standard untertitel.srt') },
       async (a) => t(await transkribieren(a.datei, a.sprache, cwd(), a.ausgabe))),
     tool('web_suche', 'Sucht im Internet (DuckDuckGo) und liefert Titel, Link und Ausschnitt der besten Treffer.', { anfrage: z.string() },
-      async (a) => { const r = await fuehreAus('web_suche', { anfrage: a.anfrage }, false); return text(r.text, !r.ok); }),
+      async (a) => { const r = await fuehreAus('web_suche', { anfrage: a.anfrage }, { erwachsen: false, aufwand: 'mittel', chatId: 'code', tiefe: 1 }); return text(r.text, !r.ok); }),
     tool('webseite_lesen', 'Lädt eine Webseite und gibt ihren Text zurück (gekürzt).', { url: z.string() },
-      async (a) => { const r = await fuehreAus('webseite_lesen', { url: a.url }, false); return text(r.text, !r.ok); }),
+      async (a) => { const r = await fuehreAus('webseite_lesen', { url: a.url }, { erwachsen: false, aufwand: 'mittel', chatId: 'code', tiefe: 1 }); return text(r.text, !r.ok); }),
   ];
 }
 

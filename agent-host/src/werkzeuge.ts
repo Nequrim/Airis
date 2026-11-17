@@ -79,9 +79,14 @@ function lauf(exe: string, args: string[], env?: Record<string, string>): Promis
   });
 }
 
+const abbrecher: Partial<Record<Werkzeug, AbortController>> = {};
+/** Laufende Werkzeug-Installation abbrechen (Download setzt beim nächsten Mal fort). */
+export function werkzeugAbbrechen(w: Werkzeug) { abbrecher[w]?.abort(); }
+
 export async function installiere(w: Werkzeug) {
   const s = stand[w];
   if (s.laeuft || installiert(w)) return;
+  const ab = (abbrecher[w] = new AbortController());
   Object.assign(s, { laeuft: true, text: 'Startet …', geladen: 0, gesamt: 0, fehler: undefined });
   let zuletzt = 0;
   const melde = (immer = false) => { if (immer || Date.now() - zuletzt > 400) { zuletzt = Date.now(); werkzeugEvents.emit('aenderung'); } };
@@ -96,18 +101,22 @@ export async function installiere(w: Werkzeug) {
         const info = await (await fetch('https://pypi.org/pypi/pip/json', { signal: AbortSignal.timeout(20_000) })).json() as { urls: { filename: string; url: string }[] };
         const whl = info.urls.find((u) => u.filename.endsWith('.whl'));
         if (!whl) throw new Error('Kein pip-Paket gefunden.');
-        await ladeDatei(whl.url, pipWhl, () => {});
+        await ladeDatei(whl.url, pipWhl, () => {}, ab.signal);
       }
       s.text = 'faster-whisper wird installiert (pip, ~150 MB) …'; melde(true);
       mkdirSync(PYLIB, { recursive: true });
       const pip = `import sys; sys.path.insert(0, ${JSON.stringify(pipWhl)}); from pip._internal.cli.main import main; sys.exit(main(${JSON.stringify(['install', '--disable-pip-version-check', '--no-warn-script-location', '--upgrade', '--target', PYLIB, 'faster-whisper'])}))`;
       await lauf(PYTHON_EXE, ['-c', pip]);
-      s.text = 'Fertig – das Sprachmodell (~0,8 GB) wird beim ersten Transkribieren geladen';
+      // Sprachmodell gleich mitladen (statt unsichtbar beim ersten Transkribieren)
+      s.text = 'Whisper-Sprachmodell large-v3-turbo wird geladen (~0,8 GB) …'; melde(true);
+      mkdirSync(WHISPER_MODELLE, { recursive: true });
+      await lauf(PYTHON_EXE, ['-c', `import sys; sys.path.insert(0, ${JSON.stringify(PYLIB)}); from faster_whisper import download_model; download_model('large-v3-turbo', cache_dir=${JSON.stringify(WHISPER_MODELLE)})`]);
+      s.text = 'Fertig';
     } else {
       const ordner = w === 'blender' ? BLENDER_ORDNER : w === 'godot' ? GODOT_ORDNER : FFMPEG_ORDNER;
       const zip = join(WERKZEUG_ORDNER, archivName(w, QUELLEN[w].url));
       s.text = w === 'blender' ? 'Blender 5.3 wird geladen' : w === 'godot' ? 'Godot 4.7 wird geladen' : 'ffmpeg wird geladen';
-      await ladeDatei(QUELLEN[w].url, zip, (g, t) => { s.geladen = g; s.gesamt = t; melde(); });
+      await ladeDatei(QUELLEN[w].url, zip, (g, t) => { s.geladen = g; s.gesamt = t; melde(); }, ab.signal);
       s.text = 'Wird entpackt …'; melde(true);
       rmSync(ordner, { recursive: true, force: true });
       mkdirSync(ordner, { recursive: true });

@@ -41,6 +41,7 @@ run(`npx esbuild src/server.ts --bundle --platform=node --format=esm --target=no
 cpSync(join(root, 'skills'), join(side, 'skills'), { recursive: true });
 // Python-Skripte, die das Backend startet (Stimmen für das Anime-Studio) – liegen im Paket neben server.mjs
 copyFileSync(join(host, 'src', 'anime', 'tts_batch.py'), join(side, 'tts_batch.py'));
+copyFileSync(join(host, 'src', 'anime', 'tts_dienst.py'), join(side, 'tts_dienst.py'));
 
 // 3) Laufzeit-Abhängigkeiten: node_modules kopieren und auf Produktion beschneiden
 const pkg = JSON.parse(readFileSync(join(host, 'package.json'), 'utf8'));
@@ -66,4 +67,11 @@ const claudeExe = WIN
   ? join(side, 'node_modules', '@anthropic-ai', 'claude-agent-sdk-win32-x64', 'claude.exe')
   : join(side, 'node_modules', '@anthropic-ai', 'claude-agent-sdk-linux-x64', 'claude');
 if (!existsSync(claudeExe)) throw new Error(`Claude-Programm fehlt im SDK-Paket: ${claudeExe}`);
+if (!WIN) {
+  // linuxdeploy (AppImage) bricht beim Bun-Programm „claude“ ab (ldd) – deshalb gepackt mitliefern,
+  // AIRIS entpackt es beim ersten Start nach ~/.airis/bin (siehe plattform.ts claudeProgramm).
+  const { gzipSync } = await import('node:zlib');
+  writeFileSync(join(side, 'claude.gz'), gzipSync(readFileSync(claudeExe), { level: 6 }));
+  rmSync(claudeExe, { force: true });
+}
 console.log(`\nStage fertig: ${stage}`);

@@ -10,5 +10,6 @@
     "noEmit": true,
     "types": ["vite/client"]
   },
-  "include": ["src", "../agent-host/src/protocol.ts"]
+  "include": ["src", "../agent-host/src/protocol.ts"],
+  "exclude": ["src/lib/download.test.ts"]
 }

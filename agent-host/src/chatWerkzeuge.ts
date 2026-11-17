@@ -1,21 +1,81 @@
 // Werkzeuge, die das Sprachmodell im Chat selbst aufrufen kann (Ollama-Tool-Calling).
-// Alles nur lesend bzw. harmlos: Bild erzeugen, im Web suchen/lesen, Dateien lesen, Fakten merken.
-import { readFileSync, readdirSync, statSync, existsSync } from 'node:fs';
+// Der Chat kann alles: Bilder, Videos, Videoschnitt, Anime, Training, Web, Dateien, Gedächtnis, Unteragenten.
+// Lange Aufträge (Anime-Produktion, Training, Videos > 1 min) starten erst nach Klick auf „Starten“ (Bestätigungs-Karte).
+import { readFileSync, readdirSync, statSync, existsSync, mkdirSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { isAbsolute, join, resolve } from 'node:path';
-import { bildSerie, galerieEvents } from './galerie.js';
+import { isAbsolute, join, resolve, dirname, basename } from 'node:path';
+import { randomUUID } from 'node:crypto';
+import { bildSerie, videoSerie, galerieEvents, BILDER } from './galerie.js';
 import { merke, vergiss } from './gedaechtnis.js';
+import { ffmpegAusfuehren, transkribieren, videoInfo } from './video.js';
+import { schnittArgumente, ENDUNG, type SchnittAktion } from './videoRezepte.js';
+import { projektAnlegen, drehbuchErstellen, projektLaden, projekteListe, produktionStoppen } from './anime/produktion.js';
+import { KATALOG } from './katalog.js';
+import type { Aufwand, ChatKarte } from './protocol.js';
 
-export interface WerkzeugErgebnis { text: string; bild?: string; ok: boolean; info: string }
+export interface WerkzeugErgebnis { text: string; bild?: string; ok: boolean; info: string; karte?: ChatKarte }
+
+/** Was ein Werkzeug über den laufenden Chat wissen muss. */
+export interface WerkzeugKontext {
+  erwachsen: boolean;
+  aufwand: Aufwand;
+  chatId: string;
+  /** 0 = Haupt-Chat, 1 = Unteragent (darf keine weiteren starten und nur lesen) */
+  tiefe: number;
+  /** startet einen Unteragenten mit demselben Modell und liefert dessen Zusammenfassung */
+  unteragent?: (rolle: string, aufgabe: string, karteId: string) => Promise<string>;
+  /** zeigt/aktualisiert eine Karte im Chat (z. B. wenn ein Video im Hintergrund fertig wird) */
+  karte?: (k: ChatKarte) => void;
+}
 
 const fn = (name: string, description: string, properties: Record<string, { type: string; description: string; enum?: string[] }>, required: string[]) =>
   ({ type: 'function', function: { name, description, parameters: { type: 'object', properties, required } } });
 
 export const CHAT_WERKZEUGE = [
-  fn('bild_erzeugen', 'Erzeugt mit der lokalen Bild-KI ein Bild und zeigt es im Chat. Nur nutzen, wenn der Nutzer ein Bild möchte.', {
+  fn('bild_erzeugen', 'Erzeugt mit der lokalen Bild-KI ein Bild und zeigt es im Chat. Nur nutzen, wenn der Nutzer ein Bild möchte. Die Qualität folgt automatisch dem Aufwand.', {
     prompt: { type: 'string', description: 'Ausführliche Bildbeschreibung auf ENGLISCH (Motiv, Stil, Licht).' },
     format: { type: 'string', description: 'Seitenverhältnis', enum: ['quadrat', 'quer', 'hoch'] },
+    stil: { type: 'string', description: 'anime = Anime/Manga-Look, normal = alles andere', enum: ['normal', 'anime'] },
+    referenzbild: { type: 'string', description: 'Optional: Pfad zu einem Bild, dessen Figur/Inhalt erhalten bleiben soll' },
   }, ['prompt']),
+  fn('video_erzeugen', 'Erzeugt mit der lokalen Video-KI ein Video (2 s bis 10 min) und zeigt es im Chat. Videos über 60 s brauchen die Bestätigung des Nutzers.', {
+    prompt: { type: 'string', description: 'Ausführliche Beschreibung auf ENGLISCH: Motiv, Bewegung, Kamera, Stimmung.' },
+    sekunden: { type: 'number', description: 'Länge in Sekunden (2–600), Standard 5' },
+    format: { type: 'string', description: 'Seitenverhältnis', enum: ['quer', 'hoch', 'quadrat'] },
+    stil: { type: 'string', description: 'anime oder normal', enum: ['normal', 'anime'] },
+    startbild: { type: 'string', description: 'Optional: Pfad zu einem Bild, mit dem das Video beginnt' },
+  }, ['prompt']),
+  fn('video_bearbeiten', 'Schneidet/bearbeitet Videos mit festen Rezepten: kürzen, zusammenfügen, Untertitel einbrennen, Tempo, Ton entfernen, Musik unterlegen (automatisch leiser unter Sprache), Lautstärke, Format (quer/hoch/quadrat), GIF.', {
+    aktion: { type: 'string', description: 'Was getan wird', enum: ['kuerzen', 'zusammenfuegen', 'untertitel_einbrennen', 'tempo', 'ton_entfernen', 'musik_unterlegen', 'lautstaerke', 'format', 'gif'] },
+    dateien: { type: 'string', description: 'Eingabedatei(en), mehrere mit | getrennt. musik_unterlegen: "video|musik"' },
+    start: { type: 'number', description: 'Startzeit in Sekunden (kürzen/gif)' },
+    ende: { type: 'number', description: 'Endzeit in Sekunden (kürzen/gif)' },
+    faktor: { type: 'number', description: 'Tempo (0.25–4) bzw. Lautstärke (0–4)' },
+    untertitel: { type: 'string', description: 'Pfad zur .srt/.ass (untertitel_einbrennen)' },
+    format: { type: 'string', description: 'Zielformat', enum: ['quer', 'hoch', 'quadrat'] },
+  }, ['aktion', 'dateien']),
+  fn('video_info', 'Zeigt Dauer, Auflösung, Bildrate und Tonspur eines Videos.', {
+    datei: { type: 'string', description: 'Pfad zum Video' },
+  }, ['datei']),
+  fn('transkribieren', 'Erkennt die Sprache in einem Video/Audio und speichert Untertitel (.srt) daneben.', {
+    datei: { type: 'string', description: 'Pfad zum Video/Audio' },
+    sprache: { type: 'string', description: 'Optional: de, en, ja …' },
+  }, ['datei']),
+  fn('anime_erstellen', 'Plant einen Anime aus einem Thema: schreibt Drehbuch, Figuren und japanische Dialoge mit deutschen Untertiteln. Die Produktion startet erst, wenn der Nutzer auf „Produzieren“ klickt.', {
+    thema: { type: 'string', description: 'Worum es geht (Story-Idee)' },
+    minuten: { type: 'number', description: 'Länge in Minuten (0.5–30), Standard 5' },
+    stil: { type: 'string', description: 'Zeichenstil, z. B. "Ghibli-artig", "Shonen-Action", "Shojo", "Cyberpunk"' },
+  }, ['thema']),
+  fn('anime_stand', 'Zeigt den Stand eines Anime-Projekts (oder der letzten, wenn keine id).', {
+    id: { type: 'string', description: 'Projekt-ID (optional)' },
+  }, []),
+  fn('anime_stoppen', 'Stoppt die laufende Produktion eines Anime-Projekts (fortsetzbar).', {
+    id: { type: 'string', description: 'Projekt-ID' },
+  }, ['id']),
+  fn('figur_trainieren', 'Trainiert eine Figur eines Anime-Projekts als LoRA, damit sie in allen Bildern gleich aussieht (dauert 1–3 h, braucht Bestätigung).', {
+    id: { type: 'string', description: 'Projekt-ID' },
+    figur: { type: 'string', description: 'Figuren-ID aus dem Drehbuch' },
+  }, ['id', 'figur']),
   fn('web_suche', 'Sucht im Internet nach aktuellen Informationen (Nachrichten, Preise, Fakten nach deinem Wissensstand).', {
     anfrage: { type: 'string', description: 'Suchbegriffe' },
   }, ['anfrage']),
@@ -36,6 +96,20 @@ export const CHAT_WERKZEUGE = [
   }, ['suche']),
 ];
 
+const UNTERAGENT = fn('unteragent', 'Startet einen Unteragenten (gleiches Modell, eigene Unterhaltung) für eine abgegrenzte Teilaufgabe, z. B. Recherche zu einem Teilthema, Dateien durchsehen, Gegenprüfen. Liefert nur dessen Zusammenfassung. Mehrere Unteragenten in derselben Runde laufen auf mehreren Grafikkarten gleichzeitig.', {
+  rolle: { type: 'string', description: 'Kurzer Rollenname, z. B. "Rechercheur", "Prüfer", "Datei-Leser"' },
+  aufgabe: { type: 'string', description: 'Genaue Aufgabe mit allen nötigen Infos (der Unteragent sieht den Chat nicht)' },
+}, ['rolle', 'aufgabe']);
+
+/** Nur lesende Werkzeuge für Unteragenten. */
+const NUR_LESEN = new Set(['web_suche', 'webseite_lesen', 'datei_lesen', 'ordner_auflisten', 'video_info']);
+
+/** Werkzeuge für Haupt-Chat bzw. Unteragent (Unteragenten laut Katalog je Aufwand). */
+export function werkzeugeFuer(ctx: Pick<WerkzeugKontext, 'aufwand' | 'tiefe'>) {
+  if (ctx.tiefe > 0) return CHAT_WERKZEUGE.filter((w) => NUR_LESEN.has(w.function.name));
+  return KATALOG.chat[ctx.aufwand].unteragenten > 0 ? [...CHAT_WERKZEUGE, UNTERAGENT] : CHAT_WERKZEUGE;
+}
+
 const kurz = (s: string, n: number) => (s.length > n ? s.slice(0, n) + ' …[gekürzt]' : s);
 const pfadVon = (p: string) => resolve(isAbsolute(p) ? p : join(homedir(), p.replace(/^~[\\/]?/, '')));
 
@@ -54,23 +128,51 @@ async function holen(url: string, ms = 12000) {
   return r.text();
 }
 
-function warteAufBild(ms = 240_000): Promise<string> {
+/** Wartet auf genau diesen Galerie-Auftrag. */
+function warteAufAuftrag(id: string, ms = 600_000): Promise<string> {
   return new Promise((ok, fehler) => {
-    const t = setTimeout(() => { aus(); fehler(new Error('Die Bild-KI hat zu lange gebraucht.')); }, ms);
-    const fertig = (datei: string) => { aus(); ok(datei); };
-    const kaputt = (m: string) => { aus(); fehler(new Error(m)); };
+    const t = setTimeout(() => { aus(); fehler(new Error('Die KI hat zu lange gebraucht.')); }, ms);
+    const fertig = (datei: string, aid?: string) => { if (aid !== id) return; aus(); ok(datei); };
+    const kaputt = (m: string, aid?: string) => { if (aid !== id) return; aus(); fehler(new Error(m)); };
     const aus = () => { clearTimeout(t); galerieEvents.off('fertig', fertig); galerieEvents.off('fehler', kaputt); };
     galerieEvents.on('fertig', fertig); galerieEvents.on('fehler', kaputt);
   });
 }
 
-export async function fuehreAus(name: string, args: Record<string, any>, erwachsen: boolean): Promise<WerkzeugErgebnis> {
+const formatGroesse = (f: unknown, video = false): [number, number] => video
+  ? (f === 'hoch' ? [480, 832] : f === 'quadrat' ? [640, 640] : [832, 480])
+  : (f === 'quer' ? [1216, 832] : f === 'hoch' ? [832, 1216] : [1024, 1024]);
+const dateiListe = (v: unknown) => String(v ?? '').split('|').map((x) => x.trim()).filter(Boolean).map(pfadVon);
+const zeit = (s: number) => (s >= 60 ? `${Math.floor(s / 60)} min${Math.round(s % 60) ? ` ${Math.round(s % 60)} s` : ''}` : `${Math.round(s)} s`);
+const auftragsId = (chatId: string) => `chat:${chatId}:${randomUUID().slice(0, 8)}`;
+
+/** Startet einen Video-Auftrag (auch von der Bestätigungs-Karte aus) und aktualisiert die Video-Karte, wenn er fertig ist. */
+export function videoStarten(o: Parameters<typeof videoSerie>[0] & { auftragId: string }, erwachsen: boolean, karte?: (k: ChatKarte) => void) {
+  const titel = o.prompt.slice(0, 80);
+  videoSerie(o, erwachsen);
+  karte?.({ id: o.auftragId, art: 'video', titel, laeuft: true });
+  void warteAufAuftrag(o.auftragId, 12 * 3600_000).then(
+    (datei) => karte?.({ id: o.auftragId, art: 'video', titel, datei }),
+    (e) => karte?.({ id: o.auftragId, art: 'video', titel, fehler: String((e as Error).message) }));
+}
+
+/** Hat die Datei eine Tonspur, wie lang ist sie? (über video_info / ffprobe) */
+async function tonUndDauer(datei: string): Promise<{ ton: boolean; dauer: number }> {
+  const r = await videoInfo(datei, dirname(datei));
+  return { ton: !/Audio: keins/.test(r.text), dauer: Number(/Dauer: ([\d.]+)/.exec(r.text)?.[1] ?? 5) };
+}
+
+export async function fuehreAus(name: string, args: Record<string, any>, ctx: WerkzeugKontext): Promise<WerkzeugErgebnis> {
+  const { erwachsen } = ctx;
   try {
+    if (ctx.tiefe > 0 && !NUR_LESEN.has(name)) throw new Error('Unteragenten dürfen nur lesen.');
     switch (name) {
       case 'bild_erzeugen': {
-        const [breite, hoehe] = args.format === 'quer' ? [1216, 832] : args.format === 'hoch' ? [832, 1216] : [1024, 1024];
-        const warten = warteAufBild();
-        bildSerie({ prompt: String(args.prompt ?? ''), anzahl: 1, breite, hoehe }, erwachsen);
+        const [breite, hoehe] = formatGroesse(args.format);
+        const auftragId = auftragsId(ctx.chatId);
+        const ref = args.referenzbild ? pfadVon(String(args.referenzbild)) : undefined;
+        const warten = warteAufAuftrag(auftragId);
+        bildSerie({ prompt: String(args.prompt ?? ''), anzahl: 1, breite, hoehe, anime: args.stil === 'anime', aufwand: ctx.aufwand, herkunft: 'chat', auftragId, referenzen: ref && existsSync(ref) ? [ref] : undefined }, erwachsen);
         const datei = await warten;
         return { ok: true, bild: datei, info: 'Bild erzeugt', text: 'Das Bild wurde erzeugt und wird dem Nutzer automatisch direkt über deiner Antwort angezeigt. Sage nur kurz, was zu sehen ist. Schreibe KEIN Markdown-Bild, keinen Link und keinen Pfad.' };
       }
@@ -105,6 +207,82 @@ export async function fuehreAus(name: string, args: Record<string, any>, erwachs
         const eintraege = readdirSync(p, { withFileTypes: true }).filter((e) => !e.name.startsWith('.')).slice(0, 200)
           .map((e) => (e.isDirectory() ? `📁 ${e.name}` : `📄 ${e.name}`));
         return { ok: true, info: `Ordner: ${p}`, text: `${p}\n${eintraege.join('\n') || '(leer)'}` };
+      }
+      case 'video_erzeugen': {
+        const sekunden = Math.max(2, Math.min(600, Number(args.sekunden) || 5));
+        const [breite, hoehe] = formatGroesse(args.format, true);
+        const start = args.startbild ? pfadVon(String(args.startbild)) : undefined;
+        const o = { prompt: String(args.prompt ?? ''), anzahl: 1, breite, hoehe, frames: Math.round(sekunden * 24) + 1, sekunden, fps: 24, anime: args.stil === 'anime', startbild: start && existsSync(start) ? start : undefined, aufwand: ctx.aufwand, herkunft: 'chat', auftragId: auftragsId(ctx.chatId) };
+        if (!o.prompt.trim()) throw new Error('Beschreibung fehlt.');
+        if (sekunden > 60) {
+          return { ok: true, info: `Video (${zeit(sekunden)}) wartet auf Bestätigung`,
+            karte: { id: o.auftragId, art: 'bestaetigen', titel: `Video mit ${zeit(sekunden)} erzeugen?`, text: `„${o.prompt.slice(0, 160)}“ – lange Videos entstehen Abschnitt für Abschnitt, Dauer je nach Aufwand ca. ${Math.round(sekunden / 6)}–${Math.round(sekunden / 2)} Minuten. Das Video erscheint danach hier und in der Galerie.`, knopf: 'Video starten', aktion: { type: 'videoSerie', ...o } },
+            text: 'Das Video ist lang. Der Nutzer sieht eine Karte mit „Video starten“ und entscheidet selbst. Sage kurz, was geplant ist und wie lange es etwa dauert.' };
+        }
+        videoStarten(o, erwachsen, ctx.karte);
+        return { ok: true, info: `Video (${zeit(sekunden)}) wird erzeugt`, karte: { id: o.auftragId, art: 'video', titel: o.prompt.slice(0, 80), laeuft: true },
+          text: 'Das Video wird jetzt im Hintergrund erzeugt und erscheint automatisch in der Karte über deiner Antwort (und in der Galerie). Sage kurz, was entsteht. Kein Link, kein Pfad.' };
+      }
+      case 'video_bearbeiten': {
+        const aktion = String(args.aktion) as SchnittAktion;
+        const dateien = dateiListe(args.dateien);
+        if (!dateien.length) throw new Error('Keine Datei angegeben.');
+        for (const d of dateien) if (!existsSync(d)) throw new Error(`Datei nicht gefunden: ${d}`);
+        const ordner = join(BILDER, 'schnitt'); mkdirSync(ordner, { recursive: true });
+        const ziel = join(ordner, `${basename(dateien[0]).replace(/\.[^.]+$/, '')}_${aktion}_${Date.now().toString(36)}.${ENDUNG[aktion] ?? 'mp4'}`);
+        const infos = await Promise.all(dateien.map((d) => tonUndDauer(d)));
+        const argv = schnittArgumente({ aktion, dateien, ziel, ton: infos.map((x) => x.ton), dauern: infos.map((x) => x.dauer), start: args.start, ende: args.ende, faktor: args.faktor, untertitel: args.untertitel ? pfadVon(String(args.untertitel)) : undefined, format: args.format });
+        const erg = await ffmpegAusfuehren(argv, dirname(ziel));
+        if (!erg.ok) throw new Error(erg.text);
+        const karte: ChatKarte = { id: randomUUID().slice(0, 8), art: 'video', titel: `${aktion.replace(/_/g, ' ')}: ${basename(dateien[0])}`, datei: ziel };
+        return { ok: true, info: `Video bearbeitet (${aktion.replace(/_/g, ' ')})`, karte, text: `Fertig, gespeichert unter ${ziel}. Das Ergebnis wird dem Nutzer als Video-Karte angezeigt.` };
+      }
+      case 'video_info': {
+        const erg = await videoInfo(pfadVon(String(args.datei ?? '')), homedir());
+        return { ok: erg.ok, info: 'Video-Info', text: erg.text };
+      }
+      case 'transkribieren': {
+        const d = pfadVon(String(args.datei ?? ''));
+        const erg = await transkribieren(d, args.sprache ? String(args.sprache) : undefined, dirname(d), `${basename(d).replace(/\.[^.]+$/, '')}.srt`);
+        return { ok: erg.ok, info: erg.ok ? 'Untertitel erstellt' : 'Transkription fehlgeschlagen', text: erg.text };
+      }
+      case 'anime_erstellen': {
+        const sekunden = Math.round(Math.max(0.5, Math.min(30, Number(args.minuten) || 5)) * 60);
+        const p = projektAnlegen({ thema: String(args.thema ?? ''), sekunden, stil: String(args.stil || 'moderner TV-Anime') });
+        const karte: ChatKarte = { id: `anime-${p.id}`, art: 'anime', projektId: p.id };
+        ctx.karte?.(karte);
+        await drehbuchErstellen(p.id);
+        const q = projektLaden(p.id);
+        if (!q?.drehbuch) throw new Error(q?.fehler ?? 'Drehbuch konnte nicht geschrieben werden.');
+        const d = q.drehbuch;
+        const n = d.szenen.reduce((sum, x) => sum + x.einstellungen.length, 0);
+        return { ok: true, info: `Drehbuch „${d.titel}“`, karte,
+          text: `Drehbuch fertig (Projekt ${p.id}): „${d.titel}“ – ${d.logline}\nFiguren: ${d.figuren.map((f) => `${f.name} (${f.id})`).join(', ')}\n${d.szenen.length} Szenen, ${n} Einstellungen, ${zeit(sekunden)}.\nDie Produktion (Nachtauftrag, mehrere Stunden) startet erst, wenn der Nutzer in der Karte auf „Produzieren“ klickt. Fasse die Story kurz zusammen und frage, ob etwas geändert werden soll.` };
+      }
+      case 'anime_stand': {
+        const liste = (args.id ? [projektLaden(String(args.id))] : projekteListe().slice(0, 8)).filter((x): x is NonNullable<typeof x> => !!x);
+        if (!liste.length) return { ok: true, info: 'Keine Anime-Projekte', text: 'Es gibt noch keine Anime-Projekte.' };
+        return { ok: true, info: 'Anime-Stand',
+          text: liste.map((x) => `${x.id}: „${x.drehbuch?.titel ?? x.thema}“ – ${x.phase}${x.text ? `: ${x.text}` : ''}${x.film ? ` · Film: ${x.film}` : ''}${x.fehler ? ` · Fehler: ${x.fehler}` : ''}`).join('\n'),
+          karte: args.id ? { id: `anime-${args.id}`, art: 'anime', projektId: String(args.id) } : undefined };
+      }
+      case 'anime_stoppen': { produktionStoppen(String(args.id)); return { ok: true, info: 'Anime gestoppt', text: 'Gestoppt – kann jederzeit fortgesetzt werden.' }; }
+      case 'figur_trainieren': {
+        const p = projektLaden(String(args.id));
+        const f = p?.drehbuch?.figuren.find((x) => x.id === args.figur);
+        if (!p || !f) throw new Error('Projekt oder Figur nicht gefunden.');
+        return { ok: true, info: `Training „${f.name}“ wartet auf Bestätigung`,
+          karte: { id: `train-${p.id}-${f.id}`, art: 'bestaetigen', titel: `Figur „${f.name}“ trainieren?`, text: 'AIRIS erzeugt Varianten der Figur und trainiert daraus eine LoRA (ca. 1–3 Stunden, Grafikkarte voll ausgelastet). Danach sieht die Figur in allen Bildern gleich aus.', knopf: 'Training starten', aktion: { type: 'figurTrainieren', id: p.id, figur: f.id } },
+          text: 'Der Nutzer sieht eine Karte „Training starten“ und entscheidet selbst.' };
+      }
+      case 'unteragent': {
+        if (!ctx.unteragent || ctx.tiefe > 0) throw new Error('Unteragenten sind auf dieser Aufwand-Stufe nicht verfügbar.');
+        const rolle = String(args.rolle || 'Helfer').slice(0, 40), aufgabe = String(args.aufgabe ?? '');
+        const karteId = `ua-${randomUUID().slice(0, 8)}`;
+        ctx.karte?.({ id: karteId, art: 'unteragent', rolle, aufgabe, laeuft: true });
+        const ergebnis = await ctx.unteragent(rolle, aufgabe, karteId);
+        const karte: ChatKarte = { id: karteId, art: 'unteragent', rolle, aufgabe, ergebnis: kurz(ergebnis, 4000) };
+        return { ok: true, info: `Unteragent „${rolle}“ fertig`, karte, text: `Ergebnis des Unteragenten „${rolle}“:\n${kurz(ergebnis, 8000)}` };
       }
       case 'merken': { const t = merke(String(args.fakt ?? '')); return { ok: true, info: t, text: t }; }
       case 'vergessen': { const t = vergiss(String(args.suche ?? '')); return { ok: true, info: t, text: t }; }

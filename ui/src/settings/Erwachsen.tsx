@@ -4,7 +4,6 @@ import { useUi } from '../lib/ui';
 import { socket } from '../lib/socket';
 import { MODELLE_18 } from '../../../agent-host/src/modelle18';
 import { IDownload, IHaken } from '../ui/icons';
-import { LorasBereich } from './Loras';
 
 const gb = (b: number) => `${(b / 1e9).toFixed(1)} GB`;
 
@@ -86,10 +85,7 @@ export function ErwachsenBereich() {
         </div>
       </div>
 
-      <div>
-        <div className="font-medium mb-1.5">Erweiterungen (LoRAs)</div>
-        <LorasBereich />
-      </div>
+      <div className="klein">Erweiterungen (LoRAs, auch 18+) verwaltest du unter Einstellungen → LoRAs.</div>
     </div>
   );
 }

@@ -1,0 +1,59 @@
+// Vorlesen mit der lokalen Stimm-KI (Qwen3-TTS über das Backend): Sätze kommen nacheinander als WAV und werden lückenlos abgespielt.
+// Fällt die Stimm-KI aus, liest die Sprachausgabe des Systems vor.
+import { socket } from './socket';
+import type { ServerMsg } from '../../../agent-host/src/protocol';
+
+export interface VorleseStand { id: string | null; status: string; fehler?: string }
+let stand: VorleseStand = { id: null, status: '' };
+const hoerer = new Set<(s: VorleseStand) => void>();
+const setze = (s: Partial<VorleseStand>) => { stand = { ...stand, ...s }; hoerer.forEach((h) => h(stand)); };
+export const abonniere = (h: (s: VorleseStand) => void) => { hoerer.add(h); h(stand); return () => { hoerer.delete(h); }; };
+
+const dateiUrl = (p: string) => `/api/datei?pfad=${encodeURIComponent(p)}`;
+let schlange: string[] = [];
+let spielt: HTMLAudioElement | null = null;
+let letzterText = '';
+
+function weiter() {
+  if (spielt || !schlange.length || !stand.id) return;
+  const a = new Audio(dateiUrl(schlange.shift()!));
+  spielt = a;
+  a.onended = a.onerror = () => { spielt = null; if (!schlange.length && stand.status === 'fertig') setze({ id: null, status: '' }); weiter(); };
+  void a.play().catch(() => { spielt = null; weiter(); });
+}
+
+function systemStimme(text: string) {
+  const synth = window.speechSynthesis;
+  const u = new SpeechSynthesisUtterance(text.replace(/```[\s\S]*?```/g, ' (Code) ').replace(/\[([^\]]+)\]\([^)]+\)/g, '$1').replace(/https?:\/\/\S+/g, '').replace(/[*_#>`|]/g, ''));
+  u.lang = /[぀-ヿ]/.test(text) ? 'ja-JP' : 'de-DE';
+  const v = synth.getVoices().find((x) => x.lang.startsWith(u.lang.slice(0, 2))); if (v) u.voice = v;
+  u.onend = u.onerror = () => setze({ id: null, status: '' });
+  synth.cancel(); synth.speak(u);
+}
+
+socket.on((m: ServerMsg) => {
+  if (m.type !== 'vorleseTeil' || m.id !== stand.id) return;
+  if (m.fehler) { setze({ status: 'System-Stimme', fehler: m.fehler }); systemStimme(letzterText); return; }
+  if (m.status) setze({ status: m.status });
+  if (m.datei) { schlange.push(m.datei); setze({ status: `Satz ${m.nr}/${m.von}` }); weiter(); }
+  if (m.fertig) { setze({ status: 'fertig' }); if (!spielt && !schlange.length) setze({ id: null, status: '' }); }
+});
+
+export function vorlesen(id: string, text: string) {
+  stoppen();
+  letzterText = text;
+  setze({ id, status: 'Stimme startet …', fehler: undefined });
+  socket.send({ type: 'vorlesen', id, text });
+}
+
+export function stoppen() {
+  schlange = [];
+  if (spielt) { spielt.pause(); spielt = null; }
+  window.speechSynthesis?.cancel();
+  if (stand.id) socket.send({ type: 'vorlesenStopp' });
+  setze({ id: null, status: '' });
+}
+
+const SCHLUESSEL = 'airis.autoVorlesen';
+export const autoVorlesen = () => { try { return localStorage.getItem(SCHLUESSEL) === '1'; } catch { return false; } };
+export const setzeAutoVorlesen = (an: boolean) => { try { localStorage.setItem(SCHLUESSEL, an ? '1' : '0'); } catch { /* egal */ } };

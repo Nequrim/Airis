@@ -1,5 +1,8 @@
 // App-Einstellungen mit Inhaltsverzeichnis links (Klick springt hin, der sichtbare Abschnitt ist markiert).
-import { ModelleBereich } from './Modelle';
+import { DownloadsBereich } from '../einrichtung/DownloadListe';
+import { HardwareBereich } from '../einrichtung/Hardware';
+import { LorasBereich } from './Loras';
+import { KatalogBereich } from './Katalog';
 import { KontextBereich } from './Kontext';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { DesignEditor } from './DesignEditor';
@@ -23,13 +26,17 @@ const ABSCHNITTE: Abschnitt[] = [
   { id: 'gedaechtnis', titel: 'Gedächtnis', icon: '🧠', inhalt: <GedaechtnisBereich /> },
   { id: 'kontext', titel: 'Kontext & Tempo', icon: '⚡', inhalt: <KontextBereich /> },
   { id: 'bildki', titel: 'Bild-KI', icon: '🖼️', inhalt: <BildKiBereich /> },
-  { id: 'kiteam', titel: 'KI-Team-Modelle', icon: '✦', inhalt: <ModelleBereich /> },
+  { id: 'downloads', titel: 'Modelle & Downloads', icon: '⬇️', inhalt: <DownloadsBereich /> },
+  { id: 'katalog', titel: 'Modelle je Fenster', icon: '🧭', inhalt: <KatalogBereich /> },
+  { id: 'hardware', titel: 'Hardware & GPUs', icon: '🖥️', inhalt: <HardwareBereich /> },
+  { id: 'loras', titel: 'LoRAs', icon: '🧩', inhalt: <LorasBereich /> },
   { id: 'erwachsen', titel: '18+-Modus', icon: '🔞', inhalt: <ErwachsenBereich />, gefahr: true },
   { id: 'info', titel: 'Über AIRIS', icon: 'ℹ️', inhalt: <div className="text-sm space-y-1">
     <p>Coding-Agent: Claude Code (Agent SDK) mit lokalen Modellen über Ollama – komplett offline.</p>
     <p>AIRIS-KID: lernende KI mit eigenem Gehirn, Avatar, Kamera und Regeln.</p>
     <p>Skills: Skill-Tree mit Blender-3D, Videoschnitt, Dokumenten und mehr (Seitenleiste → Skills).</p>
-    <p className="klein">Tastenkürzel: Strg+1–3 Chat/Code/Bilder · Strg+4 KID · Strg+5 Vorschau · Strg+6 Schnitt · Strg+7 Skills · Strg+K Befehle · Strg+F Suchen · Shift+Tab Rechte-Modus · Esc stoppen</p>
+    <p>Anime, Videoschnitt, Training und Vorlesen laufen über den Chat – einfach sagen, was du möchtest.</p>
+    <p className="klein">Tastenkürzel: Strg+1–3 Chat/Code/Bilder · Strg+4 KID · Strg+5 Vorschau · Strg+7 Skills · Strg+K Befehle · Strg+F Suchen · Shift+Tab Rechte-Modus · Esc stoppen</p>
   </div> },
 ];
 

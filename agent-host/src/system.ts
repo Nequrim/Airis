@@ -2,6 +2,7 @@
 import { execFile, execFileSync } from 'node:child_process';
 import { WIN, linuxDialog } from './plattform.js';
 import { MODELLE_18 } from './modelle18.js';
+import { ALLE_SPRACHMODELLE, SPRACHMODELLE } from './katalog.js';
 import { bemesseKontext, kleinereStufe, KONTEXT_GROSSE_MODELLE, type KontextModus } from './kontextLogik.js';
 import { readFileSync, writeFileSync, existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
@@ -11,15 +12,13 @@ import type { ModelInfo, StatusInfo } from './protocol.js';
 // Ergebnis des Benchmarks auf RTX 4070 Ti / 32 GB (bench/results): 9B = schnell und zuverlässig,
 // 35B-MoE = gründlicher, aber 1–3 min pro Aufgabe. Per AIRIS_RECOMMENDED überschreibbar.
 const RECOMMENDED: Record<string, 'default' | 'quality'> = JSON.parse(
-  process.env.AIRIS_RECOMMENDED ?? '{"lc-qwen3.5-9b":"default","lc-qwen3.6-35b-a3b":"quality"}',
+  process.env.AIRIS_RECOMMENDED ?? JSON.stringify({ [SPRACHMODELLE.chatSchnell.variante]: 'default', [SPRACHMODELLE.chatGross.variante]: 'quality', [SPRACHMODELLE.codeSchnell.variante]: 'default', [SPRACHMODELLE.codeGross.variante]: 'quality' }),
 );
 
 /** Varianten mit großem Kontext (so viel, wie in die GPU passt) – Ollamas Standard ist für Claude Code viel zu klein. */
 const VARIANTS = [
-  { name: 'lc-qwen3.5-9b', from: 'qwen3.5:9b' },
-  { name: 'lc-qwen3.6-35b-a3b', from: 'qwen3.6:35b-a3b-coding' },
-  { name: 'lc-qwen2.5-coder-7b', from: 'qwen2.5-coder:7b' },
-  { name: 'lc-qwen2.5-coder-14b', from: 'qwen2.5-coder:14b' },
+  // Katalog-Modelle (Chat/Code, je Aufwand ein Modell – siehe katalog.ts)
+  ...ALLE_SPRACHMODELLE.map((m) => ({ name: m.variante, from: m.quelle })),
   // 18+-Varianten ebenfalls passend bemessen (sonst bleibt ein alter, zu großer Kontext stehen)
   ...Object.values(MODELLE_18).map((m) => ({ name: m.variante, from: m.tag })),
 ];
@@ -39,6 +38,8 @@ export async function maxKontext(model: string): Promise<number | null> {
 let kontextModus: KontextModus = 'schnell';
 /** Vom Einstellungs-Modul gesetzt (Schnell = flüssig, Maximum = Modellmaximum). */
 export function setzeKontextModus(m: KontextModus) { kontextModus = m; variantsChecked = false; }
+/** Nach einem neuen Download: Varianten beim nächsten listModels() neu prüfen. */
+export function variantenPruefen() { variantsChecked = false; }
 export const aktuellerKontextModus = () => kontextModus;
 
 /** OLLAMA_KV_CACHE_TYPE – aus der eigenen Umgebung oder (falls AIRIS vor dem Setzen gestartet wurde) aus HKCU\Environment. */

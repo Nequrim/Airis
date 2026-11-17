@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { Aufwand, ModelInfo, PermissionMode } from '../../../agent-host/src/protocol';
 import { socket } from '../lib/socket';
 import { MODELLE_18, modell18Fuer } from '../../../agent-host/src/modelle18';
+import { KATALOG, erlaubtIn, ohneLatest } from '../../../agent-host/src/katalog';
 import { useApp, dateiUrl, ordnerName, type Modus } from '../shell/app';
 import { Aufklapp, MenueTitel } from '../ui/Aufklapp';
 import { DiktatKnopf } from './Diktat';
@@ -46,16 +47,19 @@ export function ModellWahl({ modus }: { modus: Modus }) {
     );
   }
   const info = app.models.find((m) => m.name === aktuell);
+  const fenster = modus === 'code' ? 'code' : 'chat';
+  const stufe = KATALOG[fenster][app.aufwand(modus)];
+  const erlaubt = app.models.filter((m) => erlaubtIn(fenster, m.name));
   return (
-    <Aufklapp ausrichtung="rechts" titel="Modell wählen" knopf={<><span className="text-fg/90">{aktuell === 'auto' ? '✨ Automatisch' : kurzName(aktuell) || (app.models.length ? 'Kein Modell' : !app.verbunden ? 'Startet …' : app.status?.ollama === false ? 'Ollama aus' : 'Modelle laden …')}</span><IRunter groesse={13} /></>}>
+    <Aufklapp ausrichtung="rechts" titel="Modell wählen" knopf={<><span className="text-fg/90">{aktuell === 'auto' ? `✨ ${stufe.modell.name}` : kurzName(aktuell) || (app.models.length ? 'Kein Modell' : !app.verbunden ? 'Startet …' : app.status?.ollama === false ? 'Ollama aus' : 'Modelle laden …')}</span><IRunter groesse={13} /></>}>
       {(zu) => <>
         {app.models.length > 0 && <button className="menuepunkt" onClick={() => { app.setModell(modus, 'auto'); zu(); }}>
-          <span className="flex-1 min-w-0"><span className="block">✨ Automatisch</span><span className="block text-[11px] text-muted">{modus === 'chat' ? 'Schnelles Modell; bei Aufwand „Max“ das gründliche' : 'Schwere Aufgaben (3D, Video, große Projekte, Aufwand Hoch/Max) → 35B, sonst schnelles 9B'}</span></span>
+          <span className="flex-1 min-w-0"><span className="block">✨ Automatisch</span><span className="block text-[11px] text-muted">Das beste Modell für den Aufwand: {(['niedrig', 'mittel', 'hoch', 'max'] as const).map((a) => `${a[0].toUpperCase()}${a.slice(1)} ${KATALOG[fenster][a].modell.name.replace(/^Qwen3[.\d-]*\s?/, '')}`).filter((x, i, l) => l.indexOf(x) === i).join(' · ')}</span></span>
           {aktuell === 'auto' && <IHaken className="text-accent shrink-0" />}
         </button>}
-        <MenueTitel>Lokale Modelle (Ollama)</MenueTitel>
+        <MenueTitel>{modus === 'code' ? 'Code-Modelle (Ollama)' : 'Alle lokalen Modelle (Ollama)'}</MenueTitel>
         <div className="max-h-80 overflow-y-auto">
-          {app.models.map((m: ModelInfo) => (
+          {erlaubt.map((m: ModelInfo) => (
             <button key={m.name} className="menuepunkt" onClick={() => { app.setModell(modus, m.name); zu(); }}>
               <span className="flex-1 min-w-0">
                 <span className="flex items-center gap-1.5">
@@ -71,7 +75,7 @@ export function ModellWahl({ modus }: { modus: Modus }) {
               {m.name === aktuell && <IHaken className="text-accent shrink-0" />}
             </button>
           ))}
-          {!app.models.length && <div className="px-2.5 py-2 klein">Keine Modelle – läuft Ollama?</div>}
+          {!erlaubt.length && <div className="px-2.5 py-2 klein">{app.models.length ? 'Noch kein Code-Modell – wird bei der ersten Anfrage automatisch geladen.' : 'Keine Modelle – läuft Ollama?'}</div>}
         </div>
         {info && <div className="px-2.5 py-1.5 border-t border-line mt-1 klein">Alles läuft lokal auf deinem PC.</div>}
       </>}
@@ -84,19 +88,25 @@ export function AufwandWahl({ modus }: { modus: Modus }) {
   const info = app.models.find((m) => m.name === app.modell(modus));
   const denkt = info?.denkt !== false;
   const a = AUFWAND.find((x) => x.id === app.aufwand(modus))!;
-  return (
+  const fenster = modus === 'code' ? 'code' : 'chat';
+  const auto = app.modell(modus) === 'auto' && !app.erwachsen;
+  const da = (q: string, v: string) => app.models.some((x) => [q, v].includes(ohneLatest(x.name)));
+  const laedt = auto ? app.pulls.find((p) => p.laeuft && p.tag === KATALOG[fenster][a.id].modell.quelle) : undefined;
+  return (<>
+    {laedt && <span className="chip !cursor-default text-accent" title={`${KATALOG[fenster][a.id].modell.name} wird geladen – bis dahin antwortet ein vorhandenes Modell`}><span className="inline-block w-1.5 h-1.5 rounded-full bg-accent animate-pulse" />{laedt.gesamt ? `${Math.round((laedt.geladen / laedt.gesamt) * 100)} %` : 'lädt'}</span>}
     <Aufklapp ausrichtung="rechts" deaktiviert={!denkt} titel={denkt ? 'Aufwand: wie lange das Modell nachdenkt' : 'Dieses Modell kann nicht nachdenken'}
       knopf={<>{a.id === 'niedrig' ? <IBlitz groesse={14} /> : <IGehirn groesse={14} />}<span className="text-muted">{denkt ? a.label : 'Aus'}</span></>}>
       {(zu) => <>
         <MenueTitel>Aufwand</MenueTitel>
         {AUFWAND.map((x) => (
           <button key={x.id} className="menuepunkt" onClick={() => { app.setAufwand(modus, x.id); zu(); }}>
-            <span className="flex-1"><span className="block">{x.label}</span><span className="block text-[11px] text-muted">{x.hint}</span></span>
+            <span className="flex-1"><span className="block">{x.label}{auto && <span className="text-muted"> · {KATALOG[fenster][x.id].modell.name}{da(KATALOG[fenster][x.id].modell.quelle, KATALOG[fenster][x.id].modell.variante) ? '' : ' (wird geladen)'}</span>}</span><span className="block text-[11px] text-muted">{x.hint}{KATALOG[fenster][x.id].unteragenten ? ` · bis ${KATALOG[fenster][x.id].unteragenten} Unteragent${KATALOG[fenster][x.id].unteragenten > 1 ? 'en' : ''}` : ''}</span></span>
             {x.id === a.id && <IHaken className="text-accent" />}
           </button>
         ))}
       </>}
     </Aufklapp>
+  </>
   );
 }
 

@@ -114,7 +114,7 @@ function bilderAus(video: string, anzahl: number, ordner: string): { bilder: str
  * Video beliebiger Länge: Abschnitte planen, je Abschnitt Kandidaten erzeugen (Team: LTX + Wan), Jury wählt, das letzte Bild
  * startet den nächsten Abschnitt; am Ende Zusammenfügen mit weicher Überblendung (Ton durchgehend).
  */
-export async function teamVideo(o: { wunsch: string; modus: TeamModus; sekunden: number; fps?: number; breite: number; hoehe: number; ziel: string; startbild?: string; anime?: boolean; loraOrdner?: string }): Promise<TeamErgebnis> {
+export async function teamVideo(o: { wunsch: string; modus: TeamModus; sekunden: number; fps?: number; breite: number; hoehe: number; ziel: string; startbild?: string; anime?: boolean; loraOrdner?: string; motor?: VideoModell }): Promise<TeamErgebnis> {
   const fps = o.fps ?? 24;
   const ordner = `${o.ziel}.team`;
   mkdirSync(ordner, { recursive: true });
@@ -122,7 +122,7 @@ export async function teamVideo(o: { wunsch: string; modus: TeamModus; sekunden:
     const da = vorhandeneVideoModelle();
     const modelle: VideoModell[] = (['ltx', 'wan5b'] as VideoModell[]).filter((m) => da.has(m));
     if (!modelle.length) throw new Error('Keine Video-KI installiert.');
-    const haupt = modelle[0];
+    const haupt = o.motor && modelle.includes(o.motor) ? o.motor : modelle[0];
     const teile = abschnitte(o.sekunden, MAX_CLIP_SEK[haupt], fps, haupt);
     melde({ laeuft: true, phase: 'regie', text: `Regie plant ${teile.length} Abschnitt${teile.length > 1 ? 'e' : ''} …`, kandidaten: [], abschnitt: { nr: 0, von: teile.length } });
     const r = await regie(o.wunsch, { anime: o.anime, video: true });

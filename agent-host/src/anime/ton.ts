@@ -15,7 +15,7 @@ const TTS_ENV = join(WERKZEUG_ORDNER, 'tts-env');
 const ACE_ORDNER = join(WERKZEUG_ORDNER, 'acestep');
 const HF_HOME = join(WERKZEUG_ORDNER, 'hf');
 const UV_URL = WIN ? 'https://github.com/astral-sh/uv/releases/download/0.13.8/uv-x86_64-pc-windows-msvc.zip' : 'https://github.com/astral-sh/uv/releases/download/0.13.8/uv-x86_64-unknown-linux-gnu.tar.gz';
-const ACE_ZIP = 'https://codeload.github.com/ace-step/ACE-Step-1.5/zip/refs/heads/main';
+const ACE_ZIP = 'https://codeload.github.com/ace-step/ACE-Step-1.5/zip/ca1e85fe9430179831e6bc6be790c332190a3866';
 // NVIDIA → CUDA-PyTorch; sonst (z. B. AMD RX 580 unter Linux, kein ROCm) → CPU-PyTorch
 const TORCH = () => (hatNvidia() ? ['torch==2.7.1+cu128', 'torchaudio==2.7.1+cu128'] : ['torch==2.7.1', 'torchaudio==2.7.1']);
 const TORCH_INDEX = () => (hatNvidia() ? 'https://download.pytorch.org/whl/cu128' : 'https://download.pytorch.org/whl/cpu');
@@ -26,10 +26,11 @@ const stand: Record<TonPaket, { laeuft: boolean; text: string; fehler?: string }
 export const tonStand = () => ({ stimmen: { ...stand.stimmen, bereit: stimmenBereit() }, musik: { ...stand.musik, bereit: musikBereit() } });
 
 const uvExe = () => [join(UV_ORDNER, exe('uv')), join(UV_ORDNER, 'uv-x86_64-unknown-linux-gnu', 'uv')].find((p) => existsSync(p)) ?? join(UV_ORDNER, exe('uv'));
-const ttsPython = () => venvPython(TTS_ENV);
-export const stimmenBereit = () => existsSync(ttsPython()) && existsSync(join(TTS_ENV, 'Lib', 'site-packages', 'qwen_tts'));
+export const ttsPython = () => venvPython(TTS_ENV);
+export const stimmenBereit = () => existsSync(ttsPython()) && (existsSync(join(TTS_ENV, 'Lib', 'site-packages', 'qwen_tts'))
+  || (() => { try { return readdirSync(join(TTS_ENV, 'lib')).some((v) => existsSync(join(TTS_ENV, 'lib', v, 'site-packages', 'qwen_tts'))); } catch { return false; } })());
 export const musikBereit = () => existsSync(venvPython(join(ACE_ORDNER, '.venv')));
-const umgebung = () => ({ ...process.env, HF_HOME, UV_CACHE_DIR: join(WERKZEUG_ORDNER, 'uv-cache'), UV_PYTHON_INSTALL_DIR: join(WERKZEUG_ORDNER, 'uv-python'), PYTHONIOENCODING: 'utf-8', PYTHONUTF8: '1' });
+export const umgebung = () => ({ ...process.env, HF_HOME, UV_CACHE_DIR: join(WERKZEUG_ORDNER, 'uv-cache'), UV_PYTHON_INSTALL_DIR: join(WERKZEUG_ORDNER, 'uv-python'), PYTHONIOENCODING: 'utf-8', PYTHONUTF8: '1' });
 
 function lauf(exe: string, args: string[], cwd?: string, zeile?: (z: string) => void): Promise<void> {
   return new Promise((res, rej) => {
