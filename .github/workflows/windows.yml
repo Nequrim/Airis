@@ -33,9 +33,10 @@ jobs:
         with:
           ref: ${{ github.event.release.tag_name || github.ref }}
 
+      # Node 26 wie auf dem Windows-PC (bis 0.11.1): das mitgelieferte node.exe muss mit Tauris \\?\-Pfaden umgehen können
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: 26
 
       # Für das eingebettete Python: pip lädt die Windows-Pakete über den py-Launcher
       - uses: actions/setup-python@v5
@@ -87,6 +88,31 @@ jobs:
           & (Join-Path $stage 'python\python.exe') -c "import numpy, PIL, docx; print('Python OK')"
           if (-not (Test-Path (Join-Path $stage 'sidecar\node_modules\@anthropic-ai\claude-agent-sdk-win32-x64\claude.exe'))) { Write-Error 'claude.exe fehlt'; exit 1 }
           Write-Output 'Rauchtest OK'
+
+      - name: Installationstest (Setup installieren, AIRIS starten, Backend antwortet)
+        shell: pwsh
+        run: |
+          $s = Get-ChildItem release\*-setup.exe | Select-Object -First 1
+          $p = Start-Process -FilePath $s.FullName -ArgumentList '/S' -Wait -PassThru
+          "Setup Exit: $($p.ExitCode)"
+          $exe = "$env:LOCALAPPDATA\AIRIS\airis.exe"
+          if (-not (Test-Path $exe)) { Write-Error 'airis.exe fehlt nach der Installation'; exit 1 }
+          $app = Start-Process -FilePath $exe -PassThru -RedirectStandardError airis.err
+          $ok = $false
+          for ($i = 1; $i -le 90; $i++) {
+            try { Invoke-WebRequest -Uri 'http://127.0.0.1:47317/api/info' -UseBasicParsing -TimeoutSec 2 | Out-Null; $ok = $true }
+            catch { if ($_.Exception.Response -and [int]$_.Exception.Response.StatusCode -eq 401) { $ok = $true } }
+            if ($ok -or $app.HasExited) { break }
+            Start-Sleep 1
+          }
+          Get-Process | Where-Object { $_.Path -like "*\AIRIS\*" } | Stop-Process -Force -ErrorAction SilentlyContinue
+          if (-not $ok) {
+            Get-Content "$env:APPDATA\app.airis.desktop\backend.log" -Tail 40 -ErrorAction SilentlyContinue
+            Get-Content airis.err -Tail 20 -ErrorAction SilentlyContinue
+            Write-Error 'Installiertes AIRIS startet nicht – Release wird NICHT bestückt'; exit 1
+          }
+          'Installationstest OK'
+          & "$env:LOCALAPPDATA\AIRIS\uninstall.exe" /S
 
       - name: An das Release hängen
         env:

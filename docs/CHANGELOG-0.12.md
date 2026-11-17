@@ -1,6 +1,25 @@
-# AIRIS 0.12 – Changelog und Übergabe (0.12.0 + 0.12.1)
+# AIRIS 0.12 – Changelog und Übergabe (0.12.0 bis 0.12.2)
 
 Für die nächste KI, die an AIRIS weiterarbeitet. Stand: 17.11.2026. Grundlage war Version 0.11.1 (siehe `docs/TESTBERICHT-0.11.md`).
+
+## 0.12.2 – AIRIS startet nach dem Update wieder (Windows), Linux-Update übersteht Abstürze
+
+**Gefunden mit dem neuen Installationstest** (`.github/workflows/installtest.yml`). Er installiert die fertigen Pakete wie beim Nutzer, frisch und als Update, und prüft, ob AIRIS startet.
+
+- **Windows 0.12.0/0.12.1 starteten nicht:**
+  - Ursache: Der CI-Build lieferte Node 22 mit. Tauri übergibt Pfade als `\\?\C:\…`, und Node 22 scheitert daran beim Startskript (`EISDIR: lstat 'C:'`). Deine Setups bis 0.11.1 enthielten Node 26, deshalb fiel das vorher nie auf.
+  - Behoben: `windows.yml` nutzt Node 26, und `main.rs` entfernt das Präfix zusätzlich (`normaler_pfad`).
+  - Die kaputten Windows-Setups wurden von 0.12.0/0.12.1 entfernt.
+- **Absturz statt Fehlerseite (Exit 101, „es passiert gar nichts“):**
+  - Ursache: Die Fehlerseite war eine `data:`-URL, und dafür fehlt das Tauri-Feature `webview-data-url`.
+  - Behoben: Die Fehlerseite kommt jetzt über einen winzigen lokalen HTTP-Server (`error_url`) und zeigt die letzten Zeilen aus `backend.log`.
+- **Pop!_OS stürzte beim Update ab:**
+  - Ursache: Auf Systemen mit mehreren AMD-Karten stürzt der Kernel ab, wenn die Karten nach dem Beenden von AIRIS in den Ruhezustand gehen (`amdgpu_pmops_runtime_suspend`). Die Installation lief genau danach und ging verloren.
+  - Behoben: Das Linux-Update installiert jetzt **zuerst**, solange AIRIS läuft (`pkexec apt-get install`, der Passwort-Dialog kommt sofort). Erst danach startet AIRIS neu. Scheitert die Installation, bleibt AIRIS offen und zeigt den Fehler.
+  - Dauerhafte Abhilfe gegen den Absturz: Kernel-Parameter `amdgpu.runpm=0` (Einrichtung → AMD-Mehrkarten-Stabilität, oder `sudo kernelstub -a "amdgpu.runpm=0"` und Neustart).
+- **Update-Protokoll:** Jeder Update-Versuch landet in `~/.airis/update.log` (Exit-Codes, Fehler). Einstellungen → Updates zeigt den letzten Versuch, ein fehlgeschlagener wird rot markiert. Windows: Scheitert das Setup, startet die bisherige `airis.exe` wieder.
+- **Sicherheit:** Version und Dateiname aus dem Release werden streng geprüft, bevor sie ins Hilfsskript kommen.
+- **Releases nur noch getestet:** `windows.yml` und `linux.yml` installieren das gebaute Paket, starten AIRIS und prüfen das Backend. Nur wenn das klappt, wird das Paket angehängt und das Release „Latest“.
 
 ## 0.12.1 – Updates finden immer die neueste installierbare Version
 

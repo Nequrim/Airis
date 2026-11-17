@@ -67,22 +67,38 @@ fn normaler_pfad(p: PathBuf) -> PathBuf {
     p
 }
 
-fn error_page(msg: &str) -> String {
-    let html = format!(
-        "<html><body style=\"background:#191919;color:#e8e6e3;font-family:Segoe UI;padding:40px\">\
-         <h2>AIRIS konnte nicht starten</h2><pre style=\"white-space:pre-wrap;color:#e06c62\">{}</pre></body></html>",
-        msg.replace('<', "&lt;")
-    );
-    format!("data:text/html;charset=utf-8,{}", urlencode(&html))
+/// Fehlerseite als HTML. Wird über einen winzigen lokalen HTTP-Server ausgeliefert – data:-URLs bräuchten das Tauri-Feature
+/// `webview-data-url`; ohne das stürzte AIRIS beim Anzeigen der Fehlerseite ab (Exit 101, „es passiert gar nichts“).
+fn error_html(msg: &str) -> String {
+    format!(
+        "<body style=\"background:#191919;color:#e8e6e3;font-family:Segoe UI,sans-serif;padding:40px\">\
+         <h2>AIRIS konnte nicht starten</h2><pre style=\"white-space:pre-wrap;color:#e06c62\">{}</pre></body>",
+        msg.replace('&', "&amp;").replace('<', "&lt;")
+    )
 }
 
-fn urlencode(s: &str) -> String {
-    s.bytes()
-        .map(|b| match b {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => (b as char).to_string(),
-            _ => format!("%{:02X}", b),
-        })
-        .collect()
+/// Liefert die Fehlerseite auf einem freien lokalen Port aus und gibt dessen URL zurück.
+fn error_url(msg: &str) -> String {
+    let html = format!("<!doctype html><html><head><meta charset=\"utf-8\"><title>AIRIS</title></head>{}</html>", error_html(msg));
+    match TcpListener::bind("127.0.0.1:0") {
+        Ok(l) => {
+            let port = l.local_addr().map(|a| a.port()).unwrap_or(0);
+            std::thread::spawn(move || {
+                for strom in l.incoming().flatten() {
+                    let mut strom = strom;
+                    let mut puffer = [0u8; 2048];
+                    let _ = std::io::Read::read(&mut strom, &mut puffer);
+                    let antwort = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                        html.len(), html
+                    );
+                    let _ = std::io::Write::write_all(&mut strom, antwort.as_bytes());
+                }
+            });
+            format!("http://127.0.0.1:{port}/")
+        }
+        Err(_) => "http://127.0.0.1:9/".to_string(),
+    }
 }
 
 /// Linux: ohne grafische Sitzung (z. B. über SSH) würde GTK beim Start mit einer Panik abbrechen –
@@ -147,18 +163,24 @@ fn main() {
                 }
             }
 
-            let url = match cmd.spawn() {
+            // Bei Fehlern: letzte Zeilen aus backend.log mit anzeigen (sonst sieht man nur „antwortet nicht“)
+            let log_ende = || {
+                fs::read_to_string(data.join("backend.log"))
+                    .map(|t| t.lines().rev().take(25).collect::<Vec<_>>().into_iter().rev().collect::<Vec<_>>().join("\n"))
+                    .unwrap_or_default()
+            };
+            let (url, fehler) = match cmd.spawn() {
                 Ok(child) => {
                     app.manage(Sidecar(Mutex::new(Some(child))));
                     if wait_for_port(port, Duration::from_secs(30)) {
-                        format!("http://127.0.0.1:{port}/")
+                        (format!("http://127.0.0.1:{port}/"), false)
                     } else {
-                        error_page(&format!("Backend antwortet nicht. Log: {}", data.join("backend.log").display()))
+                        (error_url(&format!("Backend antwortet nicht. Log: {}\n\n{}", data.join("backend.log").display(), log_ende())), true)
                     }
                 }
                 Err(e) => {
                     app.manage(Sidecar(Mutex::new(None)));
-                    error_page(&format!("Backend konnte nicht gestartet werden: {e}"))
+                    (error_url(&format!("Backend konnte nicht gestartet werden: {e}")), true)
                 }
             };
 
@@ -174,6 +196,9 @@ fn main() {
             }
             app.add_capability(cap)?;
 
+            if fehler {
+                eprintln!("AIRIS: Start fehlgeschlagen – Fehlerseite unter {url}");
+            }
             WebviewWindowBuilder::new(app, "main", WebviewUrl::External(url.parse().unwrap()))
                 .title("AIRIS")
                 .inner_size(1320.0, 860.0)
