@@ -1,0 +1,34 @@
+# AIRIS – Hinweise für Claude
+
+Lokaler KI-Arbeitsplatz (Tauri-Desktop-App) mit Ollama-Modellen. Zielplattform ist vor allem **Windows** (RTX 4070 Ti 12 GB), dazu Linux (Pop!_OS, 4× RX 580, Vulkan). Entwickelt wird aber auch auf einem Mac (Intel). Sprache im Code, in der UI und in den Commits: **Deutsch**.
+
+## Aufbau
+- `src-tauri/`: Rust-Hülle (`main.rs`). Sie startet das Backend und zeigt die UI. Updates sind signiert (`update-pubkey.txt`).
+- `agent-host/`: Node/TypeScript-Backend (`server.ts`, Port 4317). Es enthält Chat und Werkzeuge (`chat.ts`, `chatWerkzeuge.ts`), den Code-Agenten über `@anthropic-ai/claude-agent-sdk` mit lokalen Modellen (`proxy.ts`, `session.ts`), Bild-KI, Video/Anime (`anime/`), Vorlesen (Qwen3-TTS, `anime/tts_dienst.py`), Hardware/Ollama-Einrichtung und Updates.
+  - Muster: `xyz.ts` (Seiteneffekte) + `xyzLogik.ts` (reine Logik, testbar).
+- `ui/`: React 19 + Vite + Tailwind 4. Die Tabs sind Chat, Code, Bilder, KID, Vorschau und Einstellungen. Die Tests liegen in `ui/src/lib/*.test.ts` und decken auch Backend-Logik ab.
+- `kid/`: AIRIS-KID, eine Python-App (lernende KI, VTuber-Avatar, Kamera). Auftrag: `kid/AUFTRAG_FUER_KI.md`, Selbsttest: `python kid/selbsttest.py`.
+- `skills/`: 45 Skill-Ordner (Blender, Godot, Dokumente …), immer alle aktiv.
+- `bench/`: Modell-Benchmarks. `scripts/`: stage, build, release, Python-Einbettung.
+- `docs/TESTBERICHT-0.11.md`: der letzte Arbeitsstand mit Testergebnissen, offenen Punkten und Ideen. **Zuerst lesen.**
+
+## Prüfen
+```bash
+cd agent-host && npm ci && npx tsc --noEmit -p .
+cd ui && npm ci && npx tsc --noEmit -p . && npx vitest run
+```
+Stand 17.11.2026 auf dem Mac: beide Typprüfungen grün, 154/154 Tests grün.
+Für die App: `cd ui && npx vite build`, dann das Backend `cd agent-host && npx tsx src/server.ts` (die UI kommt aus `ui/dist`).
+
+## Release
+- `node scripts/release.mjs <version> "Was ist neu"` baut das signierte Windows-Setup und veröffentlicht ein privates Release in `Nequrim/Airis`. Danach baut `.github/workflows/linux.yml` die .deb- und AppImage-Pakete.
+- Die Version steht an 4 Stellen: `package.json`, `src-tauri/Cargo.toml`, `Cargo.lock`, `tauri.conf.json`.
+- Die Signierschlüssel liegen **nie** im Repo (`%USERPROFILE%\.airis-signing`). Das Repo muss **privat** bleiben.
+- Releases nur auf ausdrücklichen Wunsch des Nutzers.
+
+## Zweige
+- `main`: aktueller Stand (0.11.1).
+- `linux-amd-vulkan`: alter Linux-Zweig (abgezweigt bei 0.8.1, ein eigener Commit). `main` hat Linux-Support inzwischen selbst. Nicht blind mergen, vorher vergleichen.
+
+## Nicht im Repo / später
+- BauBot-Panel (Minecraft-Bots, Node) mit seiner AIRIS-Plattform liegt nur als ZIP vor (`~/Downloads/baubot-v4.0.0.zip`). Es soll später dazukommen.
