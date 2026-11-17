@@ -54,6 +54,19 @@ fn kill_tree(child: &mut Child) {
     let _ = child.kill();
 }
 
+/// Windows: Tauri liefert Pfade teils als „\\?\C:\…“ (erweiterte Länge). Node kann damit sein Startskript nicht öffnen
+/// („EISDIR: lstat 'C:'“) – Präfix entfernen, die Pfade sind kurz genug (Installation unter %LOCALAPPDATA%\AIRIS).
+fn normaler_pfad(p: PathBuf) -> PathBuf {
+    let s = p.to_string_lossy().to_string();
+    if let Some(rest) = s.strip_prefix(r"\\?\UNC\") {
+        return PathBuf::from(format!(r"\\{rest}"));
+    }
+    if let Some(rest) = s.strip_prefix(r"\\?\") {
+        return PathBuf::from(rest);
+    }
+    p
+}
+
 fn error_page(msg: &str) -> String {
     let html = format!(
         "<html><body style=\"background:#191919;color:#e8e6e3;font-family:Segoe UI;padding:40px\">\
@@ -101,8 +114,8 @@ fn main() {
 
     let app = builder
         .setup(move |app| {
-            let res: PathBuf = app.path().resource_dir()?;
-            let data: PathBuf = app.path().app_data_dir()?;
+            let res: PathBuf = normaler_pfad(app.path().resource_dir()?);
+            let data: PathBuf = normaler_pfad(app.path().app_data_dir()?);
             fs::create_dir_all(&data).ok();
 
             let port = free_port();

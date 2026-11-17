@@ -3,7 +3,7 @@
 // Signierschlüssel (Ed25519/minisign, wie beim Tauri-Updater) geprüft.
 import { execFile, spawn } from 'node:child_process';
 import { createHash, createPublicKey, verify } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -82,6 +82,19 @@ export function pruefeSignatur(daten: Buffer, sigB64: string, pubB64: string): b
 
 let laeuft = false;
 
+/** Programm ausführen und Exit-Code + Ausgabe liefern (für pkexec apt-get). */
+function lauf(prog: string, args: string[], ms = 900_000): Promise<{ code: number; text: string }> {
+  return new Promise((res) => {
+    const k = spawn(prog, args, { stdio: ['ignore', 'pipe', 'pipe'] });
+    let text = '';
+    k.stdout?.on('data', (d: Buffer) => { text += d.toString(); });
+    k.stderr?.on('data', (d: Buffer) => { text += d.toString(); });
+    const t = setTimeout(() => k.kill(), ms);
+    k.on('error', (e) => { clearTimeout(t); res({ code: 127, text: e.message }); });
+    k.on('close', (code) => { clearTimeout(t); res({ code: code ?? 1, text }); });
+  });
+}
+
 /** Protokoll der Update-Installationen (das Hilfsskript schreibt hinein, die Oberfläche zeigt die letzten Zeilen). */
 const UPDATE_LOG = join(process.env.AIRIS_HOME ?? join(homedir(), '.airis'), 'update.log');
 
@@ -118,19 +131,38 @@ export async function installiere(): Promise<{ ok: true; version: string }> {
 
     const log = UPDATE_LOG;
     if (LINUX) {
+      // Linux: ZUERST installieren, solange AIRIS noch läuft (Passwort-Dialog erscheint direkt), erst danach neu starten.
+      // Grund: Auf AMD-Mehrkarten-Systemen kann der Kernel abstürzen, wenn die Karten nach dem Beenden in den Ruhezustand gehen
+      // (amdgpu_pmops_runtime_suspend) – früher passierte die Installation genau in dieser Lücke und ging verloren.
       const neu = join(ordner, setup);
-      // Hilfsskript: wartet kurz auf das Ende von AIRIS, ersetzt die AppImage bzw. installiert das .deb, startet AIRIS wieder.
-      // Alles landet in ~/.airis/update.log; scheitert die Installation, startet die bisherige Version wieder.
-      const skript = join(ordner, 'installieren.sh');
-      const zeilen = IST_APPIMAGE
-        ? [`ziel='${process.env.APPIMAGE}'`, 'sleep 3',
-          `if cp -f '${neu}' "$ziel.neu" && chmod +x "$ziel.neu" && mv -f "$ziel.neu" "$ziel"; then echo "OK: AppImage ersetzt"; else echo "FEHLER: AppImage konnte nicht ersetzt werden – alte Version bleibt"; rm -f "$ziel.neu"; fi`,
-          'nohup "$ziel" >/dev/null 2>&1 &']
-        : ['sleep 3',
-          `if pkexec apt-get install -y '${neu}'; then echo "OK: apt-get"; elif pkexec dpkg -i '${neu}'; then echo "OK: dpkg"; else echo "FEHLER: Installation fehlgeschlagen (Passwort-Dialog abgebrochen oder Paketfehler) – alte Version bleibt"; fi`,
-          `echo "installiert: $(dpkg-query -W -f='\${Version}' airis 2>/dev/null)"`,
-          'nohup airis >/dev/null 2>&1 &'];
-      writeFileSync(skript, ['#!/bin/sh', `exec >>'${log}' 2>&1`, `echo "=== $(date '+%F %T') Update ${VERSION} -> ${info.neueste} (${setup})"`, ...zeilen, 'echo "=== Ende"', ''].join('\n'), { mode: 0o755 });
+      const notiz = (t: string) => { try { appendFileSync(log, `${t}\n`); } catch { /* egal */ } };
+      notiz(`=== ${new Date().toISOString().replace('T', ' ').slice(0, 19)} Update ${VERSION} -> ${info.neueste} (${setup})`);
+      let ziel = 'airis';
+      if (IST_APPIMAGE) {
+        const appimage = process.env.APPIMAGE!;
+        try {
+          copyFileSync(neu, `${appimage}.neu`); chmodSync(`${appimage}.neu`, 0o755); renameSync(`${appimage}.neu`, appimage);
+          notiz('OK: AppImage ersetzt');
+        } catch (e) { notiz(`FEHLER: AppImage konnte nicht ersetzt werden: ${(e as Error).message}`); notiz('=== Ende'); throw new Error(`AppImage konnte nicht ersetzt werden: ${(e as Error).message}`); }
+        ziel = appimage;
+      } else {
+        let r = await lauf('pkexec', ['apt-get', 'install', '-y', neu]);
+        notiz(`apt-get Exit-Code ${r.code}\n${r.text.trim().split('\n').slice(-15).join('\n')}`);
+        if (r.code !== 0 && r.code !== 126 && r.code !== 127) {   // 126/127 = Passwort-Dialog abgebrochen / nicht erlaubt → nicht nochmal fragen
+          r = await lauf('pkexec', ['dpkg', '-i', neu]);
+          notiz(`dpkg Exit-Code ${r.code}\n${r.text.trim().split('\n').slice(-15).join('\n')}`);
+        }
+        if (r.code !== 0) {
+          const grund = r.code === 126 || r.code === 127 ? 'Passwort-Abfrage abgebrochen oder nicht erlaubt' : 'Paketinstallation fehlgeschlagen';
+          notiz(`FEHLER: ${grund} – AIRIS ${VERSION} bleibt installiert`); notiz('=== Ende');
+          throw new Error(`${grund}. Details unter Einstellungen → Updates → Protokoll. Von Hand: sudo apt install ${neu}`);
+        }
+        notiz('OK: Paket installiert');
+      }
+      notiz('=== Ende');
+      // Neustart der (jetzt schon neuen) Version, sobald diese hier beendet ist
+      const skript = join(ordner, 'neustart.sh');
+      writeFileSync(skript, ['#!/bin/sh', 'sleep 3', `nohup '${ziel}' >/dev/null 2>&1 &`, ''].join('\n'), { mode: 0o755 });
       spawn('/bin/sh', [skript], { detached: true, stdio: 'ignore' }).unref();
       return { ok: true, version: info.neueste };
     }

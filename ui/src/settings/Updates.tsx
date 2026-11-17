@@ -64,7 +64,7 @@ export function UpdateBanner() {
         <button className="btn-primary !py-0.5" onClick={() => void installiere()}>Aktualisieren</button>
         <button className="text-muted hover:text-fg text-xs" onClick={() => setZu(true)}>später</button>
       </>}
-      {z.art === 'laedt' && <span className="animate-pulse">⬇️ Update wird geladen und geprüft …</span>}
+      {z.art === 'laedt' && <span className="animate-pulse">⬇️ Update wird geladen, geprüft und installiert … (Linux: bitte Passwort eingeben)</span>}
       {z.art === 'installiert' && <span>✅ AIRIS {z.version} wird installiert – AIRIS schließt sich und startet neu …</span>}
     </div>
   );
@@ -90,7 +90,7 @@ export function UpdatesBereich() {
         {z.art === 'aktuell' && !z.i.inArbeit && `✅ Du hast die neueste Version (${z.i.aktuell}).`}
         {z.art === 'aktuell' && z.i.inArbeit && `⏳ AIRIS ${z.i.inArbeit} wird gerade gebaut – das Update erscheint hier automatisch, sobald es fertig ist (Prüfung alle 15 Minuten). Installiert: ${z.i.aktuell}.`}
         {z.art === 'verfuegbar' && <>Neu in {z.i.neueste}: {z.i.notizen || '–'}{z.i.inArbeit ? ` (AIRIS ${z.i.inArbeit} wird noch gebaut.)` : ''}</>}
-        {z.art === 'laedt' && 'Lade und prüfe die Signatur …'}
+        {z.art === 'laedt' && 'Lade, prüfe die Signatur und installiere … (Linux fragt nach deinem Passwort)'}
         {z.art === 'fehler' && <span className="text-err">⚠️ {z.text}</span>}
       </div>
       {protokoll && protokoll.zeilen.length > 0 && (
