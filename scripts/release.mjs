@@ -38,8 +38,9 @@ if (NUR_VEROEFFENTLICHEN) {
     execSync(`git commit -m "AIRIS ${version}" -m "${(notizen || '').replace(/"/g, "'")}" -m "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"`, { cwd: root, stdio: 'inherit' });
   } catch { /* nichts zu committen */ }
   execSync('git push origin main', { cwd: root, stdio: 'inherit' });
-  // Release ohne Dateien: windows.yml + linux.yml starten dadurch und hängen Setup, .deb, AppImage (+ .sig) an
-  execFileSync(GH, ['release', 'create', `v${version}`, '--repo', repo, '--target', 'main', '--title', `AIRIS ${version}`, '--notes', notizen || `AIRIS ${version}`], { stdio: 'inherit' });
+  // Release ohne Dateien und noch NICHT „Latest“: windows.yml + linux.yml hängen Setup, .deb, AppImage (+ .sig) an;
+  // wer zuletzt fertig ist, markiert es als neueste Version (sonst sähen ältere Apps ein Release ohne Pakete)
+  execFileSync(GH, ['release', 'create', `v${version}`, '--repo', repo, '--target', 'main', '--latest=false', '--title', `AIRIS ${version}`, '--notes', notizen || `AIRIS ${version}`], { stdio: 'inherit' });
   console.log(`\n✅ AIRIS ${version} angelegt – GitHub Actions baut jetzt Windows und Linux (gh run list). Die Apps bieten das Update an, sobald ihr Paket am Release hängt.`);
   process.exit(0);
 }

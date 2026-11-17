@@ -95,3 +95,17 @@ jobs:
         run: |
           ls release/*-setup.exe release/*-setup.exe.sig
           gh release upload "$TAG" release/*-setup.exe release/*-setup.exe.sig --clobber --repo "$GITHUB_REPOSITORY"
+
+      # Erst wenn Windows UND Linux ihre Pakete (+ .sig) angehängt haben, wird das Release zur „neuesten“ Version.
+      # Ältere Apps (bis 0.12.0) sehen nur das „Latest“-Release – ein Release ohne Pakete würde ihre Updates blockieren.
+      - name: Als neueste Version markieren (wenn alle Pakete da sind)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          namen=$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets -q '.assets[].name')
+          fehlt=0
+          for m in '-setup\.exe$' '-setup\.exe\.sig$' '\.deb$' '\.deb\.sig$' '\.AppImage$' '\.AppImage\.sig$'; do
+            echo "$namen" | grep -Eq -- "$m" || { echo "fehlt noch: $m"; fehlt=1; }
+          done
+          if [ "$fehlt" = 0 ]; then gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --latest && echo "$TAG ist jetzt die neueste Version"; else echo "Andere Plattform baut noch – sie markiert das Release, wenn sie fertig ist."; fi

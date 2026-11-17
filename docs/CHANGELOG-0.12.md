@@ -13,6 +13,8 @@ Für die nächste KI, die an AIRIS weiterarbeitet. Stand: 17.11.2026. Grundlage 
 - „Neueste Version“ zeigt jetzt die installierte Version.
 - Tests: `ui/src/lib/update.test.ts` (8 Fälle). Gegen das echte Repo geprüft: Eine 0.11.1-App meldete während des 0.12.0-Builds richtig „0.12.0 in Arbeit“.
 
+**Release-Ablauf:** `release.mjs --nur-veroeffentlichen` legt Releases mit `--latest=false` an. Erst der zuletzt fertige Build (Windows oder Linux) markiert das Release als „Latest“, wenn Setup, .deb und AppImage samt `.sig` dranhängen (letzter Schritt in `windows.yml`/`linux.yml`). Grund: Apps bis 0.12.0 schauen nur auf „Latest“. Ein Release ohne Pakete hatte deshalb das Update für Pop!_OS blockiert.
+
 **Wichtig:** Apps mit 0.11.1 haben noch die alte Suche. Sie finden 0.12.0, sobald dessen Windows- bzw. Linux-Paket am Release hängt. Ab 0.12.1 ist die neue Suche drin.
 
 ## 0.12.0 – Kurzfassung
