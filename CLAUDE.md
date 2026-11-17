@@ -18,7 +18,7 @@ Lokaler KI-Arbeitsplatz (Tauri-Desktop-App) mit Ollama-Modellen. Zielplattform i
 cd agent-host && npm ci && npx tsc --noEmit -p .
 cd ui && npm ci && npx tsc --noEmit -p . && npx vitest run
 ```
-Stand 17.11.2026 (0.12.0) auf dem Mac: beide Typprüfungen grün, 169/169 Tests grün.
+Stand 17.11.2026 (0.12.0) auf dem Mac: beide Typprüfungen grün, 170/170 Tests grün.
 Für die App: `cd ui && npx vite build`, dann das Backend `cd agent-host && npx tsx src/server.ts` (die UI kommt aus `ui/dist`).
 
 ## Release

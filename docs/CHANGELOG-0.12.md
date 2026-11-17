@@ -51,7 +51,7 @@ Für die nächste KI, die an AIRIS weiterarbeitet. Stand: 17.11.2026. Grundlage 
 
 ### Sicherheit
 
-- Rechte wie beim Dauerlauf mit Befehlen (`dauerlaufErlaubt`). Zusätzlich gibt es `sperren`: Bash-Befehle, die den Original-Datenordner oder den Original-Programmordner nennen, werden abgelehnt (`beruehrtGesperrt()`). Der eigene Klon-Ordner ist ausgenommen.
+- Rechte wie beim Dauerlauf mit Befehlen (`dauerlaufErlaubt`). Zusätzlich gibt es `sperren`: Bash-Befehle, die den Original-Datenordner oder den Original-Programmordner nennen, werden abgelehnt (`beruehrtGesperrt()`), ebenso Umwege über `~`, `$HOME`/`%USERPROFILE%`/`$env:`, `..`, Befehls-Ersetzung (`$(…)`, Backticks) und das Anlegen von Links. Der eigene Klon-Ordner ist ausgenommen. Das ist eine Textprüfung und keine echte Abschottung des Test-Agenten; abgeschottet ist unter Linux die Kopie selbst (Container). Ein noch stärkerer Schritt wäre, dem Test-Agenten Bash ganz zu nehmen oder ihn selbst im Container laufen zu lassen.
 - Die Kopie (`AIRIS_KLON=1`):
   - sucht keine Updates und installiert keine (`update.ts`)
   - startet keine eigenen Ollama-Helfer-Instanzen (`hardware.ts`)
@@ -82,15 +82,15 @@ Für die nächste KI, die an AIRIS weiterarbeitet. Stand: 17.11.2026. Grundlage 
 | `agent-host/src/update.ts`, `hardware.ts` | Verhalten in der Kopie (keine Updates, keine Helfer-Instanzen) |
 | `ui/src/settings/Pruefstand.tsx` | **neu:** Bereich in den Einstellungen (Start, Anhalten, Fortschritt, Befunde, Berichte öffnen) |
 | `ui/src/settings/EinstellungenTab.tsx` | Abschnitt „Prüfstand“ |
-| `ui/src/lib/pruefstand.test.ts` | **neu:** 15 Tests |
-| `.github/workflows/windows.yml` | **neu:** Windows-Setup in CI bauen, signieren, Rauchtest, ans Release hängen |
+| `ui/src/lib/pruefstand.test.ts` | **neu:** 16 Tests |
+| `.github/workflows/windows.yml` | **neu:** Windows-Setup in CI bauen, signieren, Rauchtest, ans Release hängen (Rust-Action auf festen Commit gepinnt) |
 | `scripts/release.mjs` | `gh` plattformunabhängig, Option `--nur-veroeffentlichen`, `Cargo.lock` wird mitgezogen |
 | `CLAUDE.md`, `docs/CHANGELOG-0.12.md` | Übersicht und diese Übergabe |
 
 ## Prüfungen
 
 - `agent-host`: `tsc --noEmit` ohne Fehler.
-- `ui`: `tsc --noEmit` ohne Fehler, `vitest` mit **169 von 169 Tests grün**, davon 15 neu für den Prüfstand.
+- `ui`: `tsc --noEmit` ohne Fehler, `vitest` mit **170 von 170 Tests grün**, davon 16 neu für den Prüfstand.
 - **Ende-zu-Ende auf dem Mac** (Entwicklungsmodus, ohne Ollama; ein Test-Runner ersetzt das Sprachmodell und ruft die echten Werkzeuge auf):
   - Kopie angelegt und auf eigenem Port gestartet.
   - `klon_api /api/info` meldet `klon: true`, `/api/update/pruefen` sagt „keine Updates“, ein verschachtelter Prüfstand wird abgelehnt.

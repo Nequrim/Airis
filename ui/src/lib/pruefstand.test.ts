@@ -102,6 +102,15 @@ describe('Prüfstand: Test-Agent', () => {
     expect(beruehrtGesperrt('ls /home/u/.airis/pruefstand/ab12/daten', cwd, sperren)).toBe(false);
     expect(beruehrtGesperrt('type C:\\Users\\u\\.airis\\token', 'C:\\Users\\u\\.airis\\pruefstand\\x\\arbeit', ['C:\\Users\\u\\.airis'])).toBe(true);
   });
+  it('sperrt Umwege über ~, Umgebungsvariablen, .., Befehls-Ersetzung und Links', () => {
+    const cwd = '/home/u/.airis/pruefstand/ab12/arbeit';
+    const sperren = ['/home/u/.airis'];
+    for (const b of ['cat ~/.airis/token', 'cat $HOME/.airis/token', 'cat ${HOME}/.airis/token', 'cd .. && cat ../../token', 'cat ../x', 'echo $(cat /etc/passwd)', 'echo `id`',
+      'ln -s / x', 'type %USERPROFILE%\\.airis\\token', 'Get-Content $env:USERPROFILE\\.airis\\token', 'cmd /c mklink /J x C:\\'])
+      expect(beruehrtGesperrt(b, cwd, sperren), b).toBe(true);
+    for (const b of ['python3 pruefe.py bericht.docx', 'ls -la', 'cat PRUEFSTAND-NOTIZEN.md', 'node -e "console.log(1+1)"', 'python3 -c "print(2)"'])
+      expect(beruehrtGesperrt(b, cwd, sperren), b).toBe(false);
+  });
 });
 
 describe('Prüfstand: Bericht', () => {

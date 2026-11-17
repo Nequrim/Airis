@@ -196,11 +196,17 @@ export function fehlerZeilen(log: string[], max = 40): string {
   return log.filter((l) => /error|fehler|exception|traceback|unhandled|ECONN|EADDR|failed/i.test(l)).slice(-max).join('\n');
 }
 
-/** Nennt ein Befehl einen gesperrten Ordner (Original-AIRIS)? Der eigene Klon-Ordner (Eltern von cwd) zählt nicht. */
+/**
+ * Darf der Test-Agent diesen Befehl ausführen? Gesperrt ist alles, was das Original-AIRIS (Programm-/Datenordner) erreichen könnte:
+ * direkte Pfade, aber auch Umwege über ~, $HOME/%USERPROFILE%/$env:, Elternordner (..), Befehls-Ersetzung und Symlinks/Junctions.
+ * Der eigene Klon-Ordner (Eltern von cwd) ist erlaubt. Das ist eine Textprüfung – echte Abschottung liefert unter Linux der Container der Kopie.
+ */
 export function beruehrtGesperrt(befehl: string, cwd: string, sperren: string[]): boolean {
   if (!sperren.length) return false;
   const norm = (x: string) => x.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
   const klon = norm(cwd).split('/').slice(0, -1).join('/');
   const rest = norm(befehl).split(klon).join(' ');
-  return sperren.some((s) => s && rest.includes(norm(s)));
+  if (sperren.some((s) => s && rest.includes(norm(s)))) return true;
+  // Umwege: Home-Kürzel, Umgebungsvariablen, Elternordner, Befehls-Ersetzung, Links
+  return /(^|[\s'"=:(])~|\$\{?(home|userprofile|appdata|localappdata|airis_home)\b|%(userprofile|appdata|localappdata|homepath|homedrive)%|\$env:|(^|[\s/'"=])\.\.(\/|$|\s)|\$\(|`|\bln\s+-s|mklink|new-item[^|;]*-itemtype\s+(symboliclink|junction)/i.test(rest);
 }
