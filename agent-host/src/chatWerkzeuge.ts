@@ -15,6 +15,7 @@ import { skillAnleitung, skillListe } from './skilltree.js';
 import { dokumentErstellen } from './dokumente.js';
 import { dokumentTyp, DOKUMENT_TYPEN } from './dokumenteLogik.js';
 import type { Aufwand, ChatKarte } from './protocol.js';
+import { IST_KLON, pruefstaende, pruefstandStoppen, pruefstandText } from './pruefstand.js';
 
 export interface WerkzeugErgebnis { text: string; bild?: string; ok: boolean; info: string; karte?: ChatKarte }
 
@@ -108,6 +109,17 @@ export const CHAT_WERKZEUGE = [
   }, ['name']),
 ];
 
+const PRUEF_WERKZEUGE = [
+  fn('pruefstand_starten', 'Startet den AIRIS-Prüfstand: AIRIS kopiert sich 1:1, startet die Kopie abgeschottet (Sandbox, unter Linux im Container) und ein Test-Agent testet sie selbstständig. Am Ende entsteht ein ausführlicher Bericht (Word + PDF) mit Fehlern, Verbesserungen und Ideen. Der Nutzer bestätigt den Start per Klick.', {
+    auftrag: { type: 'string', description: 'Was getestet werden soll, in den Worten des Nutzers (z. B. "vor allem Dokumente und Vorlesen"). Leer = alles.' },
+    stunden: { type: 'number', description: 'Maximale Dauer in Stunden (0.1–12, Standard 1)' },
+  }, ['auftrag']),
+  fn('pruefstand_stoppen', 'Hält den laufenden Prüfstand an. Die Kopie wird beendet und der Bericht mit dem bisherigen Stand geschrieben.', {
+    id: { type: 'string', description: 'Id des Laufs (optional, sonst der laufende)' },
+  }, []),
+  fn('pruefstand_status', 'Zeigt Stand, Befunde und Berichte der letzten Prüfstand-Läufe.', {}, []),
+];
+
 const UNTERAGENT = fn('unteragent', 'Startet einen Unteragenten (gleiches Modell, eigene Unterhaltung) für eine abgegrenzte Teilaufgabe, z. B. Recherche zu einem Teilthema, Dateien durchsehen, Gegenprüfen. Liefert nur dessen Zusammenfassung. Mehrere Unteragenten in derselben Runde laufen auf mehreren Grafikkarten gleichzeitig.', {
   rolle: { type: 'string', description: 'Kurzer Rollenname, z. B. "Rechercheur", "Prüfer", "Datei-Leser"' },
   aufgabe: { type: 'string', description: 'Genaue Aufgabe mit allen nötigen Infos (der Unteragent sieht den Chat nicht)' },
@@ -120,6 +132,7 @@ const GRUNDWERKZEUGE = new Set(['dokument_erstellen', 'bild_erzeugen', 'web_such
 const VIDEO = new Set(['video_erzeugen', 'video_bearbeiten', 'video_info', 'transkribieren']);
 const ANIME = new Set(['anime_erstellen', 'anime_stand', 'anime_stoppen', 'figur_trainieren', 'video_erzeugen']);
 const WILL_VIDEO = /video|clip|film|schneid|schnitt|kürz|kuerz|tiktok|reel|short|untertitel|subtit|transkri|mp4|webm|mov|gif|tempo|zeitlupe|musik unter|hochformat|querformat/i;
+const WILL_PRUEF = /prüfstand|pruefstand|teste? dich|selbst ?test|sandbox|klon|kopie von dir|prüfbericht|pruefbericht|test(e|lauf)? (dich|airis)/i;
 const WILL_ANIME = /anime|manga|drehbuch|episode|figur|charakter|lora|trainier|serie|folge/i;
 
 /**
@@ -130,7 +143,8 @@ export function werkzeugeFuer(ctx: Pick<WerkzeugKontext, 'aufwand' | 'tiefe'>, g
   if (ctx.tiefe > 0) return CHAT_WERKZEUGE.filter((w) => NUR_LESEN.has(w.function.name));
   const video = WILL_VIDEO.test(gespraech), anime = WILL_ANIME.test(gespraech);
   const liste = CHAT_WERKZEUGE.filter((w) => GRUNDWERKZEUGE.has(w.function.name) || (video && VIDEO.has(w.function.name)) || (anime && ANIME.has(w.function.name)));
-  return KATALOG.chat[ctx.aufwand].unteragenten > 0 ? [...liste, UNTERAGENT] : liste;
+  const mitPruef = WILL_PRUEF.test(gespraech) ? [...liste, ...PRUEF_WERKZEUGE] : liste;
+  return KATALOG.chat[ctx.aufwand].unteragenten > 0 ? [...mitPruef, UNTERAGENT] : mitPruef;
 }
 
 const kurz = (s: string, n: number) => (s.length > n ? s.slice(0, n) + ' …[gekürzt]' : s);
@@ -320,6 +334,26 @@ export async function fuehreAus(name: string, args: Record<string, any>, ctx: We
         const text = skillAnleitung(id);
         if (!text) return { ok: false, info: `Skill „${id}“ nicht gefunden`, text: `Diesen Skill gibt es nicht. Verfügbar: ${skillListe().map((s) => s.id).join(', ')}` };
         return { ok: true, info: `📘 Skill „${id}“ geladen`, text: kurz(text.replace(/^---[\s\S]*?---\s*/, ''), 12000) };
+      }
+      case 'pruefstand_starten': {
+        if (IST_KLON) return { ok: false, info: 'In der Kopie nicht möglich', text: 'Das ist selbst eine Prüfstand-Kopie – hier startet kein weiterer Prüfstand.' };
+        if (pruefstaende().some((p) => p.laeuft)) return { ok: false, info: 'Prüfstand läuft schon', text: `Es läuft schon ein Prüfstand:\n${pruefstandText()}` };
+        const stunden = Math.min(Math.max(Number(args.stunden) || 1, 0.1), 12);
+        const auftrag = String(args.auftrag ?? '').trim() || 'Teste alle Bereiche von AIRIS gründlich.';
+        return { ok: true, info: 'Prüfstand wartet auf Bestätigung',
+          karte: { id: `pruef-${randomUUID().slice(0, 8)}`, art: 'bestaetigen', titel: `Prüfstand starten (bis ${zeit(stunden * 3600)})?`, text: `AIRIS kopiert sich 1:1, startet die Kopie abgeschottet und testet sie: „${auftrag.slice(0, 200)}“. Jederzeit anhaltbar (Einstellungen → Prüfstand). Danach liegt ein Bericht (Word + PDF) in Dokumente/AIRIS.`, knopf: 'Prüfstand starten', aktion: { type: 'pruefstandStart', auftrag, stunden, effort: ctx.aufwand === 'niedrig' ? 'mittel' : ctx.aufwand } },
+          text: 'Der Nutzer sieht eine Karte „Prüfstand starten“ und startet selbst. Sage kurz, was passiert und dass er jederzeit anhalten kann („stopp den Prüfstand“).' };
+      }
+      case 'pruefstand_stoppen': {
+        const p = args.id ? pruefstaende().find((x) => x.id === args.id) : pruefstaende().find((x) => x.laeuft);
+        if (!p?.laeuft) return { ok: true, info: 'Kein laufender Prüfstand', text: 'Es läuft gerade kein Prüfstand.' };
+        pruefstandStoppen(p.id);
+        return { ok: true, info: `Prüfstand ${p.id} wird angehalten`, text: `Prüfstand ${p.id} wird angehalten. Die Kopie wird beendet und der Bericht mit ${p.befunde.length} Befunden geschrieben (Einstellungen → Prüfstand).` };
+      }
+      case 'pruefstand_status': {
+        const p = pruefstaende()[0];
+        const datei = p?.berichte.find((b) => b.endsWith('.pdf')) ?? p?.berichte[0];
+        return { ok: true, info: 'Prüfstand-Stand', text: pruefstandText(), karte: datei && !p.laeuft ? { id: `pruefbericht-${p.id}`, art: 'datei', titel: basename(datei), datei } : undefined };
       }
       case 'merken': { const t = merke(String(args.fakt ?? '')); return { ok: true, info: t, text: t }; }
       case 'vergessen': { const t = vergiss(String(args.suche ?? '')); return { ok: true, info: t, text: t }; }

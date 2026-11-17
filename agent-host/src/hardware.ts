@@ -157,6 +157,8 @@ export function bildUmgebung(): { env: Record<string, string>; eigeneKarte: bool
 
 /** Beim Start: gespeicherte Einstellung anwenden (Helfer starten), Scan im Hintergrund. */
 export function hardwareStarten() {
+  // Prüfstand-Kopie: nur erkennen, keine eigenen Ollama-Instanzen (die gehören dem Original)
+  if (process.env.AIRIS_KLON === '1') { void scanne().catch(() => {}); return; }
   void scanne().then(() => instanzenStarten()).catch(() => { /* Scan optional */ });
   process.on('exit', instanzenStoppen);
 }

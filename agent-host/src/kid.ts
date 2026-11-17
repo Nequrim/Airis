@@ -1,5 +1,6 @@
 // AIRIS-KID: startet das Python-Backend (kid/app.py) unsichtbar und leitet /kid/* dorthin weiter.
 import { spawn, type ChildProcess } from 'node:child_process';
+import { baumBeenden } from './prozessbaum.js';
 import { request, type IncomingMessage, type ServerResponse } from 'node:http';
 import { createServer } from 'node:net';
 import { existsSync } from 'node:fs';
@@ -74,9 +75,7 @@ export async function starteKid() {
 
 export function stoppeKid() {
   beenden = true;
-  if (child?.pid) {
-    try { spawn('taskkill', ['/T', '/F', '/PID', String(child.pid)], { windowsHide: true }); } catch { child.kill(); }
-  }
+  if (child?.pid) baumBeenden(child);
 }
 
 /** Leitet /kid/<pfad> an das Python-Backend weiter (Methode, Header, Body als Stream). */

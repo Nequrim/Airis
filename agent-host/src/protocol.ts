@@ -103,6 +103,10 @@ export type ClientMsg =
   | { type: 'dauerStart'; projekt: string; ziel: string; stunden: number; effort: Aufwand; befehle: boolean; modell?: string }
   | { type: 'dauerStopp'; id: string }
   | { type: 'dauerEntfernen'; id: string }
+  | { type: 'pruefstandListe' }
+  | { type: 'pruefstandStart'; auftrag: string; stunden: number; effort?: Aufwand; modell?: string; behalten?: boolean }
+  | { type: 'pruefstandStopp'; id: string }
+  | { type: 'pruefstandEntfernen'; id: string }
   | { type: 'modell18Laden'; groesse: 'klein' | 'mittel' | 'gross' }
   | { type: 'sprachmodellLaden'; quelle: string }
   | { type: 'pullAbbrechen'; tag: string }
@@ -203,6 +207,7 @@ export type ServerMsg =
   | { type: 'tonStand'; stand: { stimmen: TonPaketStand; musik: TonPaketStand } }
   | { type: 'trainingStand'; stand: TrainingStand }
   | { type: 'dauerlaeufe'; liste: Dauerlauf[] }
+  | { type: 'pruefstaende'; liste: Pruefstand[]; klon: boolean }
   /** original = gewählte Datei, kopie = Kopie in ~/.airis/anhaenge (für Vorschau und Chat-Bilder) */
   | { type: 'dateiGewaehlt'; zweck: string; original: string; kopie: string }
   | { type: 'einstellungen'; einstellungen: Einstellungen; modelle18: Record<string, boolean>; pulls: PullStand[]; alles18?: Alles18Stand }
@@ -222,6 +227,17 @@ export interface DauerRunde { nr: number; start: number; ende: number; text: str
 export interface Dauerlauf {
   id: string; projekt: string; ziel: string; start: number; bis: number; effort: Aufwand; befehle: boolean; modell?: string;
   runde: number; laeuft: boolean; stopp?: boolean; aktuell?: string; ende?: 'fertig' | 'zeit' | 'gestoppt' | 'fehler'; beendet?: number; runden: DauerRunde[];
+}
+
+// ---------- Prüfstand: AIRIS testet eine 1:1-Kopie von sich selbst ----------
+export type PruefPhase = 'kopieren' | 'starten' | 'testen' | 'bericht' | 'fertig' | 'gestoppt' | 'fehler';
+export interface Pruefstand {
+  id: string; auftrag: string; start: number; bis: number; effort: Aufwand; modell?: string; behalten?: boolean;
+  phase: PruefPhase; text: string; runde: number; laeuft: boolean; stopp?: boolean;
+  port?: number; container?: boolean; modus?: 'installiert' | 'entwicklung';
+  befunde: import('./pruefstandLogik.js').Befund[];
+  /** fertige Berichte (DOCX + PDF) */
+  berichte: string[]; beendet?: number; fehler?: string;
 }
 
 // ---------- Anime-Studio ----------

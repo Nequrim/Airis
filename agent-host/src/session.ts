@@ -14,12 +14,14 @@ import { fuerSitzung } from './skilltree.js';
 import { werkzeugPfade } from './werkzeuge.js';
 import { skillHinweis } from './skilltreeLogik.js';
 import { befehlGefaehrlich, imProjekt } from './dauerlaufLogik.js';
+import { beruehrtGesperrt } from './pruefstandLogik.js';
 
 /** Rechte im Dauerlauf mit Befehlen (niemand kann Rückfragen beantworten). */
-function dauerlaufErlaubt(toolName: string, input: Record<string, unknown>, cwd: string): PermissionResult {
+function dauerlaufErlaubt(toolName: string, input: Record<string, unknown>, cwd: string, sperren: string[] = []): PermissionResult {
   const nein = (message: string): PermissionResult => ({ behavior: 'deny', message });
   if (toolName === 'Bash' || toolName === 'PowerShell') {
     const befehl = String(input.command ?? '');
+    if (beruehrtGesperrt(befehl, cwd, sperren)) return nein('Prüfstand: Das Original-AIRIS (Programm- und Datenordner) ist tabu. Teste nur die Kopie über die mcp__pruefstand__-Werkzeuge und arbeite im Arbeitsordner.');
     if (befehlGefaehrlich(befehl)) return nein('Dauerlauf: Dieser Befehl ist ohne Mensch nicht erlaubt (Löschen außerhalb, git push, Systemeingriffe, Installationen). Finde einen anderen Weg oder notiere es unter „Probleme“ in AIRIS-FORTSCHRITT.md.');
     if (input.run_in_background) return nein('Dauerlauf: Keine Hintergrundprozesse – Server mit mcp__airis__vorschau_starten starten oder Tests direkt ausführen.');
   }
@@ -71,7 +73,7 @@ export class SessionManager {
 
   isRunning(key: string) { return this.running.has(key); }
 
-  async run(opts: { key: string; cwd: string; text: string; model: string; mode: PermissionMode; resume?: string; effort?: Aufwand; erwachsen?: boolean; nurAeste?: string[]; unbeaufsichtigt?: boolean | 'befehle' }): Promise<{ text: string; fehler?: string }> {
+  async run(opts: { key: string; cwd: string; text: string; model: string; mode: PermissionMode; resume?: string; effort?: Aufwand; erwachsen?: boolean; nurAeste?: string[]; unbeaufsichtigt?: boolean | 'befehle'; mcp?: Record<string, ReturnType<typeof airisTools>>; sperren?: string[] }): Promise<{ text: string; fehler?: string }> {
     const { key } = opts;
     // echte Fenstergröße für Claude Code + Grafikspeicher fürs aktive Modell freiräumen (vor der Laufprüfung: keine await-Lücke danach)
     const ctx = await kontextVon(opts.model);
@@ -95,7 +97,7 @@ export class SessionManager {
         ...(mitUnteragenten ? { agents: UNTERAGENTEN as unknown as Record<string, { description: string; prompt: string; tools?: string[]; model?: 'inherit' }> } : {}),
         skills: sk.skills,
         strictMcpConfig: true,
-        mcpServers: { airis: airisTools(() => opts.cwd, sk.werkzeuge) },
+        mcpServers: { airis: airisTools(() => opts.cwd, sk.werkzeuge), ...opts.mcp },
         settingSources: ['user', 'project'],
         includePartialMessages: true,
         abortController: abort,
@@ -109,7 +111,7 @@ export class SessionManager {
 ${ERWACHSEN_SYSTEM}` : LOCAL_PROMPT_APPEND },
         canUseTool: (toolName, input, { signal }) => opts.unbeaufsichtigt === 'befehle'
           // Dauerlauf mit Befehlen: alles im Projekt erlaubt, gefährliche Shell-Befehle und Dateien außerhalb nie
-          ? Promise.resolve(dauerlaufErlaubt(toolName, input, opts.cwd))
+          ? Promise.resolve(dauerlaufErlaubt(toolName, input, opts.cwd, opts.sperren))
           : opts.unbeaufsichtigt
           // Geplanter Auftrag: niemand kann antworten → nur sichere Werkzeuge, alles andere ablehnen
           ? Promise.resolve(/^(Edit|Write|MultiEdit|NotebookEdit|TodoWrite|Skill|mcp__airis__(blender_|video_|ffmpeg|transkribieren|bild_erzeugen|web_suche|webseite_lesen))/.test(toolName)

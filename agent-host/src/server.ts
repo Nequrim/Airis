@@ -49,6 +49,7 @@ import { figurTrainieren } from './anime/produktion.js';
 import type { AnimeProjekt } from './protocol.js';
 import { modellEvents, paketStaende, paketLaden, paketAbbrechen } from './modelle.js';
 import { ohneHinweis } from './hinweis.js';
+import { pruefstandVerbinden, pruefstandStarten, pruefstandStoppen, pruefstandEntfernen, pruefstaende, pruefEvents, pruefstaendeBeenden, IST_KLON } from './pruefstand.js';
 import { dauerlaufVerbinden, dauerlaufStarten, dauerlaufStoppen, dauerlaufEntfernen, dauerlaeufe, dauerEvents } from './dauerlauf.js';
 
 const PORT = Number(process.env.AIRIS_PORT ?? 4317);
@@ -109,7 +110,7 @@ const http = createServer(async (req, res) => {
       if (p === '/api/update/installieren' && req.method === 'POST') {
         try { return json(res, 200, await updateInstallieren()); } catch (e) { return json(res, 400, { fehler: String((e as Error).message) }); }
       }
-      if (p === '/api/info') return json(res, 200, { version: process.env.AIRIS_VERSION ?? 'dev', token: TOKEN, port: PORT });
+      if (p === '/api/info') return json(res, 200, { version: process.env.AIRIS_VERSION ?? 'dev', token: TOKEN, port: PORT, klon: IST_KLON });
       if (p === '/api/diktat' && req.method === 'POST') {
         const chunks: Buffer[] = []; let n = 0;
         for await (const c of req) { n += (c as Buffer).length; if (n > 25_000_000) return json(res, 413, { fehler: 'Aufnahme zu lang' }); chunks.push(c as Buffer); }
@@ -240,6 +241,14 @@ dauerlaufVerbinden(async (o) => {
   return sessions.run({ key: o.key, cwd: o.cwd, text: o.text, model, mode: 'acceptEdits', effort: o.effort, erwachsen: einstellungen().erwachsen, unbeaufsichtigt: o.befehle ? 'befehle' : true });
 }, (key) => { void sessions.interrupt(key); });
 dauerEvents.on('aenderung', () => broadcast({ type: 'dauerlaeufe', liste: dauerlaeufe() }));
+pruefstandVerbinden(async (o) => {
+  const model = await katalogModell('code', o.effort, o.modell || AUTO);
+  const r = await sessions.run({ key: o.key, cwd: o.cwd, text: o.text, model, mode: 'acceptEdits', effort: o.effort, unbeaufsichtigt: 'befehle', mcp: { pruefstand: o.mcp }, sperren: o.sperren });
+  return { ...r, modell: model };
+}, (key) => { void sessions.interrupt(key); });
+let pruefTimer: NodeJS.Timeout | undefined;
+const pruefNachricht = (): ServerMsg => ({ type: 'pruefstaende', liste: pruefstaende(), klon: IST_KLON });
+pruefEvents.on('aenderung', () => { clearTimeout(pruefTimer); pruefTimer = setTimeout(() => broadcast(pruefNachricht()), 150); });
 galerieEvents.on('artefakte', () => broadcast({ type: 'artefakte', liste: artefakteListe() }));
 
 wss.on('connection', (ws) => {
@@ -346,6 +355,10 @@ wss.on('connection', (ws) => {
           dauerlaufStarten(m); return;
         }
         case 'dauerStopp': dauerlaufStoppen(m.id); return;
+        case 'pruefstandListe': return reply(pruefNachricht());
+        case 'pruefstandStart': pruefstandStarten(m); return;
+        case 'pruefstandStopp': pruefstandStoppen(m.id); return;
+        case 'pruefstandEntfernen': pruefstandEntfernen(m.id); return;
         case 'dauerEntfernen': dauerlaufEntfernen(m.id); return;
         case 'modell18Laden': void ladeModell(m.groesse); return;
         case 'sprachmodellLaden': void ollamaPull(m.quelle, 'katalog', async () => { variantenPruefen(); }); return;
@@ -421,5 +434,5 @@ http.listen(PORT, '127.0.0.1', () => {
 });
 
 for (const sig of ['SIGINT', 'SIGTERM', 'SIGBREAK', 'exit'] as const) {
-  process.on(sig, () => { stoppeKid(); stoppeAlle(); vorlesenStoppen(); if (sig !== 'exit') process.exit(0); });
+  process.on(sig, () => { stoppeKid(); stoppeAlle(); pruefstaendeBeenden(); vorlesenStoppen(); if (sig !== 'exit') process.exit(0); });
 }

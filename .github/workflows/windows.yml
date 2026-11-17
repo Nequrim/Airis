@@ -1,0 +1,92 @@
+# AIRIS Windows-Version: baut das NSIS-Setup (x64), signiert es und hängt es an dasselbe private Release.
+# Damit kann ein Release auch ohne den Windows-PC entstehen (z. B. vom Mac: Version setzen, Tag + Release anlegen).
+# Läuft automatisch, sobald ein Release veröffentlicht wird – oder von Hand mit einem Tag.
+name: Windows-Version
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release-Tag (z. B. v0.12.0)'
+        required: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: windows-${{ github.event.release.tag_name || inputs.tag }}
+  cancel-in-progress: false
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 120
+    env:
+      TAG: ${{ github.event.release.tag_name || inputs.tag }}
+    steps:
+      - name: Lange Pfade erlauben
+        run: git config --system core.longpaths true
+
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.release.tag_name || github.ref }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      # Für das eingebettete Python: pip lädt die Windows-Pakete über den py-Launcher
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Abhängigkeiten
+        shell: bash
+        run: |
+          npm ci --no-audit --no-fund
+          (cd agent-host && npm ci --no-audit --no-fund)
+          (cd ui && npm ci --no-audit --no-fund)
+
+      - name: Prüfen (Typen + Tests)
+        shell: bash
+        run: |
+          (cd agent-host && npx tsc --noEmit -p .)
+          (cd ui && npx tsc --noEmit -p . && npx vitest run)
+
+      - name: Bauen und signieren
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        shell: bash
+        run: |
+          node scripts/build.mjs
+          ls -la release
+
+      - name: Rauchtest (Backend startet unter Windows)
+        shell: pwsh
+        run: |
+          $stage = Join-Path $HOME 'airis-stage'
+          $env:AIRIS_TOKEN = 'rauchtest'; $env:AIRIS_PORT = '47999'
+          $env:AIRIS_UI = Join-Path $stage 'ui'; $env:AIRIS_PYTHON = Join-Path $stage 'python\python.exe'
+          $p = Start-Process -FilePath (Join-Path $stage 'sidecar\node.exe') -ArgumentList 'server.mjs' -WorkingDirectory (Join-Path $stage 'sidecar') -PassThru -RedirectStandardOutput backend.log -RedirectStandardError backend.err
+          $ok = $false
+          for ($i = 0; $i -lt 60; $i++) {
+            try { $r = Invoke-RestMethod -Uri 'http://127.0.0.1:47999/api/info' -Headers @{ 'x-airis-token' = 'rauchtest' }; if ($r.version) { $ok = $true; break } } catch { Start-Sleep 1 }
+          }
+          Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
+          if (-not $ok) { Get-Content backend.log, backend.err; exit 1 }
+          & (Join-Path $stage 'python\python.exe') -c "import numpy, PIL, docx; print('Python OK')"
+          if (-not (Test-Path (Join-Path $stage 'sidecar\node_modules\@anthropic-ai\claude-agent-sdk-win32-x64\claude.exe'))) { Write-Error 'claude.exe fehlt'; exit 1 }
+          Write-Output 'Rauchtest OK'
+
+      - name: An das Release hängen
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          ls release/*-setup.exe release/*-setup.exe.sig
+          gh release upload "$TAG" release/*-setup.exe release/*-setup.exe.sig --clobber --repo "$GITHUB_REPOSITORY"

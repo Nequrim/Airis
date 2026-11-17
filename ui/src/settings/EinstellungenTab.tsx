@@ -12,6 +12,7 @@ import { ErwachsenBereich } from './Erwachsen';
 import { GedaechtnisBereich } from './Gedaechtnis';
 import { SelbsttestBereich } from './Selbsttest';
 import { AuftraegeBereich } from './Auftraege';
+import { PruefstandBereich } from './Pruefstand';
 
 interface Abschnitt { id: string; titel: string; icon: string; inhalt: ReactNode; gefahr?: boolean }
 
@@ -22,6 +23,7 @@ const ABSCHNITTE: Abschnitt[] = [
   </> },
   { id: 'updates', titel: 'Updates', icon: '🔄', inhalt: <UpdatesBereich /> },
   { id: 'selbsttest', titel: 'Selbsttest', icon: '🩺', inhalt: <SelbsttestBereich /> },
+  { id: 'pruefstand', titel: 'Prüfstand', icon: '🧪', inhalt: <PruefstandBereich /> },
   { id: 'auftraege', titel: 'Geplante Aufträge', icon: '⏰', inhalt: <AuftraegeBereich /> },
   { id: 'gedaechtnis', titel: 'Gedächtnis', icon: '🧠', inhalt: <GedaechtnisBereich /> },
   { id: 'kontext', titel: 'Kontext & Tempo', icon: '⚡', inhalt: <KontextBereich /> },
