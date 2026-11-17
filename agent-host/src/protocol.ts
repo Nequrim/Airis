@@ -11,7 +11,7 @@ export type ChatKarte =
   | { id: string; art: 'video'; titel: string; datei?: string; laeuft?: boolean; fehler?: string }
   | { id: string; art: 'anime'; projektId: string }
   | { id: string; art: 'unteragent'; rolle: string; aufgabe: string; ergebnis?: string; laeuft?: boolean; schritte?: string[] }
-  | { id: string; art: 'bestaetigen'; titel: string; text: string; knopf: string; aktion: ClientMsg; erledigt?: boolean }
+  | { id: string; art: 'bestaetigen'; titel: string; text: string; knopf: string; aktion: ClientMsg; erledigt?: boolean; ergebnis?: string }
   | { id: string; art: 'datei'; titel: string; datei: string };
 export interface ChatNachricht { rolle: 'user' | 'assistant'; text: string; denken?: string; bilder?: string[]; werkzeuge?: ChatWerkzeug[]; karten?: ChatKarte[]; tps?: number; sekunden?: number; modell?: string; fehler?: string }
 export interface GalerieBild { datei: string; prompt: string; seed: number; breite: number; hoehe: number; schritte: number; erstellt: number; art?: 'bild' | 'video'; erwachsen?: boolean; frames?: number; loras?: string[]; quelle?: string; sekunden?: number; team?: { modus: string; modell: string; note?: number; begruendung?: string }; herkunft?: string }
@@ -36,7 +36,7 @@ export type { LoraInfo } from './lorasLogik.js';
 export interface TeamNote { kandidat: number; gesamt: number; prompt: number; anatomie: number; stil: number; fehler: number; figur?: number; begruendung: string; schwaechen: string[] }
 export interface TeamKandidat { modell: string; datei?: string; note?: TeamNote; gewinner?: boolean }
 export interface TeamStand { laeuft: boolean; phase: string; text: string; kandidaten: TeamKandidat[]; abschnitt?: { nr: number; von: number } }
-export interface PaketStand { id: 'ltx' | 's2v' | 'anima' | 'flux2' | 'seedvr2'; name: string; zweck: string; gb: number; bereit: boolean; laeuft: boolean; datei: string; geladen: number; gesamt: number; fehler?: string }
+export interface PaketStand { id: 'ltx' | 's2v' | 'anima' | 'flux2' | 'seedvr2' | 'qwenimage'; name: string; zweck: string; gb: number; bereit: boolean; laeuft: boolean; datei: string; geladen: number; gesamt: number; fehler?: string }
 import type { LoraInfo } from './lorasLogik.js';
 export interface Artefakt { pfad: string; projekt: string; werkzeug: string; zeit: number }
 export interface SessionInfo { sessionId: string; title: string; updatedAt: number; cwd?: string }
@@ -89,7 +89,7 @@ export type ClientMsg =
   | { type: 'gedaechtnis' }
   | { type: 'gedaechtnisVergessen'; text?: string }
   | { type: 'bilderListe' }
-  | { type: 'bildSerie'; prompt: string; anzahl: number; breite: number; hoehe: number; schritte?: number; seed?: number; startbild?: string; staerke?: number; team?: 'schnell' | 'team' | 'beste'; anime?: boolean; aufwand?: Aufwand; herkunft?: string; auftragId?: string }
+  | { type: 'bildSerie'; prompt: string; anzahl: number; breite: number; hoehe: number; schritte?: number; seed?: number; startbild?: string; staerke?: number; team?: 'schnell' | 'team' | 'beste'; anime?: boolean; aufwand?: Aufwand; herkunft?: string; auftragId?: string; lightning?: boolean; bearbeiten?: string }
   | { type: 'bildLoeschen'; datei: string }
   | { type: 'imOrdnerZeigen'; pfad: string }
   | { type: 'dateiOeffnen'; pfad: string }
@@ -121,6 +121,9 @@ export type ClientMsg =
   | { type: 'chatKarteSetzen'; chatId: string; karte: ChatKarte }
   | { type: 'vorlesen'; id: string; text: string }
   | { type: 'vorlesenVorwaermen' }
+  | { type: 'pcAktion'; aktion: string; args: Record<string, unknown>; sitzung: string; chatId?: string; karteId?: string }
+  | { type: 'pcEinstellungen' }
+  | { type: 'pcEinstellungenSetzen'; einstellungen: Record<string, unknown> }
   | { type: 'vorlesenStopp' }
   | { type: 'hardware' }
   | { type: 'hardwareScannen' }
@@ -138,8 +141,8 @@ export type ClientMsg =
   | { type: 'loraLoeschen'; name: string; ziel: 'bild' | 'video' }
   | { type: 'videoSerie'; prompt: string; anzahl: number; breite: number; hoehe: number; frames: number; seed?: number; startbild?: string; team?: 'schnell' | 'team' | 'beste'; sekunden?: number; fps?: number; anime?: boolean; aufwand?: Aufwand; herkunft?: string; auftragId?: string }
   | { type: 'modellPakete' }
-  | { type: 'modellPaketLaden'; id: 'ltx' | 's2v' | 'anima' | 'flux2' | 'seedvr2' }
-  | { type: 'modellPaketAbbrechen'; id: 'ltx' | 's2v' | 'anima' | 'flux2' | 'seedvr2' }
+  | { type: 'modellPaketLaden'; id: 'ltx' | 's2v' | 'anima' | 'flux2' | 'seedvr2' | 'qwenimage' }
+  | { type: 'modellPaketAbbrechen'; id: 'ltx' | 's2v' | 'anima' | 'flux2' | 'seedvr2' | 'qwenimage' }
   | { type: 'animeListe' }
   | { type: 'animeNeu'; thema: string; sekunden: number; stil: string; direkt?: boolean }
   | { type: 'animeDrehbuch'; id: string }
@@ -192,7 +195,8 @@ export type ServerMsg =
   | { type: 'bildFertig'; datei?: string; fehler?: string }
   | { type: 'chatListe'; chats: ChatInfo[] }
   | { type: 'chatVerlauf'; id: string; nachrichten: ChatNachricht[] }
-  | { type: 'chatDelta'; id: string; text?: string; denken?: string; werkzeug?: ChatWerkzeug; bild?: string; karte?: ChatKarte }
+  | { type: 'chatDelta'; id: string; /** true = bisherigen Antworttext verwerfen */ textNeu?: boolean; text?: string; denken?: string; werkzeug?: ChatWerkzeug; bild?: string; karte?: ChatKarte }
+  | { type: 'pcEinstellungen'; einstellungen: { bereiche: Record<string, boolean>; homeAssistant?: { url: string; token: string }; ssh: { name: string; adresse: string; benutzer: string; schluessel?: string }[] } }
   | { type: 'chatKarte'; id: string; karte: ChatKarte }
   | { type: 'gedaechtnis'; fakten: { text: string; seit: number }[] }
   | { type: 'chatEnde'; id: string; nachricht?: ChatNachricht; fehler?: string }
@@ -216,7 +220,7 @@ export type ServerMsg =
   | { type: 'skillAnleitung'; id: string; text: string }
   | { type: 'autoModell'; key: string; modell: string }
   | { type: 'skillXp'; xp: { id: string; name: string; n: number }[]; aufstiege: { id: string; name: string; stufe: number }[]; neuFrei: { id: string; name: string }[] }
-  | { type: 'hardware'; hardware: Hardware | null; einstellung: GpuEinstellung; plan: InstanzPlan; vorschlag?: { modelle: Sprachmodell[]; hinweis: string } }
+  | { type: 'hardware'; hardware: Hardware | null; einstellung: GpuEinstellung; plan: InstanzPlan; vorschlag?: { modelle: Sprachmodell[]; hinweis: string }; katalogVram?: number }
   | { type: 'einrichtung'; stand: EinrichtungStand }
   | { type: 'vorleseTeil'; id: string; datei?: string; nr: number; von: number; fertig?: boolean; fehler?: string; status?: string }
   | { type: 'selbsttest'; ergebnis: Pruefung[] }

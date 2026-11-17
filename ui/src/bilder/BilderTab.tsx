@@ -44,21 +44,27 @@ export function BilderTab() {
   const [anime, setAnime] = useState(false);
   const [startbild, setStartbild] = useState<string | null>(null);
   const [bearbeiten, setBearbeiten] = useState<string | null>(null);
-  const [staerke, setStaerke] = useState(0.65);
+  const [lightning, setLightning] = useState(() => { try { return localStorage.getItem('airis.qwenLightning') === '1'; } catch { return false; } });
+  const lightningUm = () => setLightning((l) => { try { localStorage.setItem('airis.qwenLightning', l ? '0' : '1'); } catch { /* egal */ } return !l; });
+  // Eigenes Bild zum Bearbeiten wählen (wird nach ~/.airis/anhaenge kopiert)
+  useEffect(() => socket.on((m) => { if (m.type === 'dateiGewaehlt' && m.zweck === 'bildBearbeiten') { setArt('bild'); setBearbeiten(m.kopie); } }), []);
   const [laufFormat, setLaufFormat] = useState({ b: 1024, h: 1024, video: false });
   // Neu fertige Bilder: kurz in der Entstehungs-Karte enthüllen, dann „ploppt“ es in die Galerie
   const [fertigBild, setFertigBild] = useState<string | null>(null);
   const [neuDatei, setNeuDatei] = useState<string | null>(null);
   const bekannt = useRef<Set<string> | null>(null);
 
+  // Fehler bleiben sichtbar (ein Toast allein war zu schnell weg – das Video „verschwand“ einfach)
+  const [fehler, setFehler] = useState('');
   useEffect(() => socket.on((m) => {
-    if (m.type === 'bildFertig' && m.fehler) ui.toast(m.fehler, true);
+    if (m.type === 'bildFertig' && m.fehler) { ui.toast(m.fehler, true); setFehler(m.fehler); }
   }), [ui]);
   // Galerie-Bild an das Eingabefeld eines anderen Modus („Bild aus der Galerie …“) – kommt als Text-Prompt hier an
   useEffect(() => { if (app.einfuegen?.ziel === 'bilder' && app.einfuegen.text) setPrompt(app.einfuegen.text); }, [app.einfuegen?.n]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const los = (p = prompt, f = format, n = anzahl, s?: number) => {
     if (!p.trim()) return;
+    setFehler('');
     if (art === 'video') {
       const vf = VIDEO_FORMATE.find((x) => x.id === vFormat) ?? VIDEO_FORMATE[0];
       setLaufFormat({ b: vf.b, h: vf.h, video: true });
@@ -68,7 +74,8 @@ export function BilderTab() {
     const fm = FORMATE.find((x) => x.id === f) ?? FORMATE[0];
     const quelle = bearbeiten ? app.bilder.find((b) => b.datei === bearbeiten) : undefined;
     setLaufFormat({ b: quelle?.breite ?? fm.b, h: quelle?.hoehe ?? fm.h, video: false });
-    socket.send({ type: 'bildSerie', prompt: p.trim(), anzahl: n, breite: quelle?.breite ?? fm.b, hoehe: quelle?.hoehe ?? fm.h, schritte: bearbeiten ? Math.max(schritte, 12) : schritte, seed: s ?? (seed.trim() ? Number(seed) : undefined), startbild: bearbeiten ?? undefined, staerke: bearbeiten ? staerke : undefined, team, aufwand: kiTeam || bearbeiten ? undefined : aufwand, anime });
+    // Bearbeiten wie bei Gemini: Anweisung + Bild → Qwen-Image 2.1 Edit (sonst FLUX.2 mit Referenz); Ergebnis als neues Bild
+    socket.send({ type: 'bildSerie', prompt: p.trim(), anzahl: n, breite: quelle?.breite ?? fm.b, hoehe: quelle?.hoehe ?? fm.h, schritte, seed: s ?? (seed.trim() ? Number(seed) : undefined), team: bearbeiten ? undefined : team, aufwand: kiTeam && !bearbeiten ? undefined : aufwand, anime, bearbeiten: bearbeiten ?? undefined, lightning: aufwand === 'hoch' && lightning });
   };
   const wiederverwenden = (b: GalerieBild) => {
     setPrompt(b.prompt);
@@ -76,7 +83,7 @@ export function BilderTab() {
     setSchritte(b.schritte);
     setGross(null);
   };
-  const bearbeite = (b: GalerieBild) => { setArt('bild'); setBearbeiten(b.datei); setPrompt(b.prompt); setGross(null); };
+  const bearbeite = (b: GalerieBild) => { setArt('bild'); setBearbeiten(b.datei); setPrompt(''); setGross(null); };
   const animieren = (b: GalerieBild) => {
     setArt('video'); setStartbild(b.datei); setPrompt(b.prompt);
     setVFormat(b.breite > b.hoehe ? '16:9' : b.breite < b.hoehe ? '9:16' : '1:1');
@@ -169,11 +176,8 @@ export function BilderTab() {
             <div className="max-w-3xl mx-auto mb-2 flex flex-wrap items-center gap-3 text-sm karte !py-2">
               <img src={dateiUrl(bearbeiten)} alt="" className="h-14 w-14 object-cover rounded-md border border-line" />
               <div className="flex-1 min-w-48">
-                <div>Bild bearbeiten – beschreibe, wie das Ergebnis aussehen soll</div>
-                <label className="klein flex items-center gap-2">Veränderung {Math.round(staerke * 100)} %
-                  <input type="range" min={0.2} max={0.9} step={0.05} value={staerke} onChange={(e) => setStaerke(+e.target.value)} className="w-32" />
-                  <span>{staerke < 0.45 ? 'leicht (Farben, Details)' : staerke < 0.7 ? 'mittel (Stil, Teile ändern)' : 'stark (fast neues Bild)'}</span>
-                </label>
+                <div>Bild bearbeiten – schreib, was geändert oder entfernt werden soll</div>
+                <div className="klein">z. B. „mach den Himmel lila“, „entferne den Mann links“, „schreib AIRIS auf das Schild“ – das Original bleibt erhalten.</div>
               </div>
               <button className="chip !px-1.5" title="Bearbeiten beenden" onClick={() => setBearbeiten(null)}><IX groesse={13} /></button>
             </div>
@@ -224,6 +228,12 @@ export function BilderTab() {
               <span className="klein">{kiTeam ? 'KI-Team' : art === 'video' ? BILD_NAMEN[BILD_KATALOG[aufwand].video] : BILD_NAMEN[anime ? BILD_KATALOG[aufwand].animeBild : BILD_KATALOG[aufwand].bild]}</span>
               <button className={`chip ${kiTeam ? '!text-accent' : ''}`} title="KI-Team: mehrere Bildmodelle erzeugen Varianten, eine Jury-KI wählt die beste (langsamer)" onClick={() => setKiTeam((x) => !x)}>✦ KI-Team {kiTeam ? 'an' : 'aus'}</button>
               <button className={`chip ${anime ? '!text-accent' : ''}`} title="Anime-Stil: Anime-Spezialist zuerst, Regie schreibt Anime-Tags" onClick={() => setAnime((a) => !a)}>{anime ? '🌸 Anime an' : '🌸 Anime'}</button>
+              {art === 'bild' && aufwand === 'hoch' && !kiTeam && !anime && (
+                <button className={`chip ${lightning ? '!text-accent' : ''}`} title="Qwen-Image 2.1 Lightning: 4 statt 20 Schritte – viel schneller, etwas weniger Details" onClick={lightningUm}>⚡ Lightning {lightning ? 'an' : 'aus'}</button>
+              )}
+              {art === 'bild' && (
+                <button className="chip" title="Eigenes Bild hochladen und per Text ändern lassen (wie bei Gemini)" onClick={() => socket.send({ type: 'dateiWaehlen', zweck: 'bildBearbeiten', nurBilder: true })}>📎 Bild bearbeiten</button>
+              )}
               <label className="chip" title="Anzahl (Serie mit verschiedenen Seeds)">Anzahl
                 <select value={anzahl} onChange={(e) => setAnzahl(+e.target.value)} className="bg-transparent text-fg outline-none">{(art === 'video' ? [1, 2, 3, 4] : [1, 2, 3, 4, 6, 8]).map((n) => <option key={n} className="bg-panel">{n}</option>)}</select>
               </label>
@@ -240,6 +250,13 @@ export function BilderTab() {
           {(erz.laeuft || warte > 0 || fertigBild) && (
             <EntstehendesBild laeuft={erz.laeuft || warte > 0} text={erz.text} schritt={erz.schritt} schritte={erz.schritte} warte={warte}
               breite={laufFormat.b} hoehe={laufFormat.h} video={laufFormat.video} fertigBild={erz.laeuft ? null : fertigBild} />
+          )}
+
+          {fehler && !erz.laeuft && (
+            <div className="mt-4 rounded-xl border border-err/40 bg-err/10 text-sm p-3 flex gap-2">
+              <span>⚠</span><span className="flex-1 whitespace-pre-wrap">{fehler}</span>
+              <button className="text-muted hover:text-fg" title="Ausblenden" onClick={() => setFehler('')}>✕</button>
+            </div>
           )}
 
           <TeamLeiste />

@@ -1,8 +1,12 @@
-// Linux/Mehrkarten: GPU-Auslastung aus nvidia-smi und sysfs, Ollama-Dienst je Arbeitsweise/Hersteller, parallele Plätze.
+// Linux/Mehrkarten: GPU-Auslastung, Ollama-Dienst (Drop-in zz-airis.conf), parallele Plätze, GPU-Reihenfolge, Onboard-Grafik.
 import { describe, expect, it } from 'vitest';
 import {
-  cpuAnteil, gpuGesamt, nurGewaehlte, nvidiaLast, ollamaDienstUmgebung, overrideText, parallelePlaetze, planeInstanzen, sysfsLast,
+  cpuAnteil, gpuGesamt, nurGewaehlte, nvidiaLast, ollamaDienstUmgebung, overrideText, parallelePlaetze, planeInstanzen, standardEinstellung, sysfsLast,
+  type Gpu,
 } from '../../../agent-host/src/hardwareLogik';
+import {
+  dropinHinweis, dropinSkript, fremdeDropins, gpusAusSysfs, istOnboard, kartenInPciReihenfolge, lspciNamen, vulkanGeraete, OLLAMA_DROPIN,
+} from '../../../agent-host/src/einrichtungLogik';
 import { bemesseKontext } from '../../../agent-host/src/kontextLogik';
 
 const GiB = 1024 ** 3;
@@ -61,23 +65,25 @@ describe('Zusammenfassung für die Statuszeile', () => {
   });
 });
 
-describe('Ollama-Dienst (systemd-Override)', () => {
-  const zusammen4 = planeInstanzen({ karten: [0, 1, 2, 3], modus: 'zusammen' });
-  it('AMD (RX 580/Vulkan) zusammen mit 4 Karten: Spread, 4 parallel, FA aus, f16', () => {
-    const env = ollamaDienstUmgebung(zusammen4, 'zusammen', ['amd', 'amd', 'amd', 'amd']);
-    expect(env).toMatchObject({
-      OLLAMA_VULKAN: '1', OLLAMA_FLASH_ATTENTION: '0', OLLAMA_KV_CACHE_TYPE: 'f16',
-      OLLAMA_SCHED_SPREAD: '1', OLLAMA_NUM_PARALLEL: '4', OLLAMA_MAX_LOADED_MODELS: '2',
-      GGML_VK_VISIBLE_DEVICES: '0,1,2,3',
+describe('Ollama-Dienst (systemd-Drop-in)', () => {
+  const zusammen3 = planeInstanzen({ karten: [1, 2, 3], modus: 'zusammen' });
+  it('3× RX 580 zusammen: FA an, q8_0, Spread, NUM_PARALLEL 1 (gemessen 13,2 statt 0,4 tok/s)', () => {
+    const env = ollamaDienstUmgebung(zusammen3, 'zusammen', ['amd', 'amd', 'amd']);
+    expect(env).toEqual({
+      OLLAMA_VULKAN: '1', OLLAMA_FLASH_ATTENTION: '1', OLLAMA_KV_CACHE_TYPE: 'q8_0',
+      OLLAMA_SCHED_SPREAD: '1', OLLAMA_NUM_PARALLEL: '1', OLLAMA_MAX_LOADED_MODELS: '2',
+      GGML_VK_VISIBLE_DEVICES: '1,2,3', CUDA_VISIBLE_DEVICES: '1,2,3', HIP_VISIBLE_DEVICES: '1,2,3', ROCR_VISIBLE_DEVICES: '1,2,3',
     });
     const text = overrideText(env);
     expect(text.startsWith('[Service]\n')).toBe(true);
-    expect(text).toContain('Environment="OLLAMA_NUM_PARALLEL=4"\n');
+    expect(text).toContain('Environment="OLLAMA_NUM_PARALLEL=1"\n');
+    expect(text).not.toContain('f16');
     expect(text.endsWith('\n')).toBe(true);
   });
-  it('NVIDIA behält Flash Attention + q8_0', () => {
-    const env = ollamaDienstUmgebung(zusammen4, 'zusammen', ['nvidia', 'nvidia', 'nvidia', 'nvidia']);
-    expect(env).toMatchObject({ OLLAMA_FLASH_ATTENTION: '1', OLLAMA_KV_CACHE_TYPE: 'q8_0', OLLAMA_SCHED_SPREAD: '1', OLLAMA_NUM_PARALLEL: '4' });
+  it('alle Hersteller gleich: Flash Attention + q8_0 (auch Intel/NVIDIA/gemischt)', () => {
+    for (const h of [['nvidia', 'nvidia'], ['intel', 'amd'], ['amd'], []] as Gpu['hersteller'][][]) {
+      expect(ollamaDienstUmgebung(zusammen3, 'zusammen', h)).toMatchObject({ OLLAMA_FLASH_ATTENTION: '1', OLLAMA_KV_CACHE_TYPE: 'q8_0' });
+    }
   });
   it('eine Karte bzw. „Verteilen“: kein Spread, keine Parallel-Variablen', () => {
     for (const env of [
@@ -87,21 +93,35 @@ describe('Ollama-Dienst (systemd-Override)', () => {
       expect(env.OLLAMA_SCHED_SPREAD).toBeUndefined();
       expect(env.OLLAMA_NUM_PARALLEL).toBeUndefined();
       expect(env.OLLAMA_MAX_LOADED_MODELS).toBeUndefined();
-      expect(env.OLLAMA_FLASH_ATTENTION).toBe('0');
+      expect(env.OLLAMA_FLASH_ATTENTION).toBe('1');
     }
   });
   it('anderer Inhalt bei anderer Arbeitsweise (Einrichtungspunkt wird dann wieder „fehlt“)', () => {
-    const a = overrideText(ollamaDienstUmgebung(zusammen4, 'zusammen', ['amd']));
-    const b = overrideText(ollamaDienstUmgebung(planeInstanzen({ karten: [0, 1, 2, 3], modus: 'verteilen' }), 'verteilen', ['amd']));
-    const c = overrideText(ollamaDienstUmgebung(planeInstanzen({ karten: [0, 1], modus: 'zusammen' }), 'zusammen', ['amd']));
+    const a = overrideText(ollamaDienstUmgebung(zusammen3, 'zusammen', ['amd']));
+    const b = overrideText(ollamaDienstUmgebung(planeInstanzen({ karten: [1, 2, 3], modus: 'verteilen' }), 'verteilen', ['amd']));
+    const c = overrideText(ollamaDienstUmgebung(planeInstanzen({ karten: [1, 2], modus: 'zusammen' }), 'zusammen', ['amd']));
     expect(new Set([a, b, c]).size).toBe(3);
+  });
+  it('zz-airis.conf wird nach override.conf gelesen; das Skript entfernt die alte airis.conf', () => {
+    expect(OLLAMA_DROPIN).toBe('zz-airis.conf');
+    expect(['zz-airis.conf', 'override.conf'].sort().at(-1)).toBe('zz-airis.conf');
+    const s = dropinSkript("[Service]\nEnvironment=\"X=it's\"\n");
+    expect(s).toContain('> /etc/systemd/system/ollama.service.d/zz-airis.conf && rm -f /etc/systemd/system/ollama.service.d/airis.conf && systemctl daemon-reload && systemctl restart ollama');
+    expect(s).toContain(`it'"'"'s`);                       // einfaches Anführungszeichen sicher gequotet
+  });
+  it('fremde Drop-ins: override.conf wird genannt, AIRIS hat Vorrang; eigene Dateien zählen nicht', () => {
+    expect(fremdeDropins(['airis.conf', 'override.conf', 'zz-airis.conf', 'notiz.txt'])).toEqual({ ueberstimmt: ['override.conf'], gewinnen: [] });
+    expect(dropinHinweis(['override.conf', 'airis.conf'])).toBe('Eigene Datei override.conf gefunden – die AIRIS-Werte (zz-airis.conf) haben Vorrang.');
+    expect(dropinHinweis(['zzz-mein.conf'])).toContain('Achtung: zzz-mein.conf');
+    expect(dropinHinweis(['zz-airis.conf', 'airis.conf'])).toBeNull();
+    expect(dropinHinweis([])).toBeNull();
   });
 });
 
 describe('parallele Plätze für Unteragenten', () => {
-  it('Zusammen mit mehreren Karten = Kartenzahl, eine Karte = 1, Verteilen = 1 + Helfer', () => {
-    expect(parallelePlaetze(planeInstanzen({ karten: [0, 1, 2, 3], modus: 'zusammen' }))).toBe(4);
-    expect(parallelePlaetze(planeInstanzen({ karten: [0, 2], modus: 'zusammen' }))).toBe(2);
+  it('Zusammen = 1 (egal wie viele Karten), Verteilen = 1 + Helfer', () => {
+    expect(parallelePlaetze(planeInstanzen({ karten: [0, 1, 2, 3], modus: 'zusammen' }))).toBe(1);
+    expect(parallelePlaetze(planeInstanzen({ karten: [0, 2], modus: 'zusammen' }))).toBe(1);
     expect(parallelePlaetze(planeInstanzen({ karten: [0], modus: 'zusammen' }))).toBe(1);
     expect(parallelePlaetze(planeInstanzen({ karten: [], modus: 'zusammen' }))).toBe(1);
     expect(parallelePlaetze(planeInstanzen({ karten: [0, 1, 2], modus: 'verteilen' }))).toBe(3);
@@ -112,5 +132,68 @@ describe('parallele Plätze für Unteragenten', () => {
     const vier = bemesseKontext(m, { totalMiB: 32768 }, 'f16', 'schnell', 4);
     expect(vier).toBeLessThan(einzeln);
     expect(bemesseKontext(m, { totalMiB: 32768 }, 'f16')).toBe(einzeln);
+  });
+});
+
+// Echte Ausgaben vom Pop!_OS-Server (Intel HD 530 + 3× RX 580; die 4. Karte fehlt am Bus)
+const SERVER_LSPCI = [
+  '0000:00:02.0 "VGA compatible controller" "Intel Corporation" "HD Graphics 530" -r06 -p00 "ASUSTeK Computer Inc." "HD Graphics 530"',
+  '0000:01:00.0 "VGA compatible controller" "Advanced Micro Devices, Inc. [AMD/ATI]" "Ellesmere [Radeon RX 470/480/570/570X/580/580X/590]" -re7 -p00 "XFX Pine Group Inc." "Radeon RX 580"',
+  '0000:02:00.0 "VGA compatible controller" "Advanced Micro Devices, Inc. [AMD/ATI]" "Ellesmere [Radeon RX 470/480/570/570X/580/580X/590]" -re7 -p00 "XFX Pine Group Inc." "Radeon RX 580"',
+  '0000:05:00.0 "VGA compatible controller" "Advanced Micro Devices, Inc. [AMD/ATI]" "Ellesmere [Radeon RX 470/480/570/570X/580/580X/590]" -re7 -p00 "XFX Pine Group Inc." "Radeon RX 580"',
+].join('\n');
+const VRAM8 = 8589934592;
+const SERVER_SYSFS = [   // sysfs-Reihenfolge ≠ PCI-Reihenfolge: card0 = AMD 01:00.0, card1 = Intel 00:02.0
+  { karte: 'card0', vendor: '0x1002\n', slot: '0000:01:00.0', vramBytes: VRAM8 },
+  { karte: 'card1', vendor: '0x8086\n', slot: '0000:00:02.0' },
+  { karte: 'card1-HDMI-A-1', vendor: '0x8086' },
+  { karte: 'card2', vendor: '0x1002\n', slot: '0000:02:00.0', vramBytes: VRAM8 },
+  { karte: 'card3', vendor: '0x1002\n', slot: '0000:05:00.0', vramBytes: VRAM8 },
+];
+const MESA = 'Mesa 26.1.6-1pop0~1787580452~24.04~a5619ea';
+const geraet = (i: number, typ: string, name: string, treiber = MESA) => `GPU${i}:\n\tapiVersion         = 1.4.335\n\tdeviceType         = PHYSICAL_DEVICE_TYPE_${typ}\n\tdeviceName         = ${name}\n\tdriverInfo         = ${treiber}\n`;
+const SERVER_VULKAN = 'Devices:\n========\n' + geraet(0, 'INTEGRATED_GPU', 'Intel(R) HD Graphics 530 (SKL GT2)')
+  + [1, 2, 3].map((i) => geraet(i, 'DISCRETE_GPU', 'AMD Radeon RX 580 Series (RADV POLARIS10)')).join('')
+  + geraet(4, 'CPU', 'llvmpipe (LLVM 20.1.2, 256 bits)', `${MESA} (LLVM 20.1.2)`);
+const hst = (n: string): Gpu['hersteller'] => (/amd|radeon/i.test(n) ? 'amd' : /intel/i.test(n) ? 'intel' : 'andere');
+
+describe('Server: Intel-iGPU + 3× RX 580', () => {
+  it('ohne vulkaninfo: Vulkan-Index in PCI-Reihenfolge (Intel 00:02.0 = 0, AMD = 1–3), nicht nach cardN', () => {
+    const g = gpusAusSysfs(SERVER_SYSFS, lspciNamen(SERVER_LSPCI));
+    expect(g.map((x) => [x.index, x.hersteller, x.vramMiB])).toEqual([[0, 'intel', 0], [1, 'amd', 8192], [2, 'amd', 8192], [3, 'amd', 8192]]);
+    expect(kartenInPciReihenfolge(SERVER_SYSFS).map((k) => k.karte)).toEqual(['card1', 'card0', 'card2', 'card3']);
+  });
+  it('mit vulkaninfo: dieselben Indizes, Treiber aus Mesa, llvmpipe ignoriert', () => {
+    const v = vulkanGeraete(SERVER_VULKAN, hst);
+    expect(v.map((x) => x.index)).toEqual([0, 1, 2, 3]);
+    const g = gpusAusSysfs(SERVER_SYSFS, lspciNamen(SERVER_LSPCI), v);
+    expect(g.map((x) => x.index)).toEqual([0, 1, 2, 3]);
+    expect(g[1]).toMatchObject({ name: 'AMD Radeon RX 470/480/570/570X/580/580X/590', treiber: MESA });
+    expect(g[0].name).toBe('Intel HD Graphics 530');
+  });
+  it('Standard: Intel nicht angehakt → Ollama sieht nur Vulkan 1,2,3', () => {
+    const gpus = gpusAusSysfs(SERVER_SYSFS, lspciNamen(SERVER_LSPCI), vulkanGeraete(SERVER_VULKAN, hst));
+    const e = standardEinstellung({ gpus, ramGB: 7, kerne: 4, freiGB: 100, system: 'Linux' });
+    expect(e).toEqual({ karten: [1, 2, 3], modus: 'zusammen' });
+    expect(ollamaDienstUmgebung(planeInstanzen(e), e.modus).GGML_VK_VISIBLE_DEVICES).toBe('1,2,3');
+  });
+});
+
+describe('Onboard-Grafik', () => {
+  const gpu = (hersteller: Gpu['hersteller'], name: string, vramMiB: number, index = 0): Gpu => ({ index, name, hersteller, vramMiB });
+  it('Intel-iGPU und AMD-APU sind onboard, Arc und RX 580 nicht', () => {
+    expect(istOnboard(gpu('intel', 'Intel HD Graphics 530', 0))).toBe(true);
+    expect(istOnboard(gpu('intel', 'Intel DG2 [Arc A770]', 0))).toBe(false);
+    expect(istOnboard(gpu('amd', 'AMD Cezanne [Radeon Vega Series]', 512))).toBe(true);
+    expect(istOnboard(gpu('amd', 'AMD Radeon RX 580', 8192))).toBe(false);
+    expect(istOnboard(gpu('nvidia', 'RTX 3060', 12288))).toBe(false);
+  });
+  it('nur Onboard vorhanden → trotzdem angehakt (sonst gar keine GPU)', () => {
+    expect(standardEinstellung({ gpus: [gpu('intel', 'Intel UHD 770', 0)], ramGB: 16, kerne: 8, freiGB: 1, system: 'Linux' }).karten).toEqual([0]);
+    expect(standardEinstellung({ gpus: [], ramGB: 16, kerne: 8, freiGB: 1, system: 'Linux' }).karten).toEqual([]);
+  });
+  it('APU + eigene Karte: nur die eigene Karte', () => {
+    const gpus = [gpu('amd', 'AMD Radeon RX 7800 XT', 16384, 0), gpu('amd', 'AMD Raphael', 512, 1)];
+    expect(standardEinstellung({ gpus, ramGB: 32, kerne: 16, freiGB: 1, system: 'Linux' }).karten).toEqual([0]);
   });
 });

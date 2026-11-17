@@ -725,7 +725,7 @@ class Kern:
         e = self.einstellungen
         return {
             "app": {"name": APP_NAME, "version": APP_VERSION, "daten": self.ordner,
-                    "arbeitsordner": akt.arbeitsordner()},
+                    "arbeitsordner": akt.arbeitsordner(), "alter_arbeitsordner": akt.alter_arbeitsordner()},
             "gehirn": self.gehirn.status(),
             "einstellungen": {k: v for k, v in e.items()},
             "ollama": {"version": ver, "modelle": mods, "chat_modell": self.chat_modell(),

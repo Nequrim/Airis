@@ -6,17 +6,18 @@ import { Modell3D } from '../ui/Modell3D';
 
 const gleich = (a: string, b: string) => a.replace(/[\\/]+$/, '').replace(/\\/g, '/').toLowerCase() === b.replace(/[\\/]+$/, '').replace(/\\/g, '/').toLowerCase();
 
-export function LiveModell({ projekt, arbeitet }: { projekt: string | null; arbeitet: boolean }) {
+/** projekt = null + alle: jede Live-Meldung zeigen (Chat erzeugt 3D in seinem eigenen Ordner). */
+export function LiveModell({ projekt, arbeitet, alle = false }: { projekt: string | null; arbeitet: boolean; alle?: boolean }) {
   const [live, setLive] = useState<{ pfad: string; zeit: number; schritte: number } | null>(null);
   const [zu, setZu] = useState(false);
   const [gross, setGross] = useState(false);
 
   useEffect(() => { setLive(null); }, [projekt]);
   useEffect(() => socket.on((m: ServerMsg) => {
-    if (m.type !== 'blenderLive' || !projekt || !gleich(m.projekt, projekt)) return;
+    if (m.type !== 'blenderLive' || (!alle && (!projekt || !gleich(m.projekt, projekt)))) return;
     setLive((l) => ({ pfad: m.pfad, zeit: m.zeit, schritte: (l?.schritte ?? 0) + 1 }));
     setZu(false);                                     // neuer Stand → Fenster wieder aufklappen
-  }), [projekt]);
+  }), [projekt, alle]);
 
   if (!live) return null;
   const url = `/api/datei?pfad=${encodeURIComponent(live.pfad)}&t=${live.zeit}`;

@@ -356,6 +356,37 @@ def kamera(blick='schraeg', abstand=1.0, brennweite=50):
     bpy.context.scene.camera = c
     return c
 
+_AIRIS_GPU = None
+def nur_gpu():
+    """Cycles rechnet NUR auf der Grafikkarte (OPTIX > CUDA > HIP > ONEAPI), die CPU ist als Gerät aus.
+    Ohne passende GPU bleibt Cycles auf der CPU. Gibt z. B. 'OPTIX: NVIDIA GeForce RTX 4070 Ti' zurück."""
+    global _AIRIS_GPU
+    if _AIRIS_GPU is None:
+        _AIRIS_GPU = ''
+        try:
+            prefs = bpy.context.preferences.addons['cycles'].preferences
+            for typ in ('OPTIX', 'CUDA', 'HIP', 'ONEAPI'):
+                try:
+                    prefs.compute_device_type = typ; prefs.get_devices()
+                    gpus = [d for d in prefs.devices if d.type == typ]
+                    if gpus:
+                        for d in prefs.devices: d.use = (d.type == typ)   # CPU-Gerät aus – sonst rendert Cycles gemischt
+                        _AIRIS_GPU = typ + ': ' + ', '.join(d.name for d in gpus); break
+                except Exception: pass
+        except Exception: pass
+    for s in bpy.data.scenes:
+        try: s.cycles.device = 'GPU' if _AIRIS_GPU else 'CPU'
+        except Exception: pass
+    # Dauerhaft vor JEDEM Rendern erzwingen – neu()/neue Dateien setzen die Szene sonst auf CPU zurück
+    if _AIRIS_GPU and _airis_render_gpu not in bpy.app.handlers.render_pre:
+        bpy.app.handlers.render_pre.append(_airis_render_gpu)
+    return _AIRIS_GPU or 'CPU (keine passende Grafikkarte)'
+
+@bpy.app.handlers.persistent
+def _airis_render_gpu(scene, *_):
+    try: scene.cycles.device = 'GPU'
+    except Exception: pass
+
 def rendern(datei='render.png', engine='EEVEE', samples=64, breite=1600, hoehe=900, transparent=False):
     """Fertiges Bild rendern (engine: EEVEE schnell, CYCLES realistisch). Braucht Kamera + Licht."""
     sc = bpy.context.scene
@@ -364,16 +395,7 @@ def rendern(datei='render.png', engine='EEVEE', samples=64, breite=1600, hoehe=9
     sc.render.engine = 'CYCLES' if engine.upper() == 'CYCLES' else 'BLENDER_EEVEE'
     if sc.render.engine == 'CYCLES':
         sc.cycles.samples = samples; sc.cycles.use_denoising = True
-        try:
-            prefs = bpy.context.preferences.addons['cycles'].preferences
-            for typ in ('OPTIX', 'CUDA', 'HIP', 'ONEAPI'):
-                try:
-                    prefs.compute_device_type = typ; prefs.get_devices()
-                    if any(d.type == typ for d in prefs.devices):
-                        for d in prefs.devices: d.use = True
-                        sc.cycles.device = 'GPU'; break
-                except Exception: pass
-        except Exception: pass
+        nur_gpu()
     sc.render.resolution_x, sc.render.resolution_y = breite, hoehe
     sc.render.film_transparent = transparent
     sc.render.image_settings.file_format = 'PNG'
@@ -407,7 +429,7 @@ def video_rendern(datei='animation.mp4', engine='EEVEE', fps=24, breite=1280, ho
     if not sc.camera: kamera()
     if not any(o.type == 'LIGHT' for o in sc.objects): licht_studio()
     sc.render.engine = 'CYCLES' if engine.upper() == 'CYCLES' else 'BLENDER_EEVEE'
-    if sc.render.engine == 'CYCLES': sc.cycles.samples = samples
+    if sc.render.engine == 'CYCLES': sc.cycles.samples = samples; nur_gpu()
     sc.render.fps = fps; sc.render.resolution_x, sc.render.resolution_y = breite, hoehe
     sc.render.image_settings.media_type = 'VIDEO' if hasattr(sc.render.image_settings, 'media_type') else sc.render.image_settings.media_type
     sc.render.image_settings.file_format = 'FFMPEG'

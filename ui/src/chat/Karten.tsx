@@ -2,6 +2,7 @@
 import { useEffect, useState } from 'react';
 import type { AnimeProjekt, ChatKarte, ServerMsg } from '../../../agent-host/src/protocol';
 import { socket } from '../lib/socket';
+import { useSprachBestaetigung } from '../lib/sprachsteuerung';
 import { dateiUrl } from '../shell/app';
 
 function VideoKarte({ k }: { k: Extract<ChatKarte, { art: 'video' }> }) {
@@ -79,17 +80,20 @@ function UnteragentKarte({ k }: { k: Extract<ChatKarte, { art: 'unteragent' }> }
 }
 
 function BestaetigenKarte({ k, chatId }: { k: Extract<ChatKarte, { art: 'bestaetigen' }>; chatId: string }) {
+  const ja = () => {
+    socket.send(k.aktion);
+    // Video-Karten ersetzt das Backend selbst (gleiche Id); sonst als erledigt markieren
+    if (k.aktion.type !== 'videoSerie') socket.send({ type: 'chatKarteSetzen', chatId, karte: { ...k, erledigt: true } });
+  };
+  // „Ja, bestätigen“ per Sprache klickt die zuletzt geöffnete Karte
+  useSprachBestaetigung(!k.erledigt, ja);
   return (
     <div className="rounded-2xl border border-accent/40 bg-accent/5 p-3 max-w-xl space-y-2">
       <div className="font-medium">{k.titel}</div>
       <div className="text-sm text-muted">{k.text}</div>
-      {k.erledigt ? <div className="text-ok text-sm">✓ Gestartet</div> : (
+      {k.erledigt ? <div className={`text-sm whitespace-pre-wrap ${k.ergebnis?.startsWith('⚠') ? 'text-warn' : 'text-ok'}`}>{k.ergebnis ?? (k.knopf ? '✓ Gestartet' : '')}</div> : (
         <div className="flex gap-2">
-          <button className="btn-primary" onClick={() => {
-            socket.send(k.aktion);
-            // Video-Karten ersetzt das Backend selbst (gleiche Id); sonst als erledigt markieren
-            if (k.aktion.type !== 'videoSerie') socket.send({ type: 'chatKarteSetzen', chatId, karte: { ...k, erledigt: true } });
-          }}>{k.knopf}</button>
+          <button className="btn-primary" onClick={ja}>{k.knopf}</button>
           <button className="btn" onClick={() => socket.send({ type: 'chatKarteSetzen', chatId, karte: { ...k, erledigt: true, titel: `${k.titel} – abgelehnt`, knopf: '' } })}>Nein</button>
         </div>
       )}

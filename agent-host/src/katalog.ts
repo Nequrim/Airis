@@ -24,10 +24,14 @@ export const SPRACHMODELLE = {
   codeGross: { variante: 'lc-qwen3.6-35b-a3b', quelle: 'qwen3.6:35b-a3b-coding', name: 'Qwen3.6 35B-A3B Coding', gb: 22.6, teiltMit: 'qwen3.6:35b-a3b', code: true },
 } satisfies Record<string, Sprachmodell>;
 
+/**
+ * Code-Modell für kleine Grafikkarten (< 20 GB): Qwen3.5 9B passt mit 96k Kontext komplett in 12 GB (≈60 tok/s).
+ * Gemma 4 12B wurde getestet und verworfen: nur 32k Kontext passen → Claude Code fasst ständig zusammen und bricht ab.
+ */
+export const CODE_KLEIN: Sprachmodell = SPRACHMODELLE.chatSchnell;
+
 /** Zusätzlich im Chat wählbar (optional, nicht Teil einer Stufe). */
-export const OPTIONAL: Sprachmodell[] = [
-  { variante: 'lc-gemma4-12b', quelle: 'gemma4:12b', name: 'Gemma 4 12B', gb: 8.0, code: false },
-];
+export const OPTIONAL: Sprachmodell[] = [];
 
 export interface Stufe {
   modell: Sprachmodell;
@@ -40,7 +44,8 @@ export interface Stufe {
 }
 
 const S = SPRACHMODELLE;
-export const KATALOG: Record<'chat' | 'code', Record<Aufwand, Stufe>> = {
+/** Große Grafikkarten (≥ 20 GB, z. B. 3× RX 580 „zusammen“): die großen MoE-Modelle passen komplett hinein. */
+export const KATALOG_GROSS: Record<'chat' | 'code', Record<Aufwand, Stufe>> = {
   chat: {
     niedrig: { modell: S.chatSchnell, denken: 'aus', denkBudget: 0, unteragenten: 0 },
     mittel: { modell: S.chatSchnell, denken: 'auto', denkBudget: 4096, unteragenten: 1 },
@@ -55,19 +60,60 @@ export const KATALOG: Record<'chat' | 'code', Record<Aufwand, Stufe>> = {
   },
 };
 
+/**
+ * Kleine Grafikkarten (< 20 GB, z. B. RTX 4070 Ti 12 GB): Chat rechnet NUR auf der GPU (Qwen3.5 9B, 96k Kontext).
+ * Code (Entscheidung des Nutzers „wählbar pro Stufe“): Niedrig/Mittel = 9B komplett auf der GPU (schnell),
+ * Hoch/Max = Qwen3-Coder 30B mit CPU-Hilfe (gründlich – der 9B machte im Test Fehler, der 30B löste es fehlerfrei).
+ */
+export const KATALOG_KLEIN: Record<'chat' | 'code', Record<Aufwand, Stufe>> = {
+  chat: {
+    niedrig: { modell: S.chatSchnell, denken: 'aus', denkBudget: 0, unteragenten: 0 },
+    mittel: { modell: S.chatSchnell, denken: 'auto', denkBudget: 4096, unteragenten: 1 },
+    hoch: { modell: S.chatSchnell, denken: 'immer', denkBudget: 16384, unteragenten: 3 },
+    max: { modell: S.chatSchnell, denken: 'immer', denkBudget: 32768, unteragenten: 3 },
+  },
+  code: {
+    niedrig: { modell: CODE_KLEIN, denken: 'aus', denkBudget: 0, unteragenten: 0 },
+    mittel: { modell: CODE_KLEIN, denken: 'auto', denkBudget: 4096, unteragenten: 1 },
+    hoch: { modell: S.codeSchnell, denken: 'immer', denkBudget: 16384, unteragenten: 3 },
+    max: { modell: S.codeSchnell, denken: 'immer', denkBudget: 32768, unteragenten: 3 },
+  },
+};
+
+/** Sehr kleine Grafikkarten (< 10 GB): wie KLEIN (9B passt gerade noch komplett; Code Hoch/Max mit CPU-Hilfe). */
+export const KATALOG_MINI = KATALOG_KLEIN;
+
+/** Ab so viel Grafikspeicher (GB, gewählte Karten) passen die großen Modelle komplett hinein. */
+export const GROSS_AB_GB = 20;
+/** Grenze für den MINI-Katalog (derzeit identisch mit KLEIN). */
+export const KLEIN_AB_GB = 10;
+/** Aktiver Katalog – wird nach dem Hardware-Scan per setzeVram() umgeschaltet (Backend und UI). Start: klein (sicher). */
+export const KATALOG: Record<'chat' | 'code', Record<Aufwand, Stufe>> = { chat: { ...KATALOG_KLEIN.chat }, code: { ...KATALOG_KLEIN.code } };
+let vramAktiv = 0;
+export const katalogFuer = (vramGB: number) => (vramGB >= GROSS_AB_GB ? KATALOG_GROSS : vramGB >= KLEIN_AB_GB ? KATALOG_KLEIN : KATALOG_MINI);
+/** Katalog an den Grafikspeicher anpassen (Summe bei „zusammen“, sonst größte Karte). */
+export function setzeVram(vramGB: number) {
+  if (!(vramGB > 0)) return;
+  vramAktiv = vramGB;
+  const k = katalogFuer(vramGB);
+  Object.assign(KATALOG.chat, k.chat); Object.assign(KATALOG.code, k.code);
+}
+export const katalogVram = () => vramAktiv;
+
 /** Bild-Fenster: genau ein Bildmodell pro Stufe (Max = Spitzenmodell + Hochskalierung). */
-export type BildMotor = 'zimage' | 'anima' | 'flux2';
+export type BildMotor = 'zimage' | 'anima' | 'flux2' | 'qwenimage';
 export type VideoMotor = 'wan5b' | 'ltx';
 export interface BildStufe { bild: BildMotor; animeBild: BildMotor; video: VideoMotor; schritteFaktor: number; hochskalieren: boolean }
 export const BILD_KATALOG: Record<Aufwand, BildStufe> = {
   niedrig: { bild: 'zimage', animeBild: 'anima', video: 'wan5b', schritteFaktor: 1, hochskalieren: false },
   mittel: { bild: 'zimage', animeBild: 'anima', video: 'wan5b', schritteFaktor: 1, hochskalieren: false },
-  hoch: { bild: 'flux2', animeBild: 'anima', video: 'ltx', schritteFaktor: 1, hochskalieren: false },
+  // Hoch: Qwen-Image 2.1 (Schrift im Bild, Szenen); mit Referenz/Bearbeiten weiter FLUX.2 (siehe galerie.nachStufe)
+  hoch: { bild: 'qwenimage', animeBild: 'anima', video: 'ltx', schritteFaktor: 1, hochskalieren: false },
   max: { bild: 'flux2', animeBild: 'flux2', video: 'ltx', schritteFaktor: 1.5, hochskalieren: true },
 };
 
 export const BILD_NAMEN: Record<BildMotor | VideoMotor, string> = {
-  zimage: 'Z-Image Turbo', anima: 'Anima', flux2: 'FLUX.2 klein', wan5b: 'Wan 2.2 5B', ltx: 'LTX-2.3',
+  zimage: 'Z-Image Turbo', anima: 'Anima', flux2: 'FLUX.2 klein', qwenimage: 'Qwen-Image 2.1', wan5b: 'Wan 2.2 5B', ltx: 'LTX-2.3',
 };
 
 export const ohneLatest = (n: string) => n.replace(/:latest$/, '');
@@ -76,7 +122,9 @@ export const ohneLatest = (n: string) => n.replace(/:latest$/, '');
 export function erlaubtIn(fenster: 'chat' | 'code', name: string): boolean {
   if (/embed/i.test(name)) return false;
   if (fenster === 'chat') return true;
-  return /coder|coding|code/i.test(name);
+  const n = ohneLatest(name);
+  // Code-Modelle per Name – plus die Modelle, die der aktive Katalog fürs Code-Fenster vorsieht (kleine Grafikkarten)
+  return /coder|coding|code/i.test(name) || Object.values(KATALOG.code).some((st) => n === st.modell.variante || n === st.modell.quelle);
 }
 
 /** Das Modell, das eine Stufe benutzt (Variante, sonst Quelle, sonst null = muss geladen werden). */
@@ -102,7 +150,7 @@ export function waehle(fenster: 'chat' | 'code', aufwand: Aufwand, gewaehlt: str
 }
 
 /** Alle Sprachmodelle, die AIRIS kennt (für Downloads-Seite und Varianten). */
-export const ALLE_SPRACHMODELLE: Sprachmodell[] = [...Object.values(SPRACHMODELLE), ...OPTIONAL];
+export const ALLE_SPRACHMODELLE: Sprachmodell[] = [...new Set([...Object.values(SPRACHMODELLE), CODE_KLEIN, ...OPTIONAL])];
 
 /** Was fehlt, damit ein Fenster komplett läuft (Quellen, ohne doppelte Gewichte). */
 export function fehlendFuer(fenster: 'chat' | 'code', vorhanden: string[]): Sprachmodell[] {

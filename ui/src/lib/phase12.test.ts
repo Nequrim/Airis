@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { quellenZusatz } from '../../../agent-host/src/quellen';
 import { waehleModell } from '../../../agent-host/src/modellwahl';
+import { setzeVram } from '../../../agent-host/src/katalog';
 
 describe('Quellen bei Websuche', () => {
   const urls = ['https://www.blender.org/download/', 'https://de.wikipedia.org/wiki/Blender', 'https://www.blender.org/news/'];
@@ -18,6 +19,7 @@ describe('Quellen bei Websuche', () => {
 });
 
 describe('Automatische Modellwahl (Katalog: ein Modell pro Fenster und Aufwand)', () => {
+  setzeVram(24);   // große Grafikkarten; kleine siehe v012.test.ts
   const da = ['lc-qwen3.5-9b:latest', 'lc-qwen3.6-35b:latest', 'lc-qwen3-coder-30b:latest', 'lc-qwen3.6-35b-a3b:latest', 'qwen3-vl:8b'];
   it('Chat: Niedrig/Mittel = 9B, Hoch/Max = 35B', () => {
     expect(waehleModell('x', 'mittel', da, 'chat')).toBe('lc-qwen3.5-9b');

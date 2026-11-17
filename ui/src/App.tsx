@@ -9,6 +9,7 @@ import { Composer } from './components/Composer';
 import { AntwortText } from './code/Md';
 import { PeitschenFlaeche, useSlave } from './code/SlaveMode';
 import { LiveModell } from './components/LiveModell';
+import { LiveBild } from './components/LiveBild';
 import { DauerlaufLeiste } from './code/Dauerlauf';
 import { useApp, neuerSchluessel, ordnerName } from './shell/app';
 import { Maskottchen } from './ui/Maskottchen';
@@ -171,6 +172,7 @@ export default function CodeTab() {
     <div className="h-full flex flex-col bg-bg text-fg">
       <div className="flex-1 min-h-0 relative">
         <LiveModell projekt={project ?? null} arbeitet={chat.busy} />
+        <LiveBild aktiv={chat.busy} schwebend />
         <PeitschenFlaeche>
           <div ref={scroller} className="h-full overflow-y-auto" onScroll={(e) => { const el = e.currentTarget; stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40; }}>
             <div className="max-w-3xl mx-auto px-5 py-6">

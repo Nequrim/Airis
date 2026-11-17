@@ -1,11 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { KATALOG, BILD_KATALOG, erlaubtIn, waehle, fehlendFuer, downloadGb, SPRACHMODELLE } from '../../../agent-host/src/katalog';
+import { KATALOG, BILD_KATALOG, erlaubtIn, waehle, fehlendFuer, downloadGb, SPRACHMODELLE, setzeVram, CODE_KLEIN, KATALOG_KLEIN } from '../../../agent-host/src/katalog';
 import { planeInstanzen, parallelePlaetze, waehleInstanz, sichtbareKarten, modellVorschlag, summeGb, type Hardware } from '../../../agent-host/src/hardwareLogik';
 import { schnittArgumente, atempoKette, filterPfad } from '../../../agent-host/src/videoRezepte';
 import { saetze, sprechbar, spracheVon } from '../../../agent-host/src/vorlesenLogik';
 import { gueltigerModus } from '../shell/app';
 
 describe('Katalog: ein Modell pro Fenster und Aufwand', () => {
+  // Große Grafikkarten (≥ 20 GB): die großen Modelle; der kleine Katalog wird in v012 geprüft
+  setzeVram(24);
   it('jede Stufe hat genau ein Modell, Code nur Code-Modelle', () => {
     for (const f of ['chat', 'code'] as const) for (const a of ['niedrig', 'mittel', 'hoch', 'max'] as const) expect(KATALOG[f][a].modell.variante).toBeTruthy();
     for (const st of Object.values(KATALOG.code)) expect(st.modell.code).toBe(true);
@@ -43,7 +45,7 @@ describe('Mehrere GPUs', () => {
     const p = planeInstanzen({ karten: [0, 1, 2, 3], modus: 'zusammen' });
     expect(p.hauptKarten).toEqual([0, 1, 2, 3]);
     expect(p.helfer).toHaveLength(0);
-    expect(parallelePlaetze(p)).toBe(4);   // OLLAMA_NUM_PARALLEL = Kartenzahl (seit 0.11.1)
+    expect(parallelePlaetze(p)).toBe(1);   // 0.12: kein NUM_PARALLEL – sonst passt der KV-Cache nicht mehr in die Karten (0,4 tok/s)
   });
   it('„Verteilen“: Haupt auf Karte 0, Helfer je Karte, Bild-KI auf der letzten', () => {
     const p = planeInstanzen({ karten: [3, 0, 2, 1], modus: 'verteilen' });

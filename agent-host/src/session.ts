@@ -14,12 +14,21 @@ import { ERWACHSEN_SYSTEM } from './schutz.js';
 import { fuerSitzung } from './skilltree.js';
 import { werkzeugPfade } from './werkzeuge.js';
 import { skillHinweis } from './skilltreeLogik.js';
+import { platzFuerSprachmodell } from './vorlesen.js';
+import { pcRisiko, istPcAktion, type PcArgs } from './pcLogik.js';
 import { befehlGefaehrlich, imProjekt } from './dauerlaufLogik.js';
 import { pruefstandWerkzeugSperre } from './pruefstandLogik.js';
 
 /** Rechte im Dauerlauf mit Befehlen (niemand kann Rückfragen beantworten). */
+/** Risiko einer PC-Aktion aus den Werkzeug-Argumenten. */
+function pcRisikoVon(input: Record<string, unknown>) {
+  const { aktion, ...a } = input as { aktion?: string } & PcArgs;
+  return aktion && istPcAktion(aktion) ? pcRisiko(aktion, a) : 'nie';
+}
+
 function dauerlaufErlaubt(toolName: string, input: Record<string, unknown>, cwd: string): PermissionResult {
   const nein = (message: string): PermissionResult => ({ behavior: 'deny', message });
+  if (toolName === 'mcp__airis__pc_steuern' && pcRisikoVon(input) !== 'frei') return nein('Dauerlauf: Riskante PC-Aktionen nur mit Mensch.');
   if (toolName === 'Bash' || toolName === 'PowerShell') {
     const befehl = String(input.command ?? '');
     if (befehlGefaehrlich(befehl)) return nein('Dauerlauf: Dieser Befehl ist ohne Mensch nicht erlaubt (Löschen außerhalb, git push, Systemeingriffe, Installationen). Finde einen anderen Weg oder notiere es unter „Probleme“ in AIRIS-FORTSCHRITT.md.');
@@ -91,6 +100,7 @@ export class SessionManager {
     const { key } = opts;
     // echte Fenstergröße für Claude Code + Grafikspeicher fürs aktive Modell freiräumen (vor der Laufprüfung: keine await-Lücke danach)
     const ctx = await kontextVon(opts.model);
+    platzFuerSprachmodell();   // kleine Grafikkarte: Stimme freigeben, damit das Code-Modell ganz auf die GPU passt
     if (!this.running.has(key)) await nurDiesesModell(opts.model);
     if (this.running.has(key)) { this.send({ type: 'error', message: 'Es läuft bereits eine Anfrage in diesem Chat.' }); return { text: '', fehler: 'läuft bereits' }; }
     const abort = new AbortController();
@@ -157,6 +167,11 @@ ${ERWACHSEN_SYSTEM}` : LOCAL_PROMPT_APPEND },
   }
 
   private ask(key: string, cwd: string, toolName: string, input: Record<string, unknown>, signal: AbortSignal): Promise<PermissionResult> {
+    if (toolName === 'mcp__airis__pc_steuern') {
+      const r = pcRisikoVon(input);
+      if (r === 'nie') return Promise.resolve({ behavior: 'deny', message: 'Das macht AIRIS nie selbst (Passwörter, PINs, Bankdaten).' });
+      if (r === 'frei') return Promise.resolve({ behavior: 'allow', updatedInput: input });
+    }
     if (this.allowed.get(key)?.has(toolName)) return Promise.resolve({ behavior: 'allow', updatedInput: input });
     const id = randomUUID();
     let original: string | null = null;

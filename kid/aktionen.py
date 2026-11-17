@@ -46,17 +46,16 @@ _ARBEITSORDNER = None
 
 
 def arbeitsordner():
-    """Dokumente\\AIRIS-KID-Arbeitsordner – oder ein Ersatz, falls Windows den Zugriff blockiert
-    (z. B. „Überwachter Ordnerzugriff“ meldet dann WinError 2). Per AIRIS_ARBEITSORDNER überschreibbar."""
+    """~/AIRIS/KID (Benutzerordner – NICHT Dokumente: Windows' „Überwachter Ordnerzugriff“ blockiert dort
+    Schreibzugriffe von python.exe und zeigt bei jedem Start eine Sicherheitsmeldung). Per AIRIS_ARBEITSORDNER überschreibbar.
+    Ein alter Ordner Dokumente\\AIRIS-KID-Arbeitsordner wird nicht mehr beschrieben (siehe alter_arbeitsordner())."""
     global _ARBEITSORDNER
     if _ARBEITSORDNER:
         return _ARBEITSORDNER
     kandidaten = []
     if os.environ.get("AIRIS_ARBEITSORDNER"):
         kandidaten.append(os.environ["AIRIS_ARBEITSORDNER"])
-    docs = os.path.join(os.path.expanduser("~"), "Documents")
-    if os.path.isdir(docs):
-        kandidaten.append(os.path.join(docs, "AIRIS-KID-Arbeitsordner"))
+    kandidaten.append(os.path.join(os.path.expanduser("~"), "AIRIS", "KID"))
     basis = os.environ.get("APPDATA") or os.path.expanduser("~")
     kandidaten.append(os.path.join(basis, "AIRIS-KID", "Arbeitsordner"))
     for p in kandidaten:
@@ -71,6 +70,15 @@ def arbeitsordner():
         except OSError:
             continue
     raise AktionFehler("Kein beschreibbarer Arbeitsordner gefunden.")
+
+
+def alter_arbeitsordner():
+    """Früherer Ordner in Dokumente (nur lesen – Lesen löst keine Windows-Meldung aus), sonst None."""
+    p = os.path.join(os.path.expanduser("~"), "Documents", "AIRIS-KID-Arbeitsordner")
+    try:
+        return p if os.path.isdir(p) and any(n != ".schreibtest" for n in os.listdir(p)) else None
+    except OSError:
+        return None
 
 
 def sicherer_pfad(rel):

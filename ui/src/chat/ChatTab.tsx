@@ -9,6 +9,9 @@ import { AntwortText } from '../code/Md';
 import { PeitschenFlaeche, useSlave } from '../code/SlaveMode';
 import { useApp, dateiUrl } from '../shell/app';
 import { Maskottchen } from '../ui/Maskottchen';
+import { LiveBild } from '../components/LiveBild';
+import { useSprachbefehl } from '../lib/sprachsteuerung';
+import { LiveModell } from '../components/LiveModell';
 import { StartHinweis } from '../shell/StartHinweis';
 import { IHaken, IKopieren, INochmal, ILautsprecher } from '../ui/icons';
 import { useUi } from '../lib/ui';
@@ -20,6 +23,7 @@ interface Laufend { text: string; denken: string; werkzeuge: ChatWerkzeug[]; bil
 const karteRein = (liste: ChatKarte[] = [], k: ChatKarte) => { const i = liste.findIndex((x) => x.id === k.id); return i >= 0 ? liste.map((x, j) => (j === i ? k : x)) : [...liste, k]; };
 
 const WERKZEUG_NAME: Record<string, string> = {
+  pc_steuern: '🖥️ PC', modell_3d: '🧊 3D', dauerlauf_starten: '🌙 Dauerlauf', dokument_erstellen: '📄 Dokument', skill_laden: '📘 Skill',
   bild_erzeugen: '🎨 Bild', web_suche: '🔎 Websuche', webseite_lesen: '🌐 Webseite', datei_lesen: '📄 Datei',
   ordner_auflisten: '📁 Ordner', merken: '🧠 Gemerkt', vergessen: '🧠 Vergessen',
   video_erzeugen: '🎬 Video', video_bearbeiten: '✂️ Schnitt', video_info: '🎬 Video-Info', transkribieren: '📝 Untertitel',
@@ -41,9 +45,17 @@ function Werkzeuge({ liste }: { liste?: ChatWerkzeug[] }) {
   );
 }
 
+/** Bilder im Chat – mit „✏️ Bearbeiten“: hängt das Bild wieder an, dann einfach schreiben, was sich ändern soll (wie bei Gemini). */
 function Bilder({ liste }: { liste?: string[] }) {
+  const app = useApp();
   if (!liste?.length) return null;
-  return <div className="my-2 flex gap-2 flex-wrap">{liste.map((b) => <img key={b} src={dateiUrl(b)} alt="" className="max-h-80 rounded-2xl border border-line" />)}</div>;
+  return <div className="my-2 flex gap-2 flex-wrap">{liste.map((b) => (
+    <div key={b} className="relative group">
+      <img src={dateiUrl(b)} alt="" className="max-h-80 rounded-2xl border border-line" />
+      <button className="chip absolute top-2 right-2 opacity-0 group-hover:opacity-100 transition-opacity !bg-panel/90" title="Dieses Bild bearbeiten – schreib danach, was sich ändern soll"
+        onClick={() => app.schickeAn('chat', { bild: b, text: 'Ändere dieses Bild: ' })}>✏️ Bearbeiten</button>
+    </div>
+  ))}</div>;
 }
 
 function Gedanken({ text, offen }: { text: string; offen?: boolean }) {
@@ -109,7 +121,7 @@ export function ChatTab() {
         const offen = werkzeuge.findIndex((w) => w.laeuft && w.name === m.werkzeug!.name);
         werkzeuge = offen >= 0 && !m.werkzeug.laeuft ? werkzeuge.map((w, i) => (i === offen ? m.werkzeug! : w)) : [...werkzeuge, m.werkzeug];
       }
-      return { ...l, [m.id]: { text: alt.text + (m.text ?? ''), denken: alt.denken + (m.denken ?? ''), werkzeuge, bilder: m.bild ? [...alt.bilder, m.bild] : alt.bilder, karten: m.karte ? karteRein(alt.karten, m.karte) : alt.karten } };
+      return { ...l, [m.id]: { text: (m.textNeu ? '' : alt.text) + (m.text ?? ''), denken: alt.denken + (m.denken ?? ''), werkzeuge, bilder: m.bild ? [...alt.bilder, m.bild] : alt.bilder, karten: m.karte ? karteRein(alt.karten, m.karte) : alt.karten } };
     });
     // Karte in einer fertigen Nachricht aktualisieren (z. B. Video im Hintergrund fertig)
     if (m.type === 'chatKarte') setVerlaeufe((v) => {
@@ -149,6 +161,8 @@ export function ChatTab() {
     setLaufend((l) => ({ ...l, [id]: { text: '', denken: '', werkzeuge: [], bilder: [], karten: [] } }));
     socket.send({ type: 'chatSenden', id, text, modell: app.modell('chat'), aufwand: app.aufwand('chat'), bilder, neuErzeugen });
   };
+  // „Hey AIRIS …“: gesprochene Befehle laufen wie getippte Nachrichten, die Antwort wird vorgelesen
+  useSprachbefehl(id, (text) => senden(text));
 
   const modell = app.modell('chat');
   const info = app.models.find((m) => m.name === modell);
@@ -193,6 +207,7 @@ export function ChatTab() {
                 <div className="my-2">
                   {live.denken && <Gedanken text={live.denken} offen={!live.text && !live.werkzeuge.length} />}
                   <Werkzeuge liste={live.werkzeuge} />
+                  <LiveBild aktiv={live.werkzeuge.some((w) => w.laeuft && w.name === 'bild_erzeugen')} />
                   <Bilder liste={live.bilder} />
                   <Karten liste={live.karten} chatId={id} />
                   {live.text
@@ -202,6 +217,7 @@ export function ChatTab() {
               )}
             </div>
           </div>
+          <LiveModell projekt={null} alle arbeitet={busy} />
         </PeitschenFlaeche>
       </div>
       <div className="max-w-3xl w-full mx-auto px-5 pb-4">

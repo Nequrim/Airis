@@ -50,7 +50,7 @@ export function DauerlaufLeiste({ projekt, modell, busy }: { projekt: string | n
         </div>
       ) : !form && (
         <div className="flex items-center gap-3 text-xs text-muted">
-          <button className="hover:text-accent" disabled={busy} onClick={() => setForm(true)} title="Agent arbeitet stundenlang selbstständig weiter – z. B. über Nacht">🌙 Dauerlauf starten</button>
+          {/* Seit 0.12 kein Knopf mehr: einfach sagen „arbeite die Nacht durch …“ – die KI startet den Dauerlauf selbst */}
           {letzter && !letzter.laeuft && <button className="hover:text-accent" onClick={() => setOffen((o) => !o)}>Letzter Dauerlauf: {ENDE[letzter.ende ?? ''] ?? '–'} · {letzter.runde} Runden {offen ? '▴' : '▾'}</button>}
         </div>
       )}

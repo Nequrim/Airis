@@ -1,9 +1,11 @@
 // Hardware-Logik (rein, testbar): GPU-Auswahl, Arbeitsweise mehrerer GPUs, Modell-Vorschlag nach Hardware.
-import { SPRACHMODELLE, type Sprachmodell } from './katalog.js';
+import { SPRACHMODELLE, CODE_KLEIN, GROSS_AB_GB, KLEIN_AB_GB, type Sprachmodell } from './katalog.js';
 import type { GpuLast, StatusInfo } from './protocol.js';
+import { istOnboard } from './einrichtungLogik.js';
 
 export interface Gpu { index: number; name: string; vramMiB: number; hersteller: 'nvidia' | 'amd' | 'intel' | 'andere'; treiber?: string }
-export interface Hardware { gpus: Gpu[]; ramGB: number; kerne: number; freiGB: number; system: string }
+/** pcieGrafik: Grafikgeräte laut lspci (Linux) – zeigt auch Karten ohne Treiber, damit eine fehlende Karte auffällt. */
+export interface Hardware { gpus: Gpu[]; ramGB: number; kerne: number; freiGB: number; system: string; pcieGrafik?: number }
 
 /** Zusammen = ein Ollama verteilt große Modelle über alle Karten. Verteilen = je Karte ein Ollama, Aufgaben laufen parallel. */
 export type GpuModus = 'zusammen' | 'verteilen';
@@ -11,9 +13,13 @@ export interface GpuEinstellung { karten: number[]; modus: GpuModus; bildKarte?:
 
 export const ERSTER_HELFER_PORT = 11501;
 
-/** Standard: alle Karten, bei mehreren „Zusammen“ (große Modelle passen dann komplett in den Grafikspeicher). */
+/**
+ * Standard: alle eigenen Karten, bei mehreren „Zusammen“ (große Modelle passen dann komplett in den Grafikspeicher).
+ * Onboard-Grafik (Intel-iGPU, AMD-APU) nur, wenn es keine eigene Karte gibt – sie würde „Zusammen“ ausbremsen.
+ */
 export function standardEinstellung(hw: Hardware): GpuEinstellung {
-  return { karten: hw.gpus.map((g) => g.index), modus: 'zusammen' };
+  const eigene = hw.gpus.filter((g) => !istOnboard(g));
+  return { karten: (eigene.length ? eigene : hw.gpus).map((g) => g.index), modus: 'zusammen' };
 }
 
 export interface InstanzPlan {
@@ -39,10 +45,10 @@ export function planeInstanzen(e: GpuEinstellung): InstanzPlan {
 
 /**
  * Wie viele Unteragenten wirklich gleichzeitig laufen können (1 = nacheinander).
- * Verteilen: Haupt + je Helfer ein Platz. Zusammen mit mehreren Karten: so viele wie Karten – der Ollama-Dienst
- * bekommt dafür OLLAMA_NUM_PARALLEL = Kartenzahl (siehe ollamaDienstUmgebung).
+ * Verteilen: Haupt + je Helfer ein Platz. Zusammen: 1 – ein Ollama mit NUM_PARALLEL 1 (mehr parallele Plätze
+ * vervielfachen den KV-Cache, dann rutschen Schichten auf den Prozessor; gemessen: 4 RX 580 von 13 auf 0,4 tok/s).
  */
-export const parallelePlaetze = (plan: InstanzPlan) => (plan.helfer.length ? 1 + plan.helfer.length : Math.max(1, plan.hauptKarten.length));
+export const parallelePlaetze = (plan: InstanzPlan) => (plan.helfer.length ? 1 + plan.helfer.length : 1);
 
 /** Freieste Instanz wählen: geringste Belegung, bei Gleichstand die erste (Haupt bevorzugt nur, wenn ausdrücklich gewünscht). */
 export function waehleInstanz(belegung: number[], ohneHaupt = false): number {
@@ -58,14 +64,21 @@ export function sichtbareKarten(karten: number[]): Record<string, string> {
 }
 
 /** Modell-Vorschlag nach Hardware: gesamter Grafikspeicher (bei „Zusammen“) bzw. größte Karte + RAM. */
-export function modellVorschlag(hw: Hardware, e: GpuEinstellung): { modelle: Sprachmodell[]; hinweis: string } {
+/** Grafikspeicher (GB), mit dem die KI rechnen darf: Summe der gewählten Karten bei „zusammen“, sonst die größte. */
+export function vramFuerKatalog(hw: Hardware, e: GpuEinstellung): number {
   const gewaehlt = hw.gpus.filter((g) => e.karten.includes(g.index));
-  const vramGB = (e.modus === 'zusammen' ? gewaehlt.reduce((s, g) => s + g.vramMiB, 0) : Math.max(0, ...gewaehlt.map((g) => g.vramMiB))) / 1024;
-  const platz = vramGB + hw.ramGB * 0.6;          // MoE-Modelle dürfen teilweise im RAM liegen
+  return (e.modus === 'zusammen' ? gewaehlt.reduce((s, g) => s + g.vramMiB, 0) : Math.max(0, ...gewaehlt.map((g) => g.vramMiB))) / 1024;
+}
+
+/** Modell-Vorschlag: nur Modelle, die samt Kontext KOMPLETT in den Grafikspeicher passen (KI rechnet nie auf der CPU). */
+export function modellVorschlag(hw: Hardware, e: GpuEinstellung): { modelle: Sprachmodell[]; hinweis: string } {
+  const vramGB = vramFuerKatalog(hw, e);
   const S = SPRACHMODELLE;
-  if (platz >= 30) return { modelle: [S.chatSchnell, S.chatGross, S.codeSchnell, S.codeGross], hinweis: vramGB >= 24 ? 'Die großen Modelle passen komplett in den Grafikspeicher – schnell.' : 'Die großen MoE-Modelle liegen teils im Arbeitsspeicher – gründlich, etwas langsamer.' };
-  if (platz >= 20) return { modelle: [S.chatSchnell, S.codeSchnell], hinweis: 'Für die 35B-Modelle (Hoch/Max) reicht der Speicher knapp nicht – Hoch/Max nutzen dann die kleineren Modelle.' };
-  return { modelle: [S.chatSchnell], hinweis: 'Wenig Grafik-/Arbeitsspeicher: nur das kleine Modell. Code nutzt es mit.' };
+  if (vramGB >= GROSS_AB_GB) return { modelle: [S.chatSchnell, S.chatGross, S.codeSchnell, S.codeGross], hinweis: `${Math.round(vramGB)} GB Grafikspeicher: die großen Modelle passen komplett in die Grafikkarten – die CPU bleibt frei.` };
+  void KLEIN_AB_GB; void CODE_KLEIN;
+  // Für Qwen3-Coder 30B (Code Hoch/Max, ≈18 GB) muss Grafik- + Arbeitsspeicher reichen – sonst nur das 9B-Modell
+  if (vramGB + hw.ramGB * 0.6 < 20) return { modelle: [S.chatSchnell], hinweis: `${Math.round(vramGB)} GB Grafikspeicher: Chat und Code nutzen Qwen3.5 9B – für größere Modelle reicht der Speicher nicht.` };
+  return { modelle: [S.chatSchnell, S.codeSchnell], hinweis: `${Math.round(vramGB)} GB Grafikspeicher: Chat und Code (Niedrig/Mittel) laufen komplett auf der GPU (Qwen3.5 9B); Code Hoch/Max nutzt Qwen3-Coder 30B mit CPU-Hilfe.` };
 }
 
 /** Gesamtgröße eines Downloads in GB (geteilte Gewichte nur einmal). */
@@ -136,22 +149,18 @@ export function cpuAnteil(size: number, sizeVram: number): number {
 
 /**
  * Umgebung des Ollama-Dienstes je nach Karten und Arbeitsweise.
- * NVIDIA: Flash Attention + q8_0-Cache (spart Grafikspeicher, schnell).
- * AMD/Intel über Vulkan (z. B. RX 580/Polaris): Flash Attention aus und f16-Cache – Polaris hat keine schnellen
- * Flash-Attention-/Quantisierungs-Shader, mit FA=1 und q8_0 rechnet llama.cpp dort teils auf dem Prozessor.
- * „Zusammen“ mit ≥ 2 Karten: Modelle über alle Karten verteilen (SCHED_SPREAD), so viele parallele Anfragen wie Karten.
+ * Alle Hersteller: Flash Attention + q8_0-Cache – halbiert den KV-Cache, damit das ganze Modell in den Grafikspeicher passt.
+ * Gemessen auf 3× RX 580 (Vulkan, Qwen3-Coder 30B): FA=1/q8_0 → 49/49 Schichten auf der GPU, 13,2 tok/s;
+ * die 0.11.1-Variante (FA=0, f16, NUM_PARALLEL = Kartenzahl) → 28/49 Schichten, 6 GB Cache im RAM, 0,4 tok/s.
+ * „Zusammen“ mit ≥ 2 Karten: Modelle über alle Karten verteilen (SCHED_SPREAD), eine Anfrage zur Zeit (NUM_PARALLEL 1).
+ * `_hersteller` bleibt für Aufrufer erhalten, die Werte hängen derzeit nicht davon ab.
  */
-export function ollamaDienstUmgebung(plan: InstanzPlan, modus: GpuModus, hersteller: Gpu['hersteller'][]): Record<string, string> {
-  const vulkan = hersteller.some((h) => h !== 'nvidia');
-  const env: Record<string, string> = {
-    OLLAMA_VULKAN: '1',
-    OLLAMA_FLASH_ATTENTION: vulkan ? '0' : '1',
-    OLLAMA_KV_CACHE_TYPE: vulkan ? 'f16' : 'q8_0',
-  };
+export function ollamaDienstUmgebung(plan: InstanzPlan, modus: GpuModus, _hersteller: Gpu['hersteller'][] = []): Record<string, string> {
+  const env: Record<string, string> = { OLLAMA_VULKAN: '1', OLLAMA_FLASH_ATTENTION: '1', OLLAMA_KV_CACHE_TYPE: 'q8_0' };
   const n = plan.hauptKarten.length;
-  if (modus === 'zusammen' && n >= 2) Object.assign(env, { OLLAMA_SCHED_SPREAD: '1', OLLAMA_NUM_PARALLEL: String(n), OLLAMA_MAX_LOADED_MODELS: '2' });
+  if (modus === 'zusammen' && n >= 2) Object.assign(env, { OLLAMA_SCHED_SPREAD: '1', OLLAMA_NUM_PARALLEL: '1', OLLAMA_MAX_LOADED_MODELS: '2' });
   return { ...env, ...(n ? sichtbareKarten(plan.hauptKarten) : {}) };
 }
 
-/** Inhalt von /etc/systemd/system/ollama.service.d/airis.conf. */
+/** Inhalt von /etc/systemd/system/ollama.service.d/zz-airis.conf. */
 export const overrideText = (env: Record<string, string>) => ['[Service]', ...Object.entries(env).map(([k, v]) => `Environment="${k}=${v}"`), ''].join('\n');

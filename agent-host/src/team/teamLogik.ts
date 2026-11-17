@@ -1,7 +1,7 @@
 // KI-Team – reine Logik (testbar): Jury-Noten lesen, Gewinner wählen, lange Videos in Abschnitte zerlegen.
 
 export type TeamModus = 'schnell' | 'team' | 'beste';
-export type BildModell = 'zimage' | 'anima' | 'flux2';
+export type BildModell = 'zimage' | 'anima' | 'flux2' | 'qwenimage';
 export type VideoModell = 'ltx' | 'wan5b' | 's2v';
 
 /** Gleiches Format wie TeamNote im Protokoll. */

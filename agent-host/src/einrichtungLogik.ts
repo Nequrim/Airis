@@ -108,12 +108,22 @@ export function vulkanGeraete(out: string, hersteller: (name: string) => Gpu['he
   return g;
 }
 
+/** PCI-Reihenfolge: nach Slot (0000:00:02.0 < 0000:01:00.0 …), ohne Slot nach Kartennummer. */
+function pciVergleich(a: SysfsKarte, b: SysfsKarte): number {
+  if (a.slot && b.slot) { const x = a.slot.toLowerCase(), y = b.slot.toLowerCase(); return x < y ? -1 : x > y ? 1 : 0; }
+  return kartenNr(a.karte) - kartenNr(b.karte);
+}
+/** Echte Karten in PCI-Reihenfolge – dieselbe Reihenfolge, in der gpusAusSysfs die GPUs liefert. */
+export const kartenInPciReihenfolge = (karten: SysfsKarte[]) => karten.filter((k) => istKarte(k.karte)).sort(pciVergleich);
+
 /**
- * Karten aus sysfs zusammensetzen. Ohne Vulkan-Liste: Index = Reihenfolge der Karten.
+ * Karten aus sysfs zusammensetzen, in PCI-Reihenfolge – so zählen auch Vulkan/Mesa die Geräte. Die sysfs-Nummer cardN
+ * folgt dagegen der Treiber-Ladereihenfolge (z. B. card0 = AMD 01:00.0, card1 = Intel 00:02.0) und taugt nicht als Index.
+ * Ohne Vulkan-Liste: Index = Position in der PCI-Reihenfolge.
  * Mit Vulkan-Liste: je Hersteller der Reihe nach zuordnen (beide folgen der PCI-Reihenfolge) → Vulkan-Index und Treiber.
  */
 export function gpusAusSysfs(karten: SysfsKarte[], namen: Map<string, string>, vulkan?: VulkanGeraet[]): Gpu[] {
-  const sortiert = karten.filter((k) => istKarte(k.karte)).sort((a, b) => kartenNr(a.karte) - kartenNr(b.karte));
+  const sortiert = kartenInPciReihenfolge(karten);
   const proHersteller = new Map<string, VulkanGeraet[]>();
   for (const v of vulkan ?? []) proHersteller.set(v.hersteller, [...(proHersteller.get(v.hersteller) ?? []), v]);
   return sortiert.map((k, i) => {
@@ -122,4 +132,41 @@ export function gpusAusSysfs(karten: SysfsKarte[], namen: Map<string, string>, v
     const name = (k.slot && namen.get(k.slot)) || v?.name || `${hersteller.toUpperCase()} GPU (${k.karte})`;
     return { index: v ? v.index : i, name, vramMiB: k.vramBytes ? Math.round(k.vramBytes / 1048576) : 0, hersteller, ...(v?.treiber ? { treiber: v.treiber } : {}) };
   });
+}
+
+/**
+ * Onboard-Grafik (im Prozessor): Intel-iGPU (außer Arc) oder AMD-APU mit kleinem reserviertem Speicher (< 2 GB).
+ * Teilt sich den Arbeitsspeicher und bremst „Zusammen“ aus – wird neben einer eigenen Karte nicht vorausgewählt.
+ */
+export function istOnboard(g: Pick<Gpu, 'hersteller' | 'name' | 'vramMiB'>): boolean {
+  if (g.hersteller === 'intel') return !/\barc\b/i.test(g.name);
+  if (g.hersteller === 'amd') return g.vramMiB > 0 && g.vramMiB < 2048;
+  return false;
+}
+
+// ---------- Ollama-Dienst: systemd-Drop-in ----------
+export const OLLAMA_DROPIN_ORDNER = '/etc/systemd/system/ollama.service.d';
+/** „zz-“: systemd liest Drop-ins alphabetisch, spätere gewinnen – so schlagen die AIRIS-Werte z. B. eine eigene override.conf. */
+export const OLLAMA_DROPIN = 'zz-airis.conf';
+/** Frühere AIRIS-Datei (bis 0.11.1) – wird beim Einrichten entfernt. */
+export const OLLAMA_DROPIN_ALT = 'airis.conf';
+
+/** Fremde Drop-ins (*.conf, nicht von AIRIS): `ueberstimmt` liest systemd vor der AIRIS-Datei, `gewinnen` danach. */
+export function fremdeDropins(dateien: string[]): { ueberstimmt: string[]; gewinnen: string[] } {
+  const fremd = dateien.filter((d) => d.endsWith('.conf') && d !== OLLAMA_DROPIN && d !== OLLAMA_DROPIN_ALT).sort();
+  return { ueberstimmt: fremd.filter((d) => d < OLLAMA_DROPIN), gewinnen: fremd.filter((d) => d > OLLAMA_DROPIN) };
+}
+/** Hinweis im Einrichtungspunkt zu fremden Drop-ins (null = keine). */
+export function dropinHinweis(dateien: string[]): string | null {
+  const { ueberstimmt, gewinnen } = fremdeDropins(dateien);
+  const teile: string[] = [];
+  if (ueberstimmt.length) teile.push(`Eigene Datei${ueberstimmt.length > 1 ? 'en' : ''} ${ueberstimmt.join(', ')} gefunden – die AIRIS-Werte (${OLLAMA_DROPIN}) haben Vorrang.`);
+  if (gewinnen.length) teile.push(`Achtung: ${gewinnen.join(', ')} wird nach ${OLLAMA_DROPIN} gelesen und überschreibt gleichnamige AIRIS-Werte.`);
+  return teile.length ? teile.join(' ') : null;
+}
+
+/** Root-Skript: AIRIS-Drop-in schreiben, alte airis.conf entfernen, Dienst neu starten. */
+export function dropinSkript(inhalt: string): string {
+  const q = inhalt.replace(/'/g, `'"'"'`);
+  return `mkdir -p ${OLLAMA_DROPIN_ORDNER} && printf '%s' '${q}' > ${OLLAMA_DROPIN_ORDNER}/${OLLAMA_DROPIN} && rm -f ${OLLAMA_DROPIN_ORDNER}/${OLLAMA_DROPIN_ALT} && systemctl daemon-reload && systemctl restart ollama`;
 }

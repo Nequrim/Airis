@@ -4,7 +4,7 @@ import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import { existsSync, readFileSync, readdirSync, realpathSync, writeFileSync, statfsSync } from 'node:fs';
 import { cpus, homedir, totalmem } from 'node:os';
 import { basename, join } from 'node:path';
-import { gpusAusSysfs, istKarte, kartenNr, lspciNamen, vulkanGeraete, type SysfsKarte, type VulkanGeraet } from './einrichtungLogik.js';
+import { gpusAusSysfs, istKarte, kartenInPciReihenfolge, lspciNamen, vulkanGeraete, type SysfsKarte, type VulkanGeraet } from './einrichtungLogik.js';
 import { EventEmitter } from 'node:events';
 import { DATA_DIR, OLLAMA } from './env.js';
 import { WIN, LINUX } from './plattform.js';
@@ -55,8 +55,8 @@ async function linuxKarten(): Promise<Gpu[]> {
     if (g.length) vulkanCache = g;
   }
   const gpus = gpusAusSysfs(karten, lspciCache, vulkanCache);
-  // gpusAusSysfs liefert die Karten in Kartennummer-Reihenfolge – so bekommt jede AIRIS-GPU-Nummer ihren sysfs-Ordner
-  const sortiert = karten.filter((k) => istKarte(k.karte)).sort((a, b) => kartenNr(a.karte) - kartenNr(b.karte));
+  // gpusAusSysfs liefert die Karten in PCI-Reihenfolge – so bekommt jede AIRIS-GPU-Nummer ihren sysfs-Ordner
+  const sortiert = kartenInPciReihenfolge(karten);
   drmKarte = new Map(gpus.map((g, i) => [g.index, sortiert[i].karte]));
   return gpus;
 }
@@ -82,7 +82,9 @@ export async function scanne(): Promise<Hardware> {
   else gpus = WIN ? await windowsKarten() : [];
   let freiGB = 0;
   try { const s = statfsSync(homedir()); freiGB = Math.round((s.bavail * s.bsize) / 1e9); } catch { /* egal */ }
-  letzterScan = { gpus, ramGB: Math.round(totalmem() / 1e9), kerne: cpus().length, freiGB, system: WIN ? 'Windows' : LINUX ? 'Linux' : process.platform };
+  // Grafikgeräte am PCIe-Bus laut lspci (auch ohne Treiber) – damit eine nicht erkannte Karte auffällt
+  const pcieGrafik = LINUX && !nv.length && lspciCache?.size ? lspciCache.size : undefined;
+  letzterScan = { gpus, ramGB: Math.round(totalmem() / 1e9), kerne: cpus().length, freiGB, system: WIN ? 'Windows' : LINUX ? 'Linux' : process.platform, ...(pcieGrafik ? { pcieGrafik } : {}) };
   hardwareEvents.emit('aenderung');
   return letzterScan;
 }

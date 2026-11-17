@@ -25,6 +25,7 @@ export const LOCAL_PROMPT_APPEND = [
   '- mcp__airis__prozesse / mcp__airis__vorschau_stoppen: check logs of running servers, stop them.',
   '- mcp__airis__exe_bauen: build a finished program/installer (Tauri, Electron, Node .exe, Python .exe, web ZIP) into <project>/airis-build.',
   '- mcp__airis__bild_erzeugen: generate a picture (PNG) with the local image AI from an English description.',
+  '- mcp__airis__dauerlauf_starten: when the user wants you to keep working for hours / overnight / until done, start a Dauerlauf (autonomous rounds) instead of answering.',
   'Any file type: `python` is available with pillow, python-docx, openpyxl, python-pptx, reportlab and matplotlib –',
   'write a small Python script to create DOCX, XLSX, PPTX, PDF, PNG/JPG, charts; write SVG/HTML/CSV/JSON/MD directly.',
   '',

@@ -5,6 +5,7 @@ import { useApp, neuerSchluessel, ordnerName } from './app';
 import { Maskottchen } from '../ui/Maskottchen';
 import { IAnpassen, IArtefakte, IMuell, IPfote, IPlus, IRakete, IRunter, IStift, ISuche, IZahnrad } from '../ui/icons';
 import { useUi } from '../lib/ui';
+import { SprachsteuerungKnopf } from '../components/SprachsteuerungKnopf';
 
 /** Gruppe für den Verlauf: Heute, Gestern, Letzte 7 Tage, Letzte 30 Tage, Älter */
 function gruppe(zeit: number): string {
@@ -160,6 +161,7 @@ export function Seitenleiste({ onSuche }: { onSuche: () => void }) {
             <div className="text-[11px] text-warn truncate" title={gpuTipp}>{Math.max(...aufCpu.map((m) => m.cpuProzent ?? 0))} % auf CPU – langsamer</div>
           )}
         </div>
+        <SprachsteuerungKnopf />
         <button className="rundknopf hover:bg-hover text-muted hover:text-fg" title="Einstellungen" onClick={() => app.setBereich('einstellungen')}><IZahnrad /></button>
       </div>
     </aside>

@@ -15,6 +15,7 @@ import type { TeamModus } from './team/teamLogik.js';
 import { bildMit, hochskalieren, vorhandeneBildModelle, vorhandeneVideoModelle, videoMit } from './team/motoren.js';
 import { MAX_CLIP_SEK } from './team/ablauf.js';
 import { BILD_KATALOG, BILD_NAMEN } from './katalog.js';
+import { bildMotorWahl } from './bildLogik.js';
 import type { Aufwand } from './protocol.js';
 
 export const BILDER = join(DATA_DIR, 'bilder');
@@ -42,7 +43,7 @@ export function bildLoeschen(datei: string) {
   galerieEvents.emit('bilder');
 }
 
-interface Auftrag { art: 'bild' | 'video'; prompt: string; breite: number; hoehe: number; schritte: number; seed: number; erwachsen: boolean; frames?: number; startbild?: string; staerke?: number; team?: TeamModus; anime?: boolean; sekunden?: number; fps?: number; aufwand?: Aufwand; herkunft?: string; referenzen?: string[]; auftragId?: string }
+interface Auftrag { art: 'bild' | 'video'; prompt: string; breite: number; hoehe: number; schritte: number; seed: number; erwachsen: boolean; frames?: number; startbild?: string; staerke?: number; team?: TeamModus; anime?: boolean; sekunden?: number; fps?: number; aufwand?: Aufwand; herkunft?: string; referenzen?: string[]; auftragId?: string; lightning?: boolean; bearbeiten?: string }
 const schlange: Auftrag[] = [];
 let laeuft = false;
 export const warteschlange = () => schlange.length + (laeuft ? 1 : 0);
@@ -56,9 +57,9 @@ function vorbereiten(prompt: string, erwachsen: boolean): string {
   return erwachsen ? p + ERWACHSEN_ZUSATZ : p;
 }
 
-export function bildSerie(o: { prompt: string; anzahl: number; breite: number; hoehe: number; schritte?: number; seed?: number; startbild?: string; staerke?: number; team?: TeamModus; anime?: boolean; aufwand?: Aufwand; herkunft?: string; referenzen?: string[]; auftragId?: string }, erwachsen: boolean) {
+export function bildSerie(o: { prompt: string; anzahl: number; breite: number; hoehe: number; schritte?: number; seed?: number; startbild?: string; staerke?: number; team?: TeamModus; anime?: boolean; aufwand?: Aufwand; herkunft?: string; referenzen?: string[]; auftragId?: string; lightning?: boolean; bearbeiten?: string }, erwachsen: boolean) {
   const prompt = vorbereiten(o.prompt, erwachsen);
-  for (const seed of seedsFuer(o.anzahl, o.seed)) schlange.push({ art: 'bild', prompt, breite: o.breite, hoehe: o.hoehe, schritte: o.schritte ?? 8, seed, erwachsen, startbild: o.startbild, staerke: o.staerke, team: o.startbild ? undefined : o.team, anime: o.anime, aufwand: o.aufwand, herkunft: o.herkunft, referenzen: o.referenzen, auftragId: o.auftragId });
+  for (const seed of seedsFuer(o.anzahl, o.seed)) schlange.push({ art: 'bild', prompt, breite: o.breite, hoehe: o.hoehe, schritte: o.schritte ?? 8, seed, erwachsen, startbild: o.startbild, staerke: o.staerke, team: o.startbild ? undefined : o.team, anime: o.anime, aufwand: o.aufwand, herkunft: o.herkunft, referenzen: o.referenzen, auftragId: o.auftragId, lightning: o.lightning, bearbeiten: o.bearbeiten });
   galerieEvents.emit('status');
   void abarbeiten();
 }
@@ -140,11 +141,11 @@ async function nachStufe(a: Auftrag, prompt: string, ziel: string, lo?: string):
     return { datei: clip, modell: BILD_NAMEN[motor] };
   }
   const da = vorhandeneBildModelle();
-  const wunsch = a.anime ? st.animeBild : st.bild;
-  const motor = da.has(wunsch) ? wunsch : 'zimage';
-  const basisSchritte = motor === 'zimage' ? a.schritte : motor === 'anima' ? 10 : 4;
+  const motor = bildMotorWahl({ da, stufe: a.anime ? st.animeBild : st.bild, bearbeiten: !!a.bearbeiten, referenzen: !!a.referenzen?.length });
+  const basisSchritte = motor === 'zimage' ? a.schritte : motor === 'anima' ? 10 : motor === 'qwenimage' ? undefined : 4;
   const schritte = basisSchritte ? Math.round(basisSchritte * st.schritteFaktor) : undefined;
-  let datei = await bildMit(motor, { prompt, breite: a.breite, hoehe: a.hoehe, seed: a.seed, datei: ziel, loraOrdner: motor === 'zimage' ? lo : undefined, erwachsen: a.erwachsen, schritte, startbild: a.startbild, staerke: a.staerke, referenzen: a.referenzen });
+  const referenzen = a.bearbeiten ? [a.bearbeiten, ...(a.referenzen ?? [])] : a.referenzen;
+  let datei = await bildMit(motor, { prompt, breite: a.breite, hoehe: a.hoehe, seed: a.seed, datei: ziel, loraOrdner: motor === 'zimage' ? lo : undefined, erwachsen: a.erwachsen, schritte, startbild: a.bearbeiten ? undefined : a.startbild, staerke: a.staerke, referenzen, lightning: motor === 'qwenimage' && a.lightning });
   let name = BILD_NAMEN[motor];
   if (st.hochskalieren) {
     try { const hq = await hochskalieren(datei, ziel.replace(/.png$/, '_hq.png'), 2); datei = hq; name += ' + SeedVR2 ×2'; }

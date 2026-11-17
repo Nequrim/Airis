@@ -117,6 +117,7 @@ export function KidEinstellungen({ z, aktualisieren }: { z: Zustand | null; aktu
           <h2 className="font-semibold">PC-Aktionen</h2>
           {check('pc_aktionen', 'Darf Aktionen vorschlagen (jede muss ich bestätigen)')}
           <p className="klein">Arbeitsordner: <code>{z?.app.arbeitsordner}</code></p>
+          {(z?.app as { alter_arbeitsordner?: string } | undefined)?.alter_arbeitsordner && <p className="klein">Ältere Dateien liegen noch in <code>{(z?.app as { alter_arbeitsordner?: string }).alter_arbeitsordner}</code> (Windows schützt den Ordner Dokumente – KID schreibt jetzt in den neuen Ordner).</p>}
           <label className="block text-sm">Erlaubte Programme (eins pro Zeile: <code>name = programm.exe</code>)
             <textarea className="feld mt-1 font-mono text-xs" rows={4} value={programme} onChange={(e) => setProgramme(e.target.value)} placeholder="spotify = C:\Users\...\Spotify.exe" /></label>
           <p className="klein">Immer erlaubt: notepad/editor, rechner/calc, explorer, paint.</p>

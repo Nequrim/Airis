@@ -7,6 +7,7 @@ import { erzeugeBild, erzeugeVideo, fuehreAus, sdExe, VORSCHAU, bildStatus } fro
 import { dateiPfad, paketBereit } from '../modelle.js';
 import { ffmpegExe } from '../werkzeuge.js';
 import { DATA_DIR } from '../env.js';
+import { bearbeitenPrompt } from '../bildLogik.js';
 import { gueltigeFrames, type BildModell, type VideoModell } from './teamLogik.js';
 
 const rund = (v: number, min: number, max: number) => Math.max(min, Math.min(max, Math.round(v / 64) * 64));
@@ -22,6 +23,7 @@ export function vorhandeneBildModelle(): Set<BildModell> {
   if (bildStatus().installiert) s.add('zimage');
   if (paketBereit('anima')) s.add('anima');
   if (paketBereit('flux2')) s.add('flux2');
+  if (paketBereit('qwenimage')) s.add('qwenimage');
   return s;
 }
 export function vorhandeneVideoModelle(): Set<VideoModell> {
@@ -42,6 +44,8 @@ export interface BildAuftrag {
   prompt: string; negativ?: string; breite: number; hoehe: number; seed?: number; datei: string;
   referenzen?: string[];          // FLUX.2: Referenzbilder (Figur gleich halten / gezielt bearbeiten)
   startbild?: string; staerke?: number; loraOrdner?: string; erwachsen?: boolean; schritte?: number;
+  /** Qwen-Image 2.1: Lightning-LoRA (4 Schritte, CFG 1) statt 20 Schritte */
+  lightning?: boolean;
 }
 
 /** Ein Bild mit einem bestimmten Modell. Gibt den PNG-Pfad zurück. */
@@ -61,12 +65,39 @@ export async function bildMit(modell: BildModell, a: BildAuftrag): Promise<strin
       '-p', ANIMA_POSITIV + a.prompt, '-n', a.negativ ?? ANIMA_NEGATIV, '--cfg-scale', '1.0', '--steps', String(schritte), '--sampling-method', 'euler', ...gemeinsam],
     ziel, schritte, 'Bild', VORSCHAU);
   }
+  if (modell === 'qwenimage') return qwenImage(a, ziel, gemeinsam);
   if (!paketBereit('flux2')) throw new Error('FLUX.2 klein ist noch nicht geladen.');
   const schritte = a.schritte ?? 4;
   const refs = (a.referenzen ?? []).filter((r) => existsSync(r)).slice(0, 4).flatMap((r) => ['-r', r]);
   return fuehreAus(exe(), ['--diffusion-model', dateiPfad('flux2', 'diffusion'), '--vae', dateiPfad('flux2', 'vae'), '--llm', dateiPfad('flux2', 'llm'),
     '-p', a.prompt, '--cfg-scale', '1.0', '--steps', String(schritte), '--offload-to-cpu', ...refs, ...gemeinsam],
   ziel, schritte, 'Bild', VORSCHAU);
+}
+
+/**
+ * Qwen-Image 2.1 (Unsloth-Anleitung für sd-cli): Erzeugen 20 Schritte, CFG 6, euler. Lightning (lightx2v, DMD-LoRA):
+ * 4 Schritte, CFG 1, Sigmas 1.0/0.75/0.5/0.25. Bearbeiten (Referenzbild): Qwen3-VL-Bildverständnis (--llm_vision), CFG 1.
+ * Seitenlängen müssen durch 32 teilbar sein (gemeinsam rundet auf 64).
+ */
+function qwenImage(a: BildAuftrag, ziel: string, gemeinsam: string[]): Promise<string> {
+  if (!paketBereit('qwenimage')) throw new Error('Qwen-Image 2.1 ist noch nicht geladen (Einstellungen → Modelle & Downloads).');
+  const refs = [...(a.referenzen ?? []), ...(a.startbild ? [a.startbild] : [])].filter((r) => existsSync(r)).slice(0, 3);
+  const bearbeiten = refs.length > 0;
+  // Bearbeiten immer mit Lightning: gemessen 41 s statt 13 min (25 Schritte) bei gleicher Qualität – „live wie Gemini“
+  const lightning = !!a.lightning || bearbeiten;
+  const schritte = a.schritte ?? (lightning ? 4 : bearbeiten ? 25 : 20);
+  const text = bearbeiten ? bearbeitenPrompt(a.prompt) : a.prompt;
+  const prompt = lightning ? `${text} <lora:qwen-lightning:1>` : text;
+  return fuehreAus(exe(), [
+    '--diffusion-model', dateiPfad('qwenimage', 'diffusion'), '--llm', dateiPfad('qwenimage', 'llm'), '--vae', dateiPfad('qwenimage', 'vae'),
+    ...(bearbeiten ? ['--llm_vision', dateiPfad('qwenimage', 'vision'), ...refs.flatMap((r) => ['-r', r])] : []),
+    ...(lightning ? ['--lora-model-dir', dirname(dateiPfad('qwenimage', 'lightning')), '--sigmas', '1.0,0.75,0.5,0.25,0.0'] : []),
+    // Flow-Shift 3 wie bei Qwen-Image üblich (ohne: dunkle, leere Bilder); Lightning/Bearbeiten ohne CFG
+    '-p', prompt, '--cfg-scale', lightning || bearbeiten ? '1.0' : '2.5', '--steps', String(schritte), '--sampling-method', 'euler',
+    ...(lightning ? [] : ['--flow-shift', '3.0']),
+    // Bearbeiten läuft über -r (Referenz) statt Bild→Bild (-i/--strength); LoRA-Ordner kommt oben (Lightning)
+    '--diffusion-fa', '--offload-to-cpu', ...gemeinsam.filter((x, i, l) => !['--lora-model-dir', '-i', '--strength'].includes(x) && !['--lora-model-dir', '-i', '--strength'].includes(l[i - 1])),
+  ], ziel, schritte, 'Bild', VORSCHAU);
 }
 
 export interface VideoAuftrag {

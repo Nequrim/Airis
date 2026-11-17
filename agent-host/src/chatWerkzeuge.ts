@@ -12,8 +12,13 @@ import { schnittArgumente, ENDUNG, type SchnittAktion } from './videoRezepte.js'
 import { projektAnlegen, drehbuchErstellen, projektLaden, projekteListe, produktionStoppen } from './anime/produktion.js';
 import { KATALOG } from './katalog.js';
 import { skillAnleitung, skillListe } from './skilltree.js';
-import { dokumentErstellen } from './dokumente.js';
+import { dokumentErstellen, dokumentOrdner } from './dokumente.js';
+import { blenderAusfuehren } from './blender.js';
+import { HELFER_KURZ } from './blenderHelfer.js';
 import { dokumentTyp, DOKUMENT_TYPEN } from './dokumenteLogik.js';
+import { pcAusfuehren, pcErlaubt, neueKartenId } from './pc.js';
+import { pcRisiko, pcBeschreibung, istPcAktion, PC_AKTIONEN, type PcArgs } from './pcLogik.js';
+import { bildWaehlen, type ChatBild } from './bildLogik.js';
 import type { Aufwand, ChatKarte } from './protocol.js';
 import { IST_KLON, pruefstaende, pruefstandStoppen, pruefstandText } from './pruefstand.js';
 
@@ -30,6 +35,8 @@ export interface WerkzeugKontext {
   unteragent?: (rolle: string, aufgabe: string, karteId: string) => Promise<string>;
   /** zeigt/aktualisiert eine Karte im Chat (z. B. wenn ein Video im Hintergrund fertig wird) */
   karte?: (k: ChatKarte) => void;
+  /** Bildgedächtnis dieses Chats (angehängte, erzeugte, bearbeitete Bilder) */
+  bilder?: () => ChatBild[];
 }
 
 const fn = (name: string, description: string, properties: Record<string, { type: string; description: string; enum?: string[] }>, required: string[]) =>
@@ -42,6 +49,10 @@ export const CHAT_WERKZEUGE = [
     stil: { type: 'string', description: 'anime = Anime/Manga-Look, normal = alles andere', enum: ['normal', 'anime'] },
     referenzbild: { type: 'string', description: 'Optional: Pfad zu einem Bild, dessen Figur/Inhalt erhalten bleiben soll' },
   }, ['prompt']),
+  fn('bild_bearbeiten', 'Ändert ein vorhandenes Bild aus diesem Chat (wie bei Gemini): etwas hinzufügen, entfernen, Farben/Licht/Stil ändern, Text einfügen. Ohne bild = das zuletzt gezeigte Bild. Das Original bleibt erhalten.', {
+    anweisung: { type: 'string', description: 'Was geändert werden soll, auf ENGLISCH und konkret, z. B. "make the sky purple", "remove the man on the left", "add the text AIRIS on the sign"' },
+    bild: { type: 'string', description: 'Optional: Nummer des Bildes, z. B. "2" für Bild 2' },
+  }, ['anweisung']),
   fn('video_erzeugen', 'Erzeugt mit der lokalen Video-KI ein Video (2 s bis 10 min) und zeigt es im Chat. Videos über 60 s brauchen die Bestätigung des Nutzers.', {
     prompt: { type: 'string', description: 'Ausführliche Beschreibung auf ENGLISCH: Motiv, Bewegung, Kamera, Stimmung.' },
     sekunden: { type: 'number', description: 'Länge in Sekunden (2–600), Standard 5' },
@@ -98,12 +109,29 @@ export const CHAT_WERKZEUGE = [
   fn('vergessen', 'Löscht gemerkte Fakten, die den Suchtext enthalten.', {
     suche: { type: 'string', description: 'Suchtext' },
   }, ['suche']),
-  fn('dokument_erstellen', 'Erstellt eine Datei im Ordner Dokumente/AIRIS: Word (docx), PDF, Excel (xlsx), PowerPoint (pptx), Markdown, Text, CSV oder HTML. Inhalt als Markdown (# Überschriften, - Listen, **fett**, | Tabellen |); bei pptx ist jede ## Überschrift eine Folie, bei xlsx/csv eine Markdown-Tabelle.', {
+  fn('dokument_erstellen', 'Erstellt eine Datei im Ordner AIRIS/Dokumente (im Benutzerordner): Word (docx), PDF, Excel (xlsx), PowerPoint (pptx), Markdown, Text, CSV oder HTML. Inhalt als Markdown (# Überschriften, - Listen, **fett**, | Tabellen |); bei pptx ist jede ## Überschrift eine Folie, bei xlsx/csv eine Markdown-Tabelle.', {
     typ: { type: 'string', description: 'Dateityp', enum: [...DOKUMENT_TYPEN] },
     dateiname: { type: 'string', description: 'Dateiname ohne Pfad, z. B. "Lebenslauf Max Muster"' },
     titel: { type: 'string', description: 'Titel im Dokument (optional)' },
     inhalt: { type: 'string', description: 'Vollständiger Inhalt als Markdown' },
   }, ['typ', 'dateiname', 'inhalt']),
+  fn('modell_3d', `Baut oder ändert ein 3D-Modell in Blender (läuft unsichtbar, der Nutzer sieht das Modell LIVE als drehbare 3D-Ansicht). Python mit diesen Helfern: ${HELFER_KURZ} Beginne neue Modelle mit neu(); arbeite in mehreren kleinen Schritten (jeder Aufruf aktualisiert die Live-Ansicht); speichere am Ende mit speichern("name.blend"). Gespeichert wird in AIRIS/3D (im Benutzerordner).`, {
+    skript: { type: 'string', description: 'Python-Code mit den Helfern, z. B. neu(); boden(); haus = kasten("Haus", 6, 4, 3, farbe="beige")' },
+    datei: { type: 'string', description: 'Optional: vorhandene .blend in AIRIS/3D weiterbearbeiten, z. B. "haus.blend"' },
+  }, ['skript']),
+  fn('dauerlauf_starten', 'Startet einen Dauerlauf: der Code-Agent arbeitet stundenlang selbstständig an einem Projektordner weiter (z. B. „arbeite die Nacht durch an meinem Spiel“). Der Nutzer bestätigt per Karte.', {
+    ordner: { type: 'string', description: 'Projektordner (absoluter Pfad oder ~/…)' },
+    ziel: { type: 'string', description: 'Was am Ende fertig sein soll' },
+    stunden: { type: 'number', description: 'Dauer in Stunden (0.25–24)' },
+  }, ['ordner', 'ziel', 'stunden']),
+  fn('pc_steuern', 'Steuert den PC des Nutzers. aktion: programme_liste (name=Suchwort), programm_starten (name oder pfad, argumente), programm_beenden (name), fenster_liste, fenster_fokus (name=Fenstertitel), bildschirmfoto (du siehst danach den Bildschirm), tastatur (text ODER tasten im SendKeys-Format wie "^s", "{ENTER}"; name=Fenster), maus (x, y, klick=links|rechts|doppel|keiner), lautstaerke (wert 0-100, leer = abfragen), stumm (modus=an|aus), helligkeit (wert), drucken (pfad), bluetooth_geraete, energie (modus=sperren|standby|neustart|herunterfahren|abmelden), dateien_suchen (muster, ordner), datei_verschieben (pfad, ziel), in_papierkorb (pfad), home_assistant (ohne dienst = Zustände lesen; dienst z. B. "light.turn_on", entity z. B. "light.wohnzimmer"), ssh_befehl (host=Name eines eingerichteten Rechners, befehl). Riskante Aktionen bestätigt der Nutzer per Karte. Nie Passwörter eintippen.', {
+    aktion: { type: 'string', description: 'Aktion', enum: Object.keys(PC_AKTIONEN) },
+    name: { type: 'string', description: 'Programm-/Fenstername oder Suchwort' }, pfad: { type: 'string', description: 'Datei/Programmpfad' }, ziel: { type: 'string', description: 'Zielpfad' },
+    argumente: { type: 'string', description: 'Programm-Argumente' }, text: { type: 'string', description: 'Einzutippender Text' }, tasten: { type: 'string', description: 'Tasten (SendKeys/xdotool)' },
+    x: { type: 'number', description: 'Maus x' }, y: { type: 'number', description: 'Maus y' }, klick: { type: 'string', description: 'links|rechts|doppel|keiner' },
+    wert: { type: 'number', description: 'Zahl 0-100' }, modus: { type: 'string', description: 'Modus' }, muster: { type: 'string', description: 'Dateiname-Teil' }, ordner: { type: 'string', description: 'Ordner' },
+    host: { type: 'string', description: 'SSH-Rechner' }, befehl: { type: 'string', description: 'SSH-Befehl' }, entity: { type: 'string', description: 'Home-Assistant-Entity' }, dienst: { type: 'string', description: 'Home-Assistant-Dienst domain.service' },
+  }, ['aktion']),
   fn('skill_laden', 'Lädt das Fachwissen (Anleitung mit Rezepten) eines AIRIS-Skills, z. B. blender, dokumente, tabellen, godot, schnitt, recherche. Vor Spezialaufgaben benutzen.', {
     name: { type: 'string', description: 'Skill-Name, z. B. "dokumente"' },
   }, ['name']),
@@ -128,8 +156,10 @@ const UNTERAGENT = fn('unteragent', 'Startet einen Unteragenten (gleiches Modell
 /** Nur lesende Werkzeuge für Unteragenten. */
 const NUR_LESEN = new Set(['web_suche', 'webseite_lesen', 'datei_lesen', 'ordner_auflisten', 'video_info', 'skill_laden']);
 
-const GRUNDWERKZEUGE = new Set(['dokument_erstellen', 'bild_erzeugen', 'web_suche', 'webseite_lesen', 'datei_lesen', 'ordner_auflisten', 'merken', 'vergessen', 'skill_laden']);
+const GRUNDWERKZEUGE = new Set(['bild_bearbeiten', 'pc_steuern', 'dauerlauf_starten', 'dokument_erstellen', 'bild_erzeugen', 'web_suche', 'webseite_lesen', 'datei_lesen', 'ordner_auflisten', 'merken', 'vergessen', 'skill_laden']);
 const VIDEO = new Set(['video_erzeugen', 'video_bearbeiten', 'video_info', 'transkribieren']);
+const DREI_D = new Set(['modell_3d']);
+const WILL_3D = /\b3d\b|3-d|blender|\bmodell(?!e? ?wechsel)|\bfigur|\bmesh\b|\.blend\b|\.glb\b|low.?poly|skulptur/i;
 const ANIME = new Set(['anime_erstellen', 'anime_stand', 'anime_stoppen', 'figur_trainieren', 'video_erzeugen']);
 const WILL_VIDEO = /video|clip|film|schneid|schnitt|kürz|kuerz|tiktok|reel|short|untertitel|subtit|transkri|mp4|webm|mov|gif|tempo|zeitlupe|musik unter|hochformat|querformat/i;
 const WILL_PRUEF = /prüfstand|pruefstand|teste? dich|selbst ?test|sandbox|klon|kopie von dir|prüfbericht|pruefbericht|test(e|lauf)? (dich|airis)/i;
@@ -142,9 +172,30 @@ const WILL_ANIME = /anime|manga|drehbuch|episode|figur|charakter|lora|trainier|s
 export function werkzeugeFuer(ctx: Pick<WerkzeugKontext, 'aufwand' | 'tiefe'>, gespraech = '') {
   if (ctx.tiefe > 0) return CHAT_WERKZEUGE.filter((w) => NUR_LESEN.has(w.function.name));
   const video = WILL_VIDEO.test(gespraech), anime = WILL_ANIME.test(gespraech);
-  const liste = CHAT_WERKZEUGE.filter((w) => GRUNDWERKZEUGE.has(w.function.name) || (video && VIDEO.has(w.function.name)) || (anime && ANIME.has(w.function.name)));
+  const dreiD = WILL_3D.test(gespraech);
+  const liste = CHAT_WERKZEUGE.filter((w) => GRUNDWERKZEUGE.has(w.function.name) || (video && VIDEO.has(w.function.name)) || (anime && ANIME.has(w.function.name)) || (dreiD && DREI_D.has(w.function.name)));
   const mitPruef = WILL_PRUEF.test(gespraech) ? [...liste, ...PRUEF_WERKZEUGE] : liste;
   return KATALOG.chat[ctx.aufwand].unteragenten > 0 ? [...mitPruef, UNTERAGENT] : mitPruef;
+}
+
+/** Breite/Höhe eines PNG/JPG aus dem Dateikopf (für Bearbeiten im gleichen Format), auf das 64er-Raster der Bild-KI. */
+function bildMasse(pfad: string): { breite: number; hoehe: number } {
+  let b = 1024, h = 1024;
+  try {
+    const buf = readFileSync(pfad);
+    if (buf.readUInt32BE(0) === 0x89504e47) { b = buf.readUInt32BE(16); h = buf.readUInt32BE(20); }
+    else if (buf[0] === 0xff && buf[1] === 0xd8) {
+      for (let i = 2; i < buf.length - 9;) {
+        if (buf[i] !== 0xff) { i++; continue; }
+        const typ = buf[i + 1], len = buf.readUInt16BE(i + 2);
+        if (typ >= 0xc0 && typ <= 0xc3) { h = buf.readUInt16BE(i + 5); b = buf.readUInt16BE(i + 7); break; }
+        i += 2 + len;
+      }
+    }
+  } catch { /* Standard */ }
+  const s = Math.min(1, 1344 / Math.max(b, h));
+  const r = (v: number) => Math.max(512, Math.min(1536, Math.round((v * s) / 64) * 64));
+  return { breite: r(b), hoehe: r(h) };
 }
 
 const kurz = (s: string, n: number) => (s.length > n ? s.slice(0, n) + ' …[gekürzt]' : s);
@@ -212,6 +263,16 @@ export async function fuehreAus(name: string, args: Record<string, any>, ctx: We
         bildSerie({ prompt: String(args.prompt ?? ''), anzahl: 1, breite, hoehe, anime: args.stil === 'anime', aufwand: ctx.aufwand, herkunft: 'chat', auftragId, referenzen: ref && existsSync(ref) ? [ref] : undefined }, erwachsen);
         const datei = await warten;
         return { ok: true, bild: datei, info: 'Bild erzeugt', text: 'Das Bild wurde erzeugt und wird dem Nutzer automatisch direkt über deiner Antwort angezeigt. Sage nur kurz, was zu sehen ist. Schreibe KEIN Markdown-Bild, keinen Link und keinen Pfad.' };
+      }
+      case 'bild_bearbeiten': {
+        const quelle = bildWaehlen(ctx.bilder?.() ?? [], args.bild as string | undefined);
+        if (!quelle || !existsSync(quelle.pfad)) return { ok: false, info: 'Kein Bild', text: 'In diesem Chat gibt es dieses Bild nicht. Bitte den Nutzer, ein Bild anzuhängen oder erst eines zu erzeugen.' };
+        const auftragId = auftragsId(ctx.chatId);
+        const warten = warteAufAuftrag(auftragId);
+        const { breite, hoehe } = bildMasse(quelle.pfad);
+        bildSerie({ prompt: String(args.anweisung ?? ''), anzahl: 1, breite, hoehe, aufwand: ctx.aufwand, herkunft: 'chat', auftragId, bearbeiten: quelle.pfad }, erwachsen);
+        const datei = await warten;
+        return { ok: true, bild: datei, info: `✏️ Bild ${quelle.nr} bearbeitet`, text: `Bild ${quelle.nr} wurde bearbeitet; das neue Bild wird dem Nutzer automatisch gezeigt (das Original bleibt). Sage kurz, was sich geändert hat. Kein Markdown-Bild, kein Pfad.` };
       }
       case 'web_suche': {
         const q = String(args.anfrage ?? '').trim();
@@ -328,6 +389,38 @@ export async function fuehreAus(name: string, args: Record<string, any>, ctx: We
         const name = basename(datei);
         return { ok: true, info: `📄 ${name} erstellt`, karte: { id: `dok-${randomUUID().slice(0, 8)}`, art: 'datei', titel: name, datei },
           text: `Die Datei ${name} wurde gespeichert (${datei}). Der Nutzer sieht eine Karte mit „Öffnen“ und „Im Ordner zeigen“. Sage kurz, was drinsteht.` };
+      }
+      case 'modell_3d': {
+        const ordner = join(dirname(dokumentOrdner()), '3D'); mkdirSync(ordner, { recursive: true });
+        const datei = args.datei ? String(args.datei).split(/[\\/]/).pop() : undefined;
+        const r = await blenderAusfuehren(String(args.skript ?? ''), datei, ordner);
+        return { ok: r.ok, info: r.ok ? '🧊 3D-Modell aktualisiert (Live-Ansicht)' : '3D-Fehler', text: `${r.text}
+
+${r.ok ? 'Der Nutzer sieht das Modell jetzt live. Beschreibe kurz, was zu sehen ist, oder verbessere es mit einem weiteren Schritt.' : 'Korrigiere das Skript und versuche es erneut (nur echte Helfer/bpy-Befehle).'}` };
+      }
+      case 'dauerlauf_starten': {
+        const ordner = pfadVon(String(args.ordner ?? ''));
+        if (!existsSync(ordner)) return { ok: false, info: 'Ordner fehlt', text: `Den Ordner ${ordner} gibt es nicht. Frag den Nutzer nach dem Projektordner.` };
+        const stunden = Math.min(24, Math.max(0.25, Number(args.stunden) || 1)), ziel = String(args.ziel ?? '').slice(0, 2000);
+        return { ok: true, info: '🌙 Dauerlauf vorgeschlagen',
+          karte: { id: `dauer-${randomUUID().slice(0, 8)}`, art: 'bestaetigen', titel: `Dauerlauf ${stunden} h starten?`, text: `Der Code-Agent arbeitet bis zu ${stunden} Stunden selbstständig in ${ordner}: „${ziel}“. Er darf dabei Tests und Builds ausführen, aber nichts außerhalb des Ordners ändern.`, knopf: 'Dauerlauf starten', aktion: { type: 'dauerStart', projekt: ordner, ziel, stunden, effort: 'hoch', befehle: true } },
+          text: 'Der Nutzer sieht eine Karte „Dauerlauf starten“ und entscheidet selbst. Den Fortschritt sieht er im Code-Fenster.' };
+      }
+      case 'pc_steuern': {
+        const aktion = String(args.aktion ?? '');
+        if (!istPcAktion(aktion)) return { ok: false, info: 'Unbekannte PC-Aktion', text: `Unbekannt. Möglich: ${Object.keys(PC_AKTIONEN).join(', ')}` };
+        const a = { ...args } as PcArgs & { aktion?: unknown }; delete a.aktion;
+        const sitzung = `chat:${ctx.chatId}`;
+        const risiko = pcRisiko(aktion, a, pcErlaubt(sitzung));
+        if (risiko === 'nie') return { ok: false, info: 'abgelehnt', text: 'Das macht AIRIS nie selbst (Passwörter, PINs, Bankdaten). Der Nutzer muss das selbst eingeben.' };
+        if (risiko === 'fragen') {
+          const karteId = neueKartenId();
+          return { ok: true, info: `🖥️ Bestätigung: ${pcBeschreibung(aktion, a)}`,
+            karte: { id: karteId, art: 'bestaetigen', titel: `${pcBeschreibung(aktion, a)}?`, text: 'AIRIS möchte das auf deinem PC tun – nur nach deinem Klick (oder „Ja, bestätigen“).', knopf: 'Ja, ausführen', aktion: { type: 'pcAktion', aktion, args: a as Record<string, unknown>, sitzung, chatId: ctx.chatId, karteId } },
+            text: 'Der Nutzer sieht eine Bestätigungskarte und entscheidet. Sag kurz, was passiert, wenn er bestätigt.' };
+        }
+        const r = await pcAusfuehren(aktion, a);
+        return { ok: r.ok, info: `🖥️ ${aktion}`, text: r.text, ...(r.bild ? { bild: r.bild } : {}) };
       }
       case 'skill_laden': {
         const id = String(args.name ?? '').trim().toLowerCase();

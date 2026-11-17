@@ -3,7 +3,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import type { SkillAnsicht, Werkzeug, WerkzeugStand, Alles18Stand, LoraInfo, Artefakt, Aufwand, BildStatus, ChatInfo, Einstellungen, GalerieBild, ModelInfo, PullStand, SessionInfo, StatusInfo } from '../../../agent-host/src/protocol';
 import { socket } from '../lib/socket';
 import { useUi } from '../lib/ui';
-import { erlaubtIn } from '../../../agent-host/src/katalog';
+import { erlaubtIn, setzeVram } from '../../../agent-host/src/katalog';
 
 export type Modus = 'chat' | 'code' | 'bilder';
 const MODI_GUELTIG: Modus[] = ['chat', 'code', 'bilder'];
@@ -39,6 +39,8 @@ interface AppKontext {
   /** Anzahl im 18+-Modus erstellter Bilder/Videos, die gerade ausgeblendet sind */
   versteckt: number;
   alles18?: Alles18Stand; loras: LoraInfo[]; loraFehler: string;
+  /** Grafikspeicher (GB), nach dem der Modell-Katalog gewählt ist */
+  katalogStand: number;
   /** Skill-Tree */
   skills: SkillAnsicht[]; aeste: { id: string; name: string; icon: string }[]; eigeneSkills: string[]; werkzeuge?: Record<Werkzeug, WerkzeugStand>;
 }
@@ -72,6 +74,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [alles18, setAlles18] = useState<Alles18Stand>();
   const [loras, setLoras] = useState<LoraInfo[]>([]);
   const [skills, setSkills] = useState<SkillAnsicht[]>([]);
+  /** Grafikspeicher, nach dem der Modell-Katalog gewählt ist (Änderung zeichnet Composer/Katalog neu). */
+  const [katalogStand, setKatalogStand] = useState(0);
   const [aeste, setAeste] = useState<{ id: string; name: string; icon: string }[]>([]);
   const [eigeneSkills, setEigeneSkills] = useState<string[]>([]);
   const [werkzeuge, setWerkzeuge] = useState<Record<Werkzeug, WerkzeugStand>>();
@@ -86,7 +90,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     const offConn = socket.onConn((ok) => {
       setVerbunden(ok);
-      if (ok) for (const t of ['listModels', 'listProjects', 'status', 'chatListe', 'bilderListe', 'bildStatus', 'artefakte', 'einstellungen', 'lorasListe', 'skillBaum'] as const) socket.send({ type: t });
+      if (ok) for (const t of ['listModels', 'listProjects', 'status', 'chatListe', 'bilderListe', 'bildStatus', 'artefakte', 'einstellungen', 'lorasListe', 'skillBaum', 'hardware'] as const) socket.send({ type: t });
     });
     const off = socket.on((m) => {
       switch (m.type) {
@@ -105,6 +109,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         case 'bildStatus': setBildStatus(m.status); break;
         case 'artefakte': setArtefakte(m.liste); break;
         case 'loras': setLoras(m.loras); setLoraFehler(''); break;
+        case 'hardware': if (m.katalogVram) { setzeVram(m.katalogVram); setKatalogStand(m.katalogVram); } break;
         case 'skillBaum': setSkills(m.skills); setAeste(m.aeste); setEigeneSkills(m.eigene); setWerkzeuge(m.werkzeuge); break;
         case 'loraFehler': setLoraFehler(m.fehler); break;
         case 'einstellungen': setEinst(m.einstellungen); setPulls(m.pulls); if (m.alles18) setAlles18(m.alles18); if (Object.keys(m.modelle18).length) setModelle18(m.modelle18); break;
@@ -150,7 +155,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     chats, chatAktiv, setChatAktiv, bilder: sichtbareBilder, bildStatus, artefakte, einfuegen, schickeAn, maxTps, meldeTps, titel,
     einst, erwachsen: einst.erwachsen, bestaetigt: einst.bestaetigt, setzeErwachsen, modelle18, pulls,
     versteckt: bilder.length - sichtbareBilder.length,
-    alles18, loras, loraFehler, skills, aeste, eigeneSkills, werkzeuge,
+    alles18, loras, loraFehler, skills, aeste, eigeneSkills, werkzeuge, katalogStand,
   };
   return <Ctx.Provider value={wert}>{children}</Ctx.Provider>;
 }

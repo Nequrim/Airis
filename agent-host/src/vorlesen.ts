@@ -5,7 +5,9 @@ import { existsSync, mkdirSync, rmSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { randomUUID } from 'node:crypto';
-import { DATA_DIR } from './env.js';
+import { DATA_DIR, OLLAMA } from './env.js';
+import { katalogVram, GROSS_AB_GB } from './katalog.js';
+import { hatNvidia } from './plattform.js';
 import { stimmenBereit, stimmenStapel, tonInstallieren, ttsPython, umgebung } from './anime/ton.js';
 import { saetze, spracheVon, stapel } from './vorlesenLogik.js';
 
@@ -32,8 +34,25 @@ function skript() {
   throw new Error('tts_dienst.py nicht gefunden.');
 }
 
-function starte(): Promise<void> {
+/**
+ * KI nur auf der GPU: Auf kleinen NVIDIA-Karten (< 20 GB) passen Sprachmodell (≈ 8–10 GB) und Stimme (≈ 4,3 GB) nicht
+ * zusammen. Dann wechseln sie sich ab – sonst würde Ollama Teile des Sprachmodells auf die CPU auslagern.
+ */
+const knapp = () => hatNvidia() && katalogVram() > 0 && katalogVram() < GROSS_AB_GB;
+async function sprachmodelleEntladen() {
+  try {
+    const r = await fetch(`${OLLAMA}/api/ps`, { signal: AbortSignal.timeout(5000) });
+    const { models = [] } = (await r.json()) as { models?: { name: string }[] };
+    await Promise.all(models.map((m) => fetch(`${OLLAMA}/api/generate`, { method: 'POST', body: JSON.stringify({ model: m.name, keep_alive: 0 }) }).catch(() => {})));
+  } catch { /* Ollama aus – nichts zu tun */ }
+}
+/** Vor einer Chat-/Code-Anfrage: Stimme freigeben, damit das Sprachmodell komplett in die Grafikkarte passt. */
+export function platzFuerSprachmodell() { if (knapp() && dienst) vorlesenStoppen(); }
+
+async function starte(): Promise<void> {
   if (bereit && dienst) return bereit;
+  if (knapp()) await sprachmodelleEntladen();
+  if (bereit && dienst) return bereit;                          // ein paralleler Aufruf war schneller
   bereit = new Promise((ok, fehler) => {
     dienst = spawn(ttsPython(), [skript()], { env: umgebung(), windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
     let puffer = '';
@@ -70,7 +89,7 @@ const RUHE_MS = 10 * 60_000;
 function merkeNutzung() { clearTimeout(ruheTimer); ruheTimer = setTimeout(vorlesenStoppen, RUHE_MS); }
 /** Vorwärmen, z. B. sobald eine Chat-Antwort entsteht und „Vorlesen an“ ist: Modell lädt, während das Sprachmodell noch schreibt. */
 export function vorlesenVorwaermen() {
-  if (!stimmenBereit() || dienst) return;
+  if (!stimmenBereit() || dienst || knapp()) return;   // knapper Grafikspeicher: nicht neben dem schreibenden Sprachmodell laden
   merkeNutzung();
   starte().catch(() => { /* Fehler meldet das eigentliche Vorlesen */ });
 }

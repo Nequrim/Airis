@@ -2,6 +2,7 @@
 import { useEffect, useState } from 'react';
 import { socket } from '../lib/socket';
 import type { GpuEinstellung, GpuLast, ServerMsg, StatusInfo } from '../../../agent-host/src/protocol';
+import { istOnboard } from '../../../agent-host/src/einrichtungLogik';
 
 type HwMsg = Extract<ServerMsg, { type: 'hardware' }>;
 
@@ -62,6 +63,7 @@ export function HardwareBereich() {
   const mehrere = h.gpus.length > 1;
   const gewaehlt = h.gpus.filter((g) => e.karten.includes(g.index));
   const vram = gewaehlt.reduce((s, g) => s + g.vramMiB, 0);
+  const onboard = h.gpus.filter(istOnboard).length;
   const aufCpu = (status?.loaded ?? []).filter((m) => (m.cpuProzent ?? 0) >= 1);
   return (
     <div className="space-y-3 text-sm">
@@ -72,13 +74,19 @@ export function HardwareBereich() {
       </div>
       <div>
         <div className="text-xs uppercase tracking-wide text-muted mb-1.5">Grafikkarten ({h.gpus.length})</div>
+        {h.pcieGrafik != null && <div className="klein mb-1.5">
+          Gefunden: {h.pcieGrafik} Grafikkarte{h.pcieGrafik === 1 ? '' : 'n'} am PCIe-Bus
+          {onboard ? ` (davon ${onboard} onboard)` : ''}
+          {h.pcieGrafik > h.gpus.length ? ` – ${h.pcieGrafik - h.gpus.length} ohne Treiber, nicht nutzbar.` : ''}
+          {' '}Fehlt eine Karte? Dann sitzt sie nicht richtig, bekommt keinen Strom oder der Riser ist defekt.
+        </div>}
         <div className="space-y-1.5">
           {h.gpus.map((g) => (
             <label key={g.index} className="block rounded-xl border border-line p-2.5 cursor-pointer">
               <div className="flex items-center gap-2">
                 {mehrere && <input type="checkbox" className="accent-[rgb(var(--accent))]" checked={e.karten.includes(g.index)}
                   onChange={(x) => setEntwurf({ ...e, karten: x.target.checked ? [...e.karten, g.index].sort() : e.karten.filter((k) => k !== g.index) })} />}
-                <span className="flex-1">GPU {g.index}: {g.name}</span>
+                <span className="flex-1">GPU {g.index}: {g.name}{onboard > 0 && onboard < h.gpus.length && istOnboard(g) && <span className="klein text-warn"> · Onboard – nicht empfohlen</span>}</span>
                 <span className="klein">{gbVon(g.vramMiB)}{g.treiber ? ` · Treiber ${g.treiber}` : ''}</span>
               </div>
               <GpuLastZeile last={status?.gpus?.find((x) => x.index === g.index)} />
@@ -115,8 +123,9 @@ export function HardwareBereich() {
           </label>
           {e.modus === 'zusammen' && gewaehlt.length > 1 && <p className="klein mt-2">
             Ehrlich gesagt: Eine einzelne Antwort rechnet die Karten Schicht für Schicht nacheinander ab (llama.cpp/Vulkan) – jede Karte
-            arbeitet also nur einen Teil der Zeit, die Anzeige liegt dann pro Karte oft bei 20–40 %. Alle Karten nahe 100 % gibt es erst,
-            wenn mehrere Aufgaben gleichzeitig laufen (z. B. Unteragenten): AIRIS lässt dafür bis zu {gewaehlt.length} Anfragen parallel zu.
+            arbeitet also nur einen Teil der Zeit, die Anzeige liegt dann pro Karte oft bei 20–40 %. Das ist normal: Mehrere Anfragen
+            gleichzeitig bräuchten je einen eigenen Cache, dann passt das Modell nicht mehr in den Grafikspeicher und wird viel langsamer.
+            Für parallele Unteragenten ist „Aufgaben verteilen“ gedacht.
           </p>}
           {hw.plan && <div className="klein mt-2">
             Plan: Haupt-Ollama auf GPU {hw.plan.hauptKarten.join(', ') || '–'}

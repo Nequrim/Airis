@@ -13,6 +13,9 @@ import { parallelePlaetze } from './hardwareLogik.js';
 import { quellenZusatz } from './quellen.js';
 import type { Aufwand, ChatInfo, ChatKarte, ChatNachricht, ServerMsg } from './protocol.js';
 import { ERWACHSEN_SYSTEM } from './schutz.js';
+import { platzFuerSprachmodell } from './vorlesen.js';
+import { bildMerken, bildUebersicht, willBearbeiten, type ChatBild } from './bildLogik.js';
+import { willPcAktion } from './pcLogik.js';
 import { skillAnleitung, skillListe, skillsFuerText } from './skilltree.js';
 
 const SYSTEMNAME: Record<string, string> = { win32: 'Windows', linux: 'Linux', darwin: 'macOS' };
@@ -30,7 +33,7 @@ function skillZusatz(frage: string): string {
 const ORDNER = join(DATA_DIR, 'chats');
 mkdirSync(ORDNER, { recursive: true });
 
-interface ChatDatei { id: string; titel: string; aktualisiert: number; modell?: string; nachrichten: ChatNachricht[] }
+interface ChatDatei { id: string; titel: string; aktualisiert: number; modell?: string; nachrichten: ChatNachricht[]; bilder?: ChatBild[] }
 
 const datei = (id: string) => {
   if (!/^[a-z0-9-]{4,64}$/i.test(id)) throw new Error('Ungültige Chat-ID');
@@ -73,9 +76,14 @@ function systemPrompt(werkzeuge: boolean, frage = ''): string {
       ? [
         'Du kannst (mit Werkzeugen) ALLES, was AIRIS kann – nutze sie selbstständig, wenn sie helfen:',
         '- Bilder (bild_erzeugen, auch Anime-Stil und mit Referenzbild) und Videos von 2 s bis 10 min (video_erzeugen).',
+        '- Bilder BEARBEITEN wie bei Gemini (bild_bearbeiten): Bezieht sich der Nutzer auf ein vorhandenes Bild („mach es heller“, „entferne …“, „füge … hinzu“, „ohne Hintergrund“), nimm bild_bearbeiten statt bild_erzeugen.',
         '- Videoschnitt: kürzen, zusammenfügen, Untertitel einbrennen, Tempo, Musik unterlegen, Format, GIF (video_bearbeiten), video_info, transkribieren (Untertitel aus Sprache).',
         '- Anime-Studio: aus einem Thema Drehbuch, Figuren, japanische Stimmen mit deutschen Untertiteln, Musik und fertigen Film (anime_erstellen → Nutzer klickt „Produzieren“; anime_stand, anime_stoppen, figur_trainieren).',
-        '- Web (web_suche, webseite_lesen), Dateien/Ordner lesen, Fakten merken/vergessen.',
+        '- Web (web_suche, webseite_lesen), Dateien/Ordner lesen, Fakten merken/vergessen, Dokumente erstellen (Word, PDF, Excel, PowerPoint).',
+        '- Den PC steuern (pc_steuern): Programme öffnen/schließen, Fenster, Bildschirmfoto, Tippen/Klicken, Lautstärke, Helligkeit, Drucken, Bluetooth, Standby/Herunterfahren, Dateien, Smart Home (Home Assistant) und andere PCs per SSH. Riskantes bestätigt der Nutzer per Karte – mach einfach, was er sagt.',
+        'WICHTIG: Bei jedem Wunsch, am PC etwas zu tun (öffnen, schließen, lauter, leiser, stumm, herunterfahren, neu starten, sperren, Licht an/aus, Screenshot, drucken, tippen …), rufe IMMER pc_steuern auf. Behaupte NIE, etwas getan zu haben, ohne das Werkzeug aufgerufen zu haben.',
+        '- 3D-Modelle in Blender bauen (modell_3d) – der Nutzer sieht sie live.',
+        '- Wenn jemand möchte, dass stundenlang/über Nacht an einem Projekt weitergearbeitet wird: dauerlauf_starten.',
         '- Bei großen Aufgaben: zerlege sie und gib Teilaufgaben an Unteragenten (unteragent), wenn verfügbar – mehrere in einer Runde laufen auf mehreren Grafikkarten gleichzeitig.',
         `- Fachwissen (Skills): Hole mit skill_laden die Anleitung, bevor du Spezialaufgaben planst oder erklärst. Verfügbar: ${skillListe().map((x) => x.id).join(', ')}.`,
         'Lange Aufträge (Anime-Produktion, Training, Videos über 1 min) startet der Nutzer selbst per Knopf – kündige sie nur an. Erfinde keine Fakten – suche lieber.',
@@ -176,11 +184,13 @@ export async function chatSenden(
   senden: (m: ServerMsg) => void,
 ) {
   if (laufend.has(o.id)) throw new Error('In diesem Chat läuft schon eine Antwort.');
+  platzFuerSprachmodell();   // kleine Grafikkarte: Stimme freigeben, damit das Sprachmodell ganz auf die GPU passt
   const c: ChatDatei = lies(o.id) ?? { id: o.id, titel: o.text.split('\n')[0].slice(0, 60) || 'Neuer Chat', aktualisiert: Date.now(), nachrichten: [] };
   if (o.neuErzeugen) {
     while (c.nachrichten.length && c.nachrichten[c.nachrichten.length - 1].rolle === 'assistant') c.nachrichten.pop();
   } else {
     c.nachrichten.push({ rolle: 'user', text: o.text, bilder: o.bilder?.length ? o.bilder : undefined });
+    for (const b of o.bilder ?? []) c.bilder = bildMerken(c.bilder ?? [], { pfad: b, text: `vom Nutzer angehängt: ${o.text.slice(0, 70) || 'Bild'}`, herkunft: 'angehaengt' });
     automatischMerken(o.text);
   }
   c.modell = o.modell; c.aktualisiert = Date.now();
@@ -192,7 +202,7 @@ export async function chatSenden(
   const letzteFrage = [...c.nachrichten].reverse().find((n) => n.rolle === 'user')?.text ?? '';
   const denken = kann.includes('thinking') && sollDenken(letzteFrage, o.aufwand);
   const mitWerkzeugen = kann.includes('tools');
-  const sys = systemPrompt(mitWerkzeugen, letzteFrage);
+  const sys = [systemPrompt(mitWerkzeugen, letzteFrage), mitWerkzeugen ? bildUebersicht(c.bilder ?? []) : ''].filter(Boolean).join('\n');
   const nachrichten: any[] = [
     { role: 'system', content: o.erwachsen ? `${sys}\n${ERWACHSEN_SYSTEM}` : sys },
     ...c.nachrichten.filter((n) => !n.fehler).map((n) => {
@@ -217,7 +227,7 @@ export async function chatSenden(
     senden({ type: 'chatDelta', id: o.id, karte: k });
   };
   const ctx: WerkzeugKontext = {
-    erwachsen: !!o.erwachsen, aufwand: o.aufwand, chatId: o.id, tiefe: 0, karte,
+    erwachsen: !!o.erwachsen, aufwand: o.aufwand, chatId: o.id, tiefe: 0, karte, bilder: () => c.bilder ?? [],
     unteragent: (rolle, aufgabe, karteId) => {
       const schritte: string[] = [];
       return unteragentLaufen({ modell: o.modell, rolle, aufgabe, erwachsen: !!o.erwachsen, aufwand: o.aufwand, chatId: o.id, signal: abort.signal,
@@ -229,6 +239,11 @@ export async function chatSenden(
   const gespraech = c.nachrichten.slice(-4).map((n) => n.text).join('\n');
   let formatFehler = 0;
   let unteragentenBisher = 0;
+  // Kleine Modelle behaupten manchmal „erledigt“, ohne das Werkzeug aufzurufen → einmal nachhaken, dann selbst ausführen
+  const sollWerkzeug = !mitWerkzeugen ? undefined
+    : willBearbeiten(letzteFrage, !!c.bilder?.length) ? 'bild_bearbeiten'
+    : willPcAktion(letzteFrage) ? 'pc_steuern' : undefined;
+  let nachgehakt = false, werkzeugBenutzt = false;
   try {
     // Werkzeug-Schleife: höchstens 6 Runden (Modell → Werkzeug → Modell …)
     for (let runde = 0; runde < 6; runde++) {
@@ -268,7 +283,27 @@ export async function chatSenden(
           if (d.done && d.eval_count && d.eval_duration) antwort.tps = Math.round(d.eval_count / (d.eval_duration / 1e9));
         }
       }
-      if (!aufrufe.length) break;
+      if (!aufrufe.length) {
+        if (sollWerkzeug && !werkzeugBenutzt) {
+          // Behauptung verwerfen (auch in der Oberfläche)
+          antwort.text = antwort.text.slice(0, antwort.text.length - text.length);
+          senden({ type: 'chatDelta', id: o.id, textNeu: true, text: antwort.text || undefined });
+          if (!nachgehakt) {
+            nachgehakt = true;
+            nachrichten.push({ role: 'assistant', content: text }, { role: 'user', content: `(System: Du hast ${sollWerkzeug} NICHT aufgerufen – nichts ist passiert. Rufe JETZT ${sollWerkzeug} auf und behaupte nichts ohne Werkzeug.)` });
+            continue;
+          }
+          if (sollWerkzeug === 'bild_bearbeiten') {
+            // Notfalls selbst: Anweisung = Nutzertext (Qwen3-VL versteht Deutsch)
+            aufrufe.push({ name: 'bild_bearbeiten', arguments: { anweisung: letzteFrage } });
+          } else {
+            const ehrlich = 'Das habe ich noch nicht ausgeführt – sag es bitte noch einmal etwas genauer (z. B. „öffne Firefox“).';
+            antwort.text += ehrlich; senden({ type: 'chatDelta', id: o.id, text: ehrlich });
+            break;
+          }
+        } else break;
+      }
+      werkzeugBenutzt = true;
       nachrichten.push({ role: 'assistant', content: text, ...(gedacht ? { thinking: gedacht } : {}), tool_calls: aufrufe.map((f) => ({ function: f })) });
       // Unteragenten derselben Runde parallel (so viele, wie es freie Grafikkarten gibt), Rest der Reihe nach
       const plaetze = parallelePlaetze(plan());
@@ -291,9 +326,16 @@ export async function chatSenden(
         if (e.ok && f.name === 'webseite_lesen' && typeof f.arguments?.url === 'string') quellen.unshift(f.arguments.url);
         (antwort.werkzeuge ??= []).push({ name: f.name, info: e.info, ok: e.ok });
         if (e.bild) (antwort.bilder ??= []).push(e.bild);
+        // Bildgedächtnis: erzeugte und bearbeitete Bilder merken (für „mach den Himmel blau“ usw.)
+        if (e.bild && (f.name === 'bild_erzeugen' || f.name === 'bild_bearbeiten')) {
+          const aus = f.name === 'bild_bearbeiten' ? (c.bilder ?? []).find((b) => String(f.arguments?.bild ?? '').includes(String(b.nr)))?.nr ?? c.bilder?.[c.bilder.length - 1]?.nr : undefined;
+          c.bilder = bildMerken(c.bilder ?? [], { pfad: e.bild, text: String(f.arguments?.prompt ?? f.arguments?.anweisung ?? '').slice(0, 120), herkunft: f.name === 'bild_bearbeiten' ? 'bearbeitet' : 'erzeugt', aus });
+        }
         if (e.karte) karte(e.karte);
         senden({ type: 'chatDelta', id: o.id, werkzeug: { name: f.name, info: e.info, ok: e.ok }, bild: e.bild });
         nachrichten.push({ role: 'tool', tool_name: f.name, content: e.text });
+        // Bildschirmfoto: Vision-Modelle bekommen das Bild direkt zu sehen
+        if (e.bild && f.name === 'pc_steuern' && sieht) { const b64 = bildBase64(e.bild); if (b64) nachrichten.push({ role: 'user', content: '(Bildschirmfoto vom Werkzeug – nur zur Ansicht)', images: [b64] }); }
       }
       if (antwort.text && !antwort.text.endsWith('\n')) { antwort.text += '\n\n'; senden({ type: 'chatDelta', id: o.id, text: '\n\n' }); }
     }

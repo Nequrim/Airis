@@ -7,12 +7,15 @@ import { join } from 'node:path';
 import { DATA_DIR, PYTHON_EXE } from './env.js';
 import { dokumentDateiname, type DokumentTyp } from './dokumenteLogik.js';
 
-/** Zielordner: Dokumente/AIRIS (Windows „Documents“, Linux „Dokumente“ oder „Documents“). */
+/**
+ * Zielordner: ~/AIRIS/Dokumente. Bewusst NICHT „Dokumente“/„Documents“: Windows' „Überwachter Ordnerzugriff“
+ * blockiert dort Schreibzugriffe von node.exe/python.exe und zeigt jedes Mal eine Sicherheitsmeldung.
+ */
 export function dokumentOrdner(): string {
   // Prüfstand-Kopie: Dokumente bleiben in ihrem eigenen Datenordner (nie im echten Dokumente-Ordner des Nutzers)
   if (process.env.AIRIS_KLON === '1') { const k = join(DATA_DIR, 'dokumente'); mkdirSync(k, { recursive: true }); return k; }
-  const basis = ['Documents', 'Dokumente'].map((d) => join(homedir(), d)).find(existsSync) ?? homedir();
-  const ordner = join(basis, 'AIRIS');
+  // ~/AIRIS/Dokumente statt Documents: der überwachte Ordnerzugriff von Windows blockiert sonst node.exe (Sicherheitsmeldung)
+  const ordner = join(homedir(), 'AIRIS', 'Dokumente');
   try { mkdirSync(ordner, { recursive: true }); return ordner; } catch {
     // z. B. Windows-„Überwachter Ordnerzugriff“ sperrt Dokumente → eigener AIRIS-Ordner
     const ersatz = join(DATA_DIR, 'dokumente');

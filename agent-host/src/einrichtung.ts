@@ -20,7 +20,7 @@ import { ALLE_SPRACHMODELLE, downloadGb } from './katalog.js';
 import { ollamaUmgebung, variantenPruefen } from './system.js';
 import type { EinrichtungPunkt, EinrichtungStand } from './protocol.js';
 import { stimmeVorbereiten } from './vorlesen.js';
-import { altGefunden, aptBefehl, aptUnbekannt, aufraeumPlan, GRUB_DATEI, pkexecHindernis, POLKIT_AGENT_MUSTER, runpmEingetragen, runpmSkript, runpmZustand, vulkanOk } from './einrichtungLogik.js';
+import { altGefunden, aptBefehl, aptUnbekannt, aufraeumPlan, dropinHinweis, dropinSkript, GRUB_DATEI, OLLAMA_DROPIN, OLLAMA_DROPIN_ALT, OLLAMA_DROPIN_ORDNER, pkexecHindernis, POLKIT_AGENT_MUSTER, runpmEingetragen, runpmSkript, runpmZustand, vulkanOk } from './einrichtungLogik.js';
 
 export const einrichtungEvents = new EventEmitter();
 const MERKER = join(DATA_DIR, 'einrichtung.json');
@@ -64,8 +64,8 @@ async function alsRoot(skript: string): Promise<void> {
 
 /**
  * Ollama-Dienst (Linux) passend zur GPU-Einstellung (siehe ollamaDienstUmgebung): Vulkan, sichtbare Karten,
- * NVIDIA mit Flash Attention + q8_0, AMD/Intel über Vulkan (z. B. RX 580) ohne Flash Attention mit f16-Cache,
- * „Zusammen“ mit mehreren Karten: SCHED_SPREAD, NUM_PARALLEL = Kartenzahl, höchstens 2 Modelle geladen.
+ * Flash Attention + q8_0-Cache für alle Hersteller, „Zusammen“ mit mehreren Karten: SCHED_SPREAD, NUM_PARALLEL 1,
+ * höchstens 2 Modelle geladen. Landet in zz-airis.conf (wird nach fremden Drop-ins wie override.conf gelesen).
  */
 export function ollamaOverride(): string {
   const p = plan();
@@ -91,8 +91,10 @@ const altDateien = () => ({ launcher: starter(join(HOME, '.local/bin/airis')), d
 const daIst = (f: string) => { try { lstatSync(f); return true; } catch { return false; } };
 let altVerschoben = '';
 
-const OVERRIDE_DATEI = '/etc/systemd/system/ollama.service.d/airis.conf';
-const overrideAktuell = () => { try { return readFileSync(OVERRIDE_DATEI, 'utf8') === ollamaOverride(); } catch { return false; } };
+const OVERRIDE_DATEI = `${OLLAMA_DROPIN_ORDNER}/${OLLAMA_DROPIN}`;
+/** Aktuell = zz-airis.conf passt zur Einstellung und die alte airis.conf (0.11.1) ist weg. */
+const overrideAktuell = () => lies(OVERRIDE_DATEI) === ollamaOverride() && !existsSync(`${OLLAMA_DROPIN_ORDNER}/${OLLAMA_DROPIN_ALT}`);
+const dropinDateien = () => { try { return readdirSync(OLLAMA_DROPIN_ORDNER); } catch { return []; } };
 
 export function einrichtungStand(): EinrichtungStand {
   const hw = hardware();
@@ -122,7 +124,9 @@ export function einrichtungStand(): EinrichtungStand {
         ? { id: 'amd-runpm', gruppe: 'system', name: 'AMD-Mehrkarten-Stabilität', zweck, empfohlen: true, status: 'manuell', text: 'Neustart nötig – danach ist die Einstellung aktiv.' }
         : { id: 'amd-runpm', gruppe: 'system', name: 'AMD-Mehrkarten-Stabilität', zweck, empfohlen: true, ...st('amd-runpm', runpm === 'ok') });
     }
-    punkte.push({ id: 'ollama-dienst', gruppe: 'system', name: 'Ollama für deine Grafikkarten', zweck: `Vulkan an, ${herstellerVon(plan().hauptKarten).some((h) => h !== 'nvidia') ? 'Cache f16' : 'Flash Attention'}, Karten ${plan().hauptKarten.join(', ') || '–'} (${gpuEinstellung().modus === 'zusammen' ? (plan().hauptKarten.length > 1 ? `zusammen wie eine GPU, ${plan().hauptKarten.length} Anfragen parallel` : 'zusammen wie eine GPU') : 'Aufgaben verteilt'})`, empfohlen: true, ...st('ollama-dienst', overrideAktuell()) });
+    const dienst = st('ollama-dienst', overrideAktuell());
+    const fremd = dienst.status === 'ok' || dienst.status === 'fehlt' ? dropinHinweis(dropinDateien()) : null;
+    punkte.push({ id: 'ollama-dienst', gruppe: 'system', name: 'Ollama für deine Grafikkarten', zweck: `Vulkan an, Flash Attention + Cache q8_0, Karten ${plan().hauptKarten.join(', ') || '–'} (${gpuEinstellung().modus === 'zusammen' ? (plan().hauptKarten.length > 1 ? 'zusammen wie eine GPU, über alle Karten verteilt' : 'zusammen wie eine GPU') : 'Aufgaben verteilt'})`, empfohlen: true, ...dienst, ...(fremd ? { text: fremd } : {}) });
     punkte.push({ id: 'pakete', gruppe: 'system', name: 'Systemprogramme', zweck: 'ffmpeg, ripgrep, GitHub CLI (Updates), zenity (Dialoge), vulkan-tools', empfohlen: true, ...st('pakete', ['ffmpeg', 'rg', 'gh', 'zenity', 'vulkaninfo'].every((b) => befehle[b])) });
     if (altGefunden(altDateien(), HOME) || altVerschoben || laufend.has('alt-aufraeumen')) {
       punkte.push({ id: 'alt-aufraeumen', gruppe: 'system', name: 'Alte Version aufräumen', zweck: 'Eine alte selbstgebaute AIRIS (~/Airis) verdeckt im Menü die neue – wird nur nach ~/airis-alt verschoben, nichts gelöscht', empfohlen: true,
@@ -199,8 +203,7 @@ async function ausfuehren(id: string) {
       altVerschoben = auf.ziel.replace(HOME, '~');
     } else if (id === 'ollama-dienst') {
       text('Richtet den Ollama-Dienst ein (Passwortdialog) …');
-      const inhalt = ollamaOverride().replace(/'/g, `'"'"'`);
-      await alsRoot(`mkdir -p /etc/systemd/system/ollama.service.d && printf '%s' '${inhalt}' > ${OVERRIDE_DATEI} && systemctl daemon-reload && systemctl restart ollama`);
+      await alsRoot(dropinSkript(ollamaOverride()));
     } else if (id === 'pakete') {
       text('Installiert Systemprogramme (Passwortdialog) …');
       await alsRoot(await aptSkript(['ffmpeg', 'ripgrep', 'gh', 'zenity', 'vulkan-tools']));

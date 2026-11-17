@@ -66,7 +66,8 @@ export async function blenderAusfuehren(skript: string, datei: string | undefine
   const d = datei ? resolve(cwd, datei) : undefined;
   if (d && !existsSync(d)) return { ok: false, text: `Datei nicht gefunden: ${d}` };
   // Arbeitsverzeichnis = Projektordner, damit relative Pfade im Skript funktionieren
-  const kopf = `import os\nos.chdir(${JSON.stringify(cwd)})\n${BLENDER_HELFER}\n`;
+  // nur_gpu(): Cycles rechnet nur auf der Grafikkarte (CPU-Gerät aus) – auch wenn das Skript Cycles selbst einschaltet
+  const kopf = `import os\nos.chdir(${JSON.stringify(cwd)})\n${BLENDER_HELFER}\nprint('AIRIS-RENDERGERAET', nur_gpu())\n`;
   // Live-Ansicht: Skript in try/finally ausführen und danach (auch nach einem Fehler) die Szene als GLB ablegen
   const live = join(cwd, '.airis', 'live.glb');
   const vorher = existsSync(live) ? statSync(live).mtimeMs : 0;

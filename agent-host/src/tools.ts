@@ -14,6 +14,9 @@ import { blenderAusfuehren, blenderVorschau, blenderExport } from './blender.js'
 import { videoInfo, videoEinzelbilder, ffmpegAusfuehren, transkribieren } from './video.js';
 import { fuehreAus } from './chatWerkzeuge.js';
 import { WIN } from './plattform.js';
+import { dauerlaufStarten } from './dauerlauf.js';
+import { pcAusfuehren } from './pc.js';
+import { PC_AKTIONEN, type PcAktion } from './pcLogik.js';
 import { programmeText, programmAusfuehren, unityAusfuehren, godotAusfuehren, unrealAusfuehren } from './programme.js';
 
 const text = (t: string, fehler = false) => ({ content: [{ type: 'text' as const, text: t }], isError: fehler });
@@ -124,6 +127,22 @@ export function airisTools(cwd: () => string, erlaubt?: Set<string>) {
           try {
             const p = await starte({ befehl: a.befehl, ordner: resolve(cwd(), a.ordner ?? '.'), port: a.port, art: 'vorschau' });
             return text(`Prozess ${p.id} – ${p.status}${p.url ? ` – läuft unter ${p.url} (in der AIRIS-Vorschau sichtbar)` : ' – noch keine URL erkannt'}\nLetzte Ausgabe:\n${p.log.slice(-15).join('\n')}`, p.status === 'fehler');
+          } catch (e) { return text(String((e as Error).message), true); }
+        }),
+      tool('pc_steuern', 'Steuert den PC des Nutzers: programme_liste/programm_starten/programm_beenden, fenster_liste/fenster_fokus, bildschirmfoto (PNG, danach mit Read ansehen), tastatur (text oder tasten), maus (x, y, klick), lautstaerke/stumm/helligkeit, drucken, bluetooth_geraete, energie (modus), dateien_suchen/datei_verschieben/in_papierkorb, home_assistant (dienst/entity), ssh_befehl (host, befehl). Riskantes fragt AIRIS den Nutzer.',
+        {
+          aktion: z.enum(Object.keys(PC_AKTIONEN) as [PcAktion, ...PcAktion[]]),
+          name: z.string().optional(), pfad: z.string().optional(), ziel: z.string().optional(), argumente: z.string().optional(), text: z.string().optional(), tasten: z.string().optional(),
+          x: z.number().optional(), y: z.number().optional(), klick: z.string().optional(), wert: z.number().optional(), modus: z.string().optional(), muster: z.string().optional(), ordner: z.string().optional(),
+          host: z.string().optional(), befehl: z.string().optional(), entity: z.string().optional(), dienst: z.string().optional(),
+        },
+        async ({ aktion, ...a }) => { const r = await pcAusfuehren(aktion, a); return text(r.text + (r.bild ? `\nBild: ${r.bild}` : ''), !r.ok); }),
+      tool('dauerlauf_starten', 'Startet einen DAUERLAUF: du arbeitest danach stundenlang selbstständig in Runden an diesem Projekt weiter (z. B. über Nacht), Fortschritt in AIRIS-FORTSCHRITT.md. Nutze es, wenn der Nutzer sagt „arbeite die Nacht durch“, „mach das in 3 Stunden fertig“, „arbeite weiter bis es fertig ist“ o. ä. Danach diese Antwort kurz beenden.',
+        { ziel: z.string().describe('Was am Ende fertig sein soll – konkret und prüfbar'), stunden: z.number().describe('Dauer in Stunden (0.25–24)'), befehle: z.boolean().optional().describe('Darf Shell-Befehle (Tests, Builds) ausführen – Standard ja') },
+        async (a) => {
+          try {
+            const d = dauerlaufStarten({ projekt: cwd(), ziel: a.ziel, stunden: a.stunden, effort: 'hoch', befehle: a.befehle ?? true });
+            return text(`Dauerlauf ${d.id} gestartet: bis ${new Date(d.bis).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })} Uhr. Der Nutzer sieht ihn oben mit Stopp-Knopf. Beende jetzt diese Antwort mit einem Satz.`);
           } catch (e) { return text(String((e as Error).message), true); }
         }),
       tool('vorschau_stoppen', 'Stoppt einen mit vorschau_starten gestarteten Prozess.', { id: z.string().describe('Prozess-ID, z. B. "p1"') },

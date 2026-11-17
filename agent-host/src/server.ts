@@ -16,7 +16,7 @@ import { diktat } from './video.js';
 import { selbsttest } from './selbsttest.js';
 import { auftraege, auftragSpeichern, auftragLoeschen, auftragAusfuehren, planerStarten, auftragEvents } from './auftraege.js';
 import { scanne, hardware, gpuEinstellung, setzeGpuEinstellung, plan, hardwareEvents, hardwareStarten } from './hardware.js';
-import { modellVorschlag } from './hardwareLogik.js';
+import { modellVorschlag, vramFuerKatalog } from './hardwareLogik.js';
 import { videoStarten } from './chatWerkzeuge.js';
 import { chatKarteSetzen } from './chat.js';
 import { vorlesen, vorlesenStoppen, vorlesenAbbrechen, vorlesenVorwaermen } from './vorlesen.js';
@@ -50,6 +50,9 @@ import type { AnimeProjekt } from './protocol.js';
 import { modellEvents, paketStaende, paketLaden, paketAbbrechen } from './modelle.js';
 import { ohneHinweis } from './hinweis.js';
 import { pruefstandVerbinden, pruefstandStarten, pruefstandStoppen, pruefstandEntfernen, pruefstaende, pruefEvents, pruefstaendeBeenden, IST_KLON } from './pruefstand.js';
+import { setzeVram } from './katalog.js';
+import { pcAusfuehren, pcMerkeBestaetigt, pcEinstellungen, pcEinstellungenAnzeige, setzePcEinstellungen, type PcEinstellungen } from './pc.js';
+import { istPcAktion, pcRisiko, type PcArgs } from './pcLogik.js';
 import { dauerlaufVerbinden, dauerlaufStarten, dauerlaufStoppen, dauerlaufEntfernen, dauerlaeufe, dauerEvents } from './dauerlauf.js';
 
 const PORT = Number(process.env.AIRIS_PORT ?? 4317);
@@ -227,7 +230,9 @@ async function katalogModell(fenster: 'chat' | 'code', aufwand: Aufwand, gewaehl
 }
 const hardwareNachricht = (): ServerMsg => {
   const hw = hardware();
-  return { type: 'hardware', hardware: hw, einstellung: gpuEinstellung(), plan: plan(), vorschlag: hw ? modellVorschlag(hw, gpuEinstellung()) : undefined };
+  const vram = hw ? vramFuerKatalog(hw, gpuEinstellung()) : 0;
+  setzeVram(vram);                                               // Modell-Katalog: nur was komplett in die GPU passt
+  return { type: 'hardware', hardware: hw, einstellung: gpuEinstellung(), plan: plan(), vorschlag: hw ? modellVorschlag(hw, gpuEinstellung()) : undefined, katalogVram: vram };
 };
 hardwareEvents.on('aenderung', () => broadcast(hardwareNachricht()));
 einrichtungEvents.on('aenderung', () => broadcast({ type: 'einrichtung', stand: einrichtungStand() }));
@@ -342,6 +347,24 @@ wss.on('connection', (ws) => {
         case 'vorlesen': { const id = m.id; void vorlesen(m.text, (t) => reply({ type: 'vorleseTeil', id, ...t })); return; }
         case 'vorlesenStopp': vorlesenAbbrechen(); return;
         case 'vorlesenVorwaermen': vorlesenVorwaermen(); return;
+        case 'pcAktion': {
+          if (!istPcAktion(m.aktion) || pcRisiko(m.aktion, m.args as PcArgs) === 'nie') return;
+          pcMerkeBestaetigt(m.sitzung, m.aktion);
+          const r = await pcAusfuehren(m.aktion, m.args as PcArgs);
+          if (m.chatId && m.karteId) {
+            const k = chatVerlauf(m.chatId).flatMap((n) => n.karten ?? []).find((x) => x.id === m.karteId);
+            if (k && k.art === 'bestaetigen') chatKarteSetzen(m.chatId, { ...k, erledigt: true, ergebnis: (r.ok ? '✓ ' : '⚠ ') + r.text.slice(0, 600) }, broadcast);
+          }
+          return;
+        }
+        case 'pcEinstellungen': return reply({ type: 'pcEinstellungen', einstellungen: pcEinstellungenAnzeige() });
+        case 'pcEinstellungenSetzen': {
+          const e = m.einstellungen as Partial<PcEinstellungen>;
+          // Token „••••“ heißt: unverändert lassen
+          if (e.homeAssistant && e.homeAssistant.token === '••••') e.homeAssistant = { ...e.homeAssistant, token: pcEinstellungen().homeAssistant?.token ?? '' };
+          setzePcEinstellungen(e);
+          return reply({ type: 'pcEinstellungen', einstellungen: pcEinstellungenAnzeige() });
+        }
         case 'hardware': return reply(hardwareNachricht());
         case 'hardwareScannen': await scanne(); return broadcast(hardwareNachricht());
         case 'gpuEinstellung': await setzeGpuEinstellung(m.einstellung); return broadcast(hardwareNachricht());

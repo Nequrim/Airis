@@ -9,7 +9,7 @@ import { ladeDatei } from './bildki.js';
 export const MODELL_ORDNER = join(DATA_DIR, 'modelle');
 const HF = 'https://huggingface.co';
 
-export type ModellPaket = 'ltx' | 's2v' | 'anima' | 'flux2' | 'seedvr2';
+export type ModellPaket = 'ltx' | 's2v' | 'anima' | 'flux2' | 'seedvr2' | 'qwenimage';
 export interface ModellDatei { rolle: string; name: string; url: string; gb: number }
 export interface PaketInfo { id: ModellPaket; name: string; zweck: string; dateien: ModellDatei[] }
 
@@ -47,6 +47,16 @@ export const PAKETE: Record<ModellPaket, PaketInfo> = {
       { rolle: 'diffusion', name: 'flux-2-klein-4b-Q8_0.gguf', url: `${HF}/leejet/FLUX.2-klein-4B-GGUF/resolve/main/flux-2-klein-4b-Q8_0.gguf`, gb: 4.3 },
       { rolle: 'llm', name: 'Qwen3-4B-Q8_0.gguf', url: `${HF}/unsloth/Qwen3-4B-GGUF/resolve/main/Qwen3-4B-Q8_0.gguf`, gb: 4.28 },
       { rolle: 'vae', name: 'flux2-vae.safetensors', url: `${HF}/Comfy-Org/Flux-2-Klein-4B/resolve/main/split_files/vae/flux2-vae.safetensors`, gb: 0.34 },
+    ],
+  },
+  qwenimage: {
+    id: 'qwenimage', name: 'Qwen-Image 2.1 (Text im Bild, Szenen, Bearbeiten)', zweck: 'Stufe Hoch – sehr gut bei Schrift im Bild und Details; mit Lightning in 4 Schritten. Lizenz: Qwen Research License (private Nutzung)',
+    dateien: [
+      { rolle: 'diffusion', name: 'qwen-image-2.1-Q4_K_M.gguf', url: `${HF}/unsloth/Qwen-Image-2.1-GGUF/resolve/main/qwen-image-2.1-Q4_K_M.gguf`, gb: 4.2 },
+      { rolle: 'llm', name: 'Qwen3-VL-8B-Instruct-UD-Q4_K_XL.gguf', url: `${HF}/unsloth/Qwen3-VL-8B-Instruct-GGUF/resolve/main/Qwen3-VL-8B-Instruct-UD-Q4_K_XL.gguf`, gb: 5.15 },
+      { rolle: 'vae', name: 'qwen_image_2.1_vae_bf16.safetensors', url: `${HF}/unsloth/Qwen-Image-2.1-FP8/resolve/main/vae/qwen_image_2.1_vae_bf16.safetensors`, gb: 0.68 },
+      { rolle: 'vision', name: 'Qwen3-VL-8B-mmproj-F16.gguf', url: `${HF}/unsloth/Qwen3-VL-8B-Instruct-GGUF/resolve/main/mmproj-F16.gguf`, gb: 1.16 },
+      { rolle: 'lightning', name: 'qwen-lightning.safetensors', url: `${HF}/lightx2v/Qwen-Image-2.1-Lightning/resolve/main/pytorch_lora_weights.safetensors`, gb: 0.07 },
     ],
   },
   seedvr2: {

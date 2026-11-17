@@ -17,6 +17,7 @@ import type { Paket } from './protocol.js';
 const ORDNER = join(DATA_DIR, 'bildki');
 const VIDEO_ORDNER = join(DATA_DIR, 'videoki');
 import { bildUmgebung } from './hardware.js';
+import { vorlesenStoppen } from './vorlesen.js';
 export const VORSCHAU = join(DATA_DIR, 'bildvorschau', 'live.png');
 interface Datei { name: string; url: string; ordner: string }
 const DATEIEN: Datei[] = [
@@ -193,12 +194,32 @@ async function entladeOllama() {
   } catch { /* Ollama aus – nichts zu entladen */ }
 }
 
-/** Startet sd(-cli).exe, meldet Fortschritt (Schritt x/y) und wartet auf die Ausgabedatei. */
-export async function fuehreAus(exe: string, args: string[], ziel: string, schritte: number, art: string, vorschau?: string) {
+/** sd.cpp meldet zu wenig Grafikspeicher (z. B. LTX-Text-Encoder: „need 2710 MB device, available 0 MB“). */
+export const istSpeicherFehler = (t: string) => /cannot make enough memory|out of (device )?memory|ErrorOutOfDeviceMemory|hidden_states\.empty|failed to allocate/i.test(t);
+
+/**
+ * Startet sd(-cli).exe, meldet Fortschritt (Schritt x/y) und wartet auf die Ausgabedatei.
+ * Reicht der Grafikspeicher nicht (Windows, andere Programme, mehrere Monitore belegen oft 4–5 GB), folgt EIN zweiter
+ * Versuch mit Text-Encoder auf der CPU (--backend te=cpu): etwas langsamer, aber er läuft statt abzubrechen.
+ */
+export async function fuehreAus(exe: string, args: string[], ziel: string, schritte: number, art: string, vorschau?: string): Promise<string> {
+  try {
+    return await fuehreAusEinmal(exe, args, ziel, schritte, art, vorschau);
+  } catch (e) {
+    const t = String((e as Error).message);
+    if (!istSpeicherFehler(t) || args.includes('--backend')) throw new Error(istSpeicherFehler(t) ? `Zu wenig Grafikspeicher für ${art === 'Video' ? 'dieses Video' : 'dieses Bild'} – schließe Programme, die die Grafikkarte nutzen (z. B. Spiele, viele Browser-Tabs), oder wähle eine kleinere Stufe. (${t.slice(0, 200)})` : t);
+    return fuehreAusEinmal(exe, [...args, '--backend', 'te=cpu'], ziel, schritte, art, vorschau);
+  }
+}
+
+async function fuehreAusEinmal(exe: string, args: string[], ziel: string, schritte: number, art: string, vorschau?: string) {
   erzeugt = { laeuft: true, schritt: 0, schritte, text: 'Speicher wird freigemacht …' };
   bildEvents.emit('status');
   const gpu = bildUmgebung();
-  if (!gpu.eigeneKarte) await entladeOllama();          // mehrere GPUs: Bild-KI hat ihre eigene Karte, Chat läuft weiter
+  if (!gpu.eigeneKarte) {
+    await entladeOllama();                              // mehrere GPUs: Bild-KI hat ihre eigene Karte, Chat läuft weiter
+    vorlesenStoppen();                                  // auch die Vorlese-Stimme (≈4 GB) freigeben – sie lädt beim nächsten Vorlesen neu
+  }
   // Live-Zwischenbild: sd.cpp überschreibt die Vorschau-PNG nach jedem Schritt (--preview proj, kostet gemessen 0–3 %)
   let vorschauZeit = 0;
   const vorschauBlick = vorschau ? setInterval(() => {
