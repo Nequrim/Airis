@@ -6,7 +6,7 @@ declare global {
   interface Window { __TAURI__?: { process?: { exit: (code?: number) => Promise<void> }; app?: { getVersion: () => Promise<string> } } }
 }
 
-interface Info { aktuell: string; neueste: string | null; verfuegbar: boolean; notizen: string; fehler?: string }
+interface Info { aktuell: string; neueste: string | null; verfuegbar: boolean; notizen: string; inArbeit?: string; fehler?: string }
 type Zustand = { art: 'ruhe' } | { art: 'pruefe' } | { art: 'aktuell'; i: Info } | { art: 'verfuegbar'; i: Info }
   | { art: 'laedt' } | { art: 'installiert'; version: string } | { art: 'fehler'; text: string };
 
@@ -22,7 +22,7 @@ function useUpdate() {
     try {
       const i = await (await fetch('/api/update/pruefen', { credentials: 'same-origin' })).json() as Info;
       if (i.fehler) { if (!still) setzeGeteilt({ art: 'fehler', text: i.fehler }); return; }
-      setzeGeteilt(i.verfuegbar ? { art: 'verfuegbar', i } : still ? { art: 'ruhe' } : { art: 'aktuell', i });
+      setzeGeteilt(i.verfuegbar ? { art: 'verfuegbar', i } : still && !i.inArbeit ? { art: 'ruhe' } : { art: 'aktuell', i });
     } catch (e) { if (!still) setzeGeteilt({ art: 'fehler', text: String((e as Error).message) }); }
   }, []);
 
@@ -45,11 +45,16 @@ function useUpdate() {
 export function UpdateBanner() {
   const { z, pruefe, installiere } = useUpdate();
   const [zu, setZu] = useState(false);
+  // Beim Start und alle 6 Stunden prüfen – solange eine neue Version noch gebaut wird, alle 15 Minuten
+  const inArbeit = (z.art === 'aktuell' || z.art === 'verfuegbar') && !!z.i.inArbeit;
   useEffect(() => {
     const t1 = setTimeout(() => void pruefe(true), 5000);
-    const t2 = setInterval(() => void pruefe(true), 6 * 3600 * 1000);
-    return () => { clearTimeout(t1); clearInterval(t2); };
+    return () => clearTimeout(t1);
   }, [pruefe]);
+  useEffect(() => {
+    const t2 = setInterval(() => void pruefe(true), (inArbeit ? 15 * 60 : 6 * 3600) * 1000);
+    return () => clearInterval(t2);
+  }, [pruefe, inArbeit]);
   if (zu || !['verfuegbar', 'laedt', 'installiert'].includes(z.art)) return null;
   return (
     // Schwebt unten rechts statt oben eingeschoben zu werden – sonst rutscht beim Erscheinen die ganze Oberfläche nach unten.
@@ -78,8 +83,9 @@ export function UpdatesBereich() {
       </div>
       <div className="klein">
         {z.art === 'pruefe' && 'Prüfe …'}
-        {z.art === 'aktuell' && `✅ Du hast die neueste Version (${z.i.neueste ?? z.i.aktuell}).`}
-        {z.art === 'verfuegbar' && <>Neu in {z.i.neueste}: {z.i.notizen || '–'}</>}
+        {z.art === 'aktuell' && !z.i.inArbeit && `✅ Du hast die neueste Version (${z.i.aktuell}).`}
+        {z.art === 'aktuell' && z.i.inArbeit && `⏳ AIRIS ${z.i.inArbeit} wird gerade gebaut – das Update erscheint hier automatisch, sobald es fertig ist (Prüfung alle 15 Minuten). Installiert: ${z.i.aktuell}.`}
+        {z.art === 'verfuegbar' && <>Neu in {z.i.neueste}: {z.i.notizen || '–'}{z.i.inArbeit ? ` (AIRIS ${z.i.inArbeit} wird noch gebaut.)` : ''}</>}
         {z.art === 'laedt' && 'Lade und prüfe die Signatur …'}
         {z.art === 'fehler' && <span className="text-err">⚠️ {z.text}</span>}
       </div>

@@ -7,6 +7,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync
 import { homedir, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { waehleUpdate, type ReleaseDaten } from './updateLogik.js';
 
 export const UPDATE_REPO = process.env.AIRIS_UPDATE_REPO ?? 'Nequrim/Airis';
 const VERSION = process.env.AIRIS_VERSION ?? '0.0.0';
@@ -44,15 +45,18 @@ const IST_APPIMAGE = LINUX && !!process.env.APPIMAGE;
 const MUSTER = !LINUX ? /-setup\.exe$/i : IST_APPIMAGE ? /\.AppImage$/i : /\.deb$/i;
 export const installerMuster = () => MUSTER;
 
-export interface UpdateInfo { aktuell: string; neueste: string | null; verfuegbar: boolean; notizen: string; installer: string | null }
+export interface UpdateInfo { aktuell: string; neueste: string | null; verfuegbar: boolean; notizen: string; installer: string | null; inArbeit?: string }
 
+/**
+ * Sucht unter den letzten Releases das neueste, das für dieses System installierbar ist (Paket + Signatur).
+ * Ein neueres Release ohne Paket (Build läuft noch / gescheitert) blockiert nicht mehr, sondern wird als „in Arbeit“ gemeldet.
+ */
 export async function pruefe(): Promise<UpdateInfo> {
   // Prüfstand-Kopie: nie aktualisieren (sonst würde sie das Original überschreiben)
   if (process.env.AIRIS_KLON === '1') return { aktuell: VERSION, neueste: null, verfuegbar: false, notizen: 'Prüfstand-Kopie – keine Updates.', installer: null };
-  const j = JSON.parse(await gh(['release', 'view', '--repo', UPDATE_REPO, '--json', 'tagName,body,assets'])) as { tagName: string; body: string; assets: { name: string }[] };
-  const installer = j.assets.find((a) => MUSTER.test(a.name))?.name ?? null;
-  const neueste = j.tagName.replace(/^v/, '');
-  return { aktuell: VERSION, neueste, verfuegbar: !!installer && neuer(neueste, VERSION), notizen: j.body ?? '', installer };
+  const releases = JSON.parse(await gh(['api', `repos/${UPDATE_REPO}/releases?per_page=15`])) as ReleaseDaten[];
+  if (!Array.isArray(releases) || !releases.length) throw new Error('Noch kein Release im Repo gefunden.');
+  return { aktuell: VERSION, ...waehleUpdate(releases, VERSION, MUSTER) };
 }
 
 // ---------------------------------------------------------------- Signaturprüfung (minisign / Ed25519)
