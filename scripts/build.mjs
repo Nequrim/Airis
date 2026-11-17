@@ -3,7 +3,7 @@
 // Mit Signierschlüssel (%USERPROFILE%\.airis-signing) + GitHub-Benutzer wird die Update-Funktion eingebaut.
 import { execSync } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
-import { homedir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -18,8 +18,8 @@ const GH = process.platform === 'win32' ? 'C:\\Program Files\\GitHub CLI\\gh.exe
 export function updaterInfo() {
   // CI (GitHub Actions): Schlüssel kommt als Secret, nie als Datei im Repo
   if (process.env.TAURI_SIGNING_PRIVATE_KEY) {
-    const ci = join(stage, 'ci.key');
-    mkdirSync(stage, { recursive: true });
+    const ci = join(process.env.RUNNER_TEMP || tmpdir(), 'airis-ci.key');   // nicht im Stage-Ordner: der wird beim Bauen neu angelegt
+    mkdirSync(dirname(ci), { recursive: true });
     writeFileSync(ci, process.env.TAURI_SIGNING_PRIVATE_KEY);
     return { key: ci, pubkey: readFileSync(join(root, 'src-tauri', 'update-pubkey.txt'), 'utf8').trim(), passwort: (process.env.TAURI_SIGNING_PRIVATE_KEY_PASSWORD ?? '').trim(), user: 'Nequrim', repo: process.env.GITHUB_REPOSITORY ?? 'Nequrim/Airis' };
   }
