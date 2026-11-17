@@ -1,13 +1,15 @@
 // Ollama-Modelle, GPU-Status, Projektliste.
 import { execFile, execFileSync } from 'node:child_process';
-import { WIN, linuxDialog } from './plattform.js';
+import { WIN, LINUX, linuxDialog } from './plattform.js';
+import { cpuAnteil, gpuGesamt, nurGewaehlte, nvidiaLast, sysfsLast } from './hardwareLogik.js';
+import { drmKarten, gpuEinstellung, hardware } from './hardware.js';
 import { MODELLE_18 } from './modelle18.js';
 import { ALLE_SPRACHMODELLE, SPRACHMODELLE } from './katalog.js';
 import { bemesseKontext, kleinereStufe, KONTEXT_GROSSE_MODELLE, type KontextModus } from './kontextLogik.js';
 import { readFileSync, writeFileSync, existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { OLLAMA, DATA_DIR } from './env.js';
-import type { ModelInfo, StatusInfo } from './protocol.js';
+import type { GpuLast, ModelInfo, StatusInfo } from './protocol.js';
 
 // Ergebnis des Benchmarks auf RTX 4070 Ti / 32 GB (bench/results): 9B = schnell und zuverlässig,
 // 35B-MoE = gründlicher, aber 1–3 min pro Aufgabe. Per AIRIS_RECOMMENDED überschreibbar.
@@ -76,14 +78,16 @@ export async function passenderKontext(model: string): Promise<number | null> {
   const max = wert('.context_length');
   if (!max) return null;
   if (fest > 0) return Math.min(fest, max);
-  const gpu = await nvidiaSmi();
+  const { gpu } = await gpuStatus();
+  // OLLAMA_NUM_PARALLEL (z. B. „Zusammen“ mit 4 Karten = 4): jede parallele Anfrage bekommt ihren eigenen Cache
+  const parallel = Math.max(1, Number(ollamaUmgebung('OLLAMA_NUM_PARALLEL')) || 1);
   const gewichte = (await tags().catch(() => [])).find((m) => m.name === model || m.name === `${model}:latest`)?.size ?? 0;
   return bemesseKontext({
     max, gewichte,
     schichten: wert('.block_count'), intervall: wert('.full_attention_interval') || 1,
     kvKoepfe: wert('.attention.head_count_kv') || wert('.attention.head_count'),
     kopfDim: wert('.attention.key_length') || (wert('.embedding_length') / (wert('.attention.head_count') || 1)),
-  }, gpu ?? null, kvTyp(), kontextModus);
+  }, gpu ?? null, kvTyp(), kontextModus, parallel);
 }
 
 /** Lädt das Modell kurz und prüft, ob es komplett im Grafikspeicher liegt. */
@@ -195,27 +199,49 @@ export async function listModels(): Promise<ModelInfo[]> {
   return out.sort((a, b) => Number(!!b.recommended) - Number(!!a.recommended) || Number(b.name.startsWith('lc-')) - Number(a.name.startsWith('lc-')) || a.name.localeCompare(b.name));
 }
 
-function nvidiaSmi(): Promise<StatusInfo['gpu']> {
+/** Rohausgabe von nvidia-smi (alle Karten) – leer, wenn kein NVIDIA-Treiber da ist. */
+function nvidiaAbfrage(): Promise<string> {
   return new Promise((resolve) => {
-    execFile('nvidia-smi', ['--query-gpu=name,memory.used,memory.total,utilization.gpu', '--format=csv,noheader,nounits'], (err, out) => {
-      if (err) return resolve(undefined);
-      const [name, used, total, util] = out.trim().split('\n')[0].split(',').map((s) => s.trim());
-      resolve({ name, usedMiB: +used, totalMiB: +total, util: +util });
-    });
+    execFile('nvidia-smi', ['--query-gpu=index,name,utilization.gpu,memory.used,memory.total', '--format=csv,noheader,nounits'], { timeout: 5000, windowsHide: true }, (err, out) => resolve(err ? '' : String(out ?? '')));
   });
+}
+const liesSysfs = (datei: string): string | null => { try { return readFileSync(datei, 'utf8'); } catch { return null; } };
+
+/**
+ * Auslastung aller Grafikkarten: NVIDIA über nvidia-smi (jede Zeile), unter Linux AMD/Intel über sysfs
+ * (/sys/class/drm/cardN/device/gpu_busy_percent, mem_info_vram_used/_total) – nur die in AIRIS gewählten Karten.
+ */
+export async function gpuStatus(): Promise<{ gpu: StatusInfo['gpu']; gpus: GpuLast[] }> {
+  let gpus = nvidiaLast(await nvidiaAbfrage());
+  if (!gpus.length && LINUX) {
+    const scan = hardware()?.gpus ?? [];
+    gpus = nurGewaehlte([...drmKarten()].map(([index, karte]) => {
+      const dev = `/sys/class/drm/${karte}/device`;
+      const laufzeit = liesSysfs(`${dev}/power/runtime_status`);
+      const schlaeft = laufzeit?.trim() === 'suspended';   // schlafende Karte nicht wecken (RX 580 ohne Bildschirm)
+      const g = scan.find((x) => x.index === index);
+      return sysfsLast({
+        index, name: g?.name ?? karte, vramMiB: g?.vramMiB, laufzeit,
+        busy: schlaeft ? null : liesSysfs(`${dev}/gpu_busy_percent`),
+        used: schlaeft ? null : liesSysfs(`${dev}/mem_info_vram_used`),
+        total: liesSysfs(`${dev}/mem_info_vram_total`),
+      });
+    }), gpuEinstellung().karten).sort((a, b) => a.index - b.index);
+  }
+  return { gpu: gpuGesamt(gpus), gpus };
 }
 
 export async function status(): Promise<StatusInfo> {
-  const gpu = await nvidiaSmi();
+  const { gpu, gpus } = await gpuStatus();
   try {
     const r = await fetch(`${OLLAMA}/api/ps`);
     const { models } = (await r.json()) as { models: { name: string; size: number; size_vram: number; context_length?: number }[] };
     return {
-      ollama: true, gpu,
-      loaded: models.map((m) => ({ name: m.name, sizeGB: +(m.size / 1e9).toFixed(1), sizeVramGB: +(m.size_vram / 1e9).toFixed(1), ctx: m.context_length ?? 0 })),
+      ollama: true, gpu, gpus,
+      loaded: models.map((m) => ({ name: m.name, sizeGB: +(m.size / 1e9).toFixed(1), sizeVramGB: +(m.size_vram / 1e9).toFixed(1), ctx: m.context_length ?? 0, cpuProzent: cpuAnteil(m.size, m.size_vram) })),
     };
   } catch {
-    return { ollama: false, gpu, loaded: [] };
+    return { ollama: false, gpu, gpus, loaded: [] };
   }
 }
 

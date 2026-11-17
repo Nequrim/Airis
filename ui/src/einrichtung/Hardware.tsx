@@ -1,7 +1,7 @@
 // Hardware: erkannte Grafikkarten, RAM, CPU – und bei mehreren GPUs die Wahl, welche und wie sie zusammenarbeiten.
 import { useEffect, useState } from 'react';
 import { socket } from '../lib/socket';
-import type { GpuEinstellung, ServerMsg } from '../../../agent-host/src/protocol';
+import type { GpuEinstellung, GpuLast, ServerMsg, StatusInfo } from '../../../agent-host/src/protocol';
 
 type HwMsg = Extract<ServerMsg, { type: 'hardware' }>;
 
@@ -17,8 +17,41 @@ export function useHardware() {
 
 const gbVon = (mib: number) => (mib ? `${(mib / 1024).toFixed(0)} GB` : '? GB');
 
+/** Live-Auslastung (kommt mit der Status-Abfrage, die die App alle 4 s stellt). */
+function useStatus() {
+  const [st, setSt] = useState<StatusInfo | null>(null);
+  useEffect(() => {
+    const off = socket.on((m: ServerMsg) => { if (m.type === 'status') setSt(m.status); });
+    socket.send({ type: 'status' });
+    return off;
+  }, []);
+  return st;
+}
+
+function Balken({ titel, wert }: { titel: string; wert: number }) {
+  const p = Math.max(0, Math.min(100, wert));
+  return (
+    <div className="flex items-center gap-1.5" title={`${titel}: ${Math.round(p)} %`}>
+      <span className="w-12 shrink-0">{titel}</span>
+      <div className="flex-1 h-1.5 rounded-full bg-line overflow-hidden"><div className={`h-full rounded-full ${p >= 95 ? 'bg-warn' : 'bg-accent'}`} style={{ width: `${p}%` }} /></div>
+    </div>
+  );
+}
+
+function GpuLastZeile({ last }: { last?: GpuLast }) {
+  if (!last) return null;
+  return (
+    <div className="klein mt-1.5 space-y-1">
+      <Balken titel="Last" wert={last.util} />
+      <Balken titel="VRAM" wert={last.totalMiB ? (last.usedMiB / last.totalMiB) * 100 : 0} />
+      <div className="text-right">{last.util} % · {(last.usedMiB / 1024).toFixed(1)}/{(last.totalMiB / 1024).toFixed(0)} GB</div>
+    </div>
+  );
+}
+
 export function HardwareBereich() {
   const hw = useHardware();
+  const status = useStatus();
   const [entwurf, setEntwurf] = useState<GpuEinstellung | null>(null);
   useEffect(() => { if (hw) setEntwurf(hw.einstellung); }, [hw]);
   if (!hw) return <div className="klein">Hardware wird erkannt …</div>;
@@ -29,6 +62,7 @@ export function HardwareBereich() {
   const mehrere = h.gpus.length > 1;
   const gewaehlt = h.gpus.filter((g) => e.karten.includes(g.index));
   const vram = gewaehlt.reduce((s, g) => s + g.vramMiB, 0);
+  const aufCpu = (status?.loaded ?? []).filter((m) => (m.cpuProzent ?? 0) >= 1);
   return (
     <div className="space-y-3 text-sm">
       <div className="grid grid-cols-3 gap-2">
@@ -40,12 +74,21 @@ export function HardwareBereich() {
         <div className="text-xs uppercase tracking-wide text-muted mb-1.5">Grafikkarten ({h.gpus.length})</div>
         <div className="space-y-1.5">
           {h.gpus.map((g) => (
-            <label key={g.index} className="flex items-center gap-2 rounded-xl border border-line p-2.5 cursor-pointer">
-              {mehrere && <input type="checkbox" className="accent-[rgb(var(--accent))]" checked={e.karten.includes(g.index)}
-                onChange={(x) => setEntwurf({ ...e, karten: x.target.checked ? [...e.karten, g.index].sort() : e.karten.filter((k) => k !== g.index) })} />}
-              <span className="flex-1">GPU {g.index}: {g.name}</span>
-              <span className="klein">{gbVon(g.vramMiB)}{g.treiber ? ` · Treiber ${g.treiber}` : ''}</span>
+            <label key={g.index} className="block rounded-xl border border-line p-2.5 cursor-pointer">
+              <div className="flex items-center gap-2">
+                {mehrere && <input type="checkbox" className="accent-[rgb(var(--accent))]" checked={e.karten.includes(g.index)}
+                  onChange={(x) => setEntwurf({ ...e, karten: x.target.checked ? [...e.karten, g.index].sort() : e.karten.filter((k) => k !== g.index) })} />}
+                <span className="flex-1">GPU {g.index}: {g.name}</span>
+                <span className="klein">{gbVon(g.vramMiB)}{g.treiber ? ` · Treiber ${g.treiber}` : ''}</span>
+              </div>
+              <GpuLastZeile last={status?.gpus?.find((x) => x.index === g.index)} />
             </label>
+          ))}
+          {aufCpu.map((m) => (
+            <div key={m.name} className="rounded-xl border border-warn/60 bg-warn/10 p-2.5 klein">
+              <span className="text-fg">{m.name}</span>: {m.cpuProzent} % auf CPU – langsamer. Das Modell passt nicht ganz in den Grafikspeicher
+              {e.modus === 'zusammen' || !mehrere ? '' : ' dieser Karte'} – ein kleineres Modell, weniger Kontext oder mehr Karten „Zusammen“ helfen.
+            </div>
           ))}
           {!h.gpus.length && <div className="klein">Keine Grafikkarte erkannt – AIRIS rechnet dann auf dem Prozessor (langsam).</div>}
         </div>
@@ -70,6 +113,11 @@ export function HardwareBereich() {
               {gewaehlt.map((g) => <option key={g.index} value={g.index}>GPU {g.index}</option>)}
             </select>
           </label>
+          {e.modus === 'zusammen' && gewaehlt.length > 1 && <p className="klein mt-2">
+            Ehrlich gesagt: Eine einzelne Antwort rechnet die Karten Schicht für Schicht nacheinander ab (llama.cpp/Vulkan) – jede Karte
+            arbeitet also nur einen Teil der Zeit, die Anzeige liegt dann pro Karte oft bei 20–40 %. Alle Karten nahe 100 % gibt es erst,
+            wenn mehrere Aufgaben gleichzeitig laufen (z. B. Unteragenten): AIRIS lässt dafür bis zu {gewaehlt.length} Anfragen parallel zu.
+          </p>}
           {hw.plan && <div className="klein mt-2">
             Plan: Haupt-Ollama auf GPU {hw.plan.hauptKarten.join(', ') || '–'}
             {hw.plan.helfer.length ? ` · ${hw.plan.helfer.length} Helfer (${hw.plan.helfer.map((x) => `GPU ${x.karte}`).join(', ')}) für parallele Unteragenten` : ''}

@@ -19,7 +19,7 @@ import { scanne, hardware, gpuEinstellung, setzeGpuEinstellung, plan, hardwareEv
 import { modellVorschlag } from './hardwareLogik.js';
 import { videoStarten } from './chatWerkzeuge.js';
 import { chatKarteSetzen } from './chat.js';
-import { vorlesen, vorlesenStoppen } from './vorlesen.js';
+import { vorlesen, vorlesenStoppen, vorlesenAbbrechen, vorlesenVorwaermen } from './vorlesen.js';
 import { einrichtungStand, einrichtungSchritt, einrichtungEvents } from './einrichtung.js';
 import { sep } from 'node:path';
 import { DATA_DIR, durchleiter } from './env.js';
@@ -330,7 +330,8 @@ wss.on('connection', (ws) => {
         } catch (e) { reply({ type: 'bildFertig', fehler: String((e as Error).message) }); } return;
         case 'chatKarteSetzen': chatKarteSetzen(m.chatId, m.karte, broadcast); return;
         case 'vorlesen': { const id = m.id; void vorlesen(m.text, (t) => reply({ type: 'vorleseTeil', id, ...t })); return; }
-        case 'vorlesenStopp': vorlesenStoppen(); return;
+        case 'vorlesenStopp': vorlesenAbbrechen(); return;
+        case 'vorlesenVorwaermen': vorlesenVorwaermen(); return;
         case 'hardware': return reply(hardwareNachricht());
         case 'hardwareScannen': await scanne(); return broadcast(hardwareNachricht());
         case 'gpuEinstellung': await setzeGpuEinstellung(m.einstellung); return broadcast(hardwareNachricht());

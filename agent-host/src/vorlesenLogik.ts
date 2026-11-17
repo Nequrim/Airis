@@ -28,8 +28,25 @@ export function saetze(md: string, maxZeichen = 220): string[] {
     const letzte = aus[aus.length - 1];
     if (letzte && letzte.length + s.length + 1 <= grenze && aus.length > 0) aus[aus.length - 1] = `${letzte} ${s}`;
     else if (s.length <= maxZeichen) aus.push(s);
-    else for (let i = 0; i < s.length; i += maxZeichen) aus.push(s.slice(i, i + maxZeichen));
+    else aus.push(...teileLang(s, maxZeichen));
   }
+  return aus;
+}
+
+/** Zu langen Satz teilen – bevorzugt an Komma/Semikolon/Doppelpunkt, sonst an einer Wortgrenze, nie mitten im Wort. */
+function teileLang(s: string, max: number): string[] {
+  const aus: string[] = [];
+  let rest = s.trim();
+  while (rest.length > max) {
+    const fenster = rest.slice(0, max + 1);
+    let schnitt = Math.max(fenster.lastIndexOf(', '), fenster.lastIndexOf('; '), fenster.lastIndexOf(': '), fenster.lastIndexOf('、'));
+    if (schnitt < max * 0.4) schnitt = fenster.lastIndexOf(' ');
+    if (schnitt < max * 0.4) schnitt = max;                     // ein einziges Riesenwort (z. B. Japanisch ohne Leerzeichen)
+    else schnitt += 1;                                          // Satzzeichen bleibt am ersten Teil
+    aus.push(rest.slice(0, schnitt).trim());
+    rest = rest.slice(schnitt).trim();
+  }
+  if (rest) aus.push(rest);
   return aus;
 }
 
@@ -39,4 +56,14 @@ export function spracheVon(text: string): 'ja' | 'de' | 'en' {
   const en = (text.match(/\b(the|and|is|are|you|with|this|that)\b/gi) ?? []).length;
   const de = (text.match(/\b(der|die|das|und|ist|sind|du|mit|nicht|ich)\b/gi) ?? []).length;
   return en > de * 1.5 ? 'en' : 'de';
+}
+
+/**
+ * Teilt die Sätze in Stapel für die Stimm-KI: qwen-tts rechnet 4 Sätze gemeinsam etwa so schnell wie einen
+ * (GPU sonst nur ~1/3 ausgelastet) – so entsteht die Sprache schneller, als sie abgespielt wird.
+ */
+export function stapel<T>(liste: T[], groesse = 4): T[][] {
+  const aus: T[][] = [];
+  for (let i = 0; i < liste.length; i += groesse) aus.push(liste.slice(i, i + groesse));
+  return aus;
 }

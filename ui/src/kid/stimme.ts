@@ -1,4 +1,6 @@
-// Sprachausgabe über die Windows-Stimmen (speechSynthesis), deutsch bevorzugt.
+// Sprachausgabe: Standard ist die AIRIS-Anime-Stimme (Qwen3-TTS, lokal, wie im Chat);
+// wählt man eine System-Stimme, spricht speechSynthesis (Windows/Linux), deutsch bevorzugt.
+import { abonniere, vorlesen as animeVorlesen, stoppen as animeStoppen } from '../lib/vorlesen';
 export interface StimmenOptionen { an: boolean; name?: string; tonhoehe?: number; tempo?: number }
 
 export function stimmen(): SpeechSynthesisVoice[] {
@@ -35,6 +37,7 @@ export function sprich(text: string, opt: StimmenOptionen, start: () => void, en
     const t = window.setTimeout(ende, Math.min(6000, 400 + sauber.length * 55));
     return () => { clearTimeout(t); ende(); };
   }
+  if (!opt.name) return animeSprich(sauber, start, ende);
   speechSynthesis.cancel();
   const u = new SpeechSynthesisUtterance(sauber);
   const v = deutscheStimme(opt.name);
@@ -46,4 +49,17 @@ export function sprich(text: string, opt: StimmenOptionen, start: () => void, en
   u.onerror = ende;
   speechSynthesis.speak(u);
   return () => { speechSynthesis.cancel(); ende(); };
+}
+
+/** AIRIS-Anime-Stimme: Mund bewegt sich, sobald der erste Satz spielt, und stoppt am Ende (auch bei Rückfall auf die System-Stimme). */
+function animeSprich(text: string, start: () => void, ende: () => void): () => void {
+  const id = `kid:${Date.now()}`;
+  let gestartet = false, fertig = false;
+  const schluss = () => { if (fertig) return; fertig = true; aus(); ende(); };
+  const aus = abonniere((st) => {
+    if (st.id === id && !gestartet && /^Satz|System-Stimme/.test(st.status)) { gestartet = true; start(); }
+    if (st.id !== id && gestartet) schluss();
+  });
+  animeVorlesen(id, text);
+  return () => { animeStoppen(); schluss(); };
 }

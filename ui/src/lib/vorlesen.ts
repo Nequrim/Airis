@@ -64,6 +64,14 @@ export function stoppen() {
   setze({ id: null, status: '' });
 }
 
+/** Stimmen-KI vorwärmen (lädt das Modell, während das Sprachmodell noch schreibt) – höchstens alle 30 s anstoßen. */
+let zuletztGewaermt = 0;
+export function vorwaermen() {
+  if (Date.now() - zuletztGewaermt < 30_000) return;
+  zuletztGewaermt = Date.now();
+  socket.send({ type: 'vorlesenVorwaermen' });
+}
+
 const SCHLUESSEL = 'airis.autoVorlesen';
 export const autoVorlesen = () => { try { return localStorage.getItem(SCHLUESSEL) === '1'; } catch { return false; } };
 export const setzeAutoVorlesen = (an: boolean) => { try { localStorage.setItem(SCHLUESSEL, an ? '1' : '0'); } catch { /* egal */ } };

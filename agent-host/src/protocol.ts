@@ -40,10 +40,16 @@ export interface PaketStand { id: 'ltx' | 's2v' | 'anima' | 'flux2' | 'seedvr2';
 import type { LoraInfo } from './lorasLogik.js';
 export interface Artefakt { pfad: string; projekt: string; werkzeug: string; zeit: number }
 export interface SessionInfo { sessionId: string; title: string; updatedAt: number; cwd?: string }
+/** Auslastung einer Grafikkarte (index = GPU-Nummer wie in Einstellungen → Hardware). */
+export interface GpuLast { index: number; name: string; util: number; usedMiB: number; totalMiB: number }
 export interface StatusInfo {
   ollama: boolean;
+  /** alle (gewählten) Karten zusammen: Speicher summiert, Auslastung gemittelt */
   gpu?: { name: string; usedMiB: number; totalMiB: number; util: number };
-  loaded: { name: string; sizeVramGB: number; sizeGB: number; ctx: number }[];
+  /** jede Karte einzeln */
+  gpus?: GpuLast[];
+  /** cpuProzent = Anteil des Modells im Arbeitsspeicher (vom Prozessor gerechnet – langsamer) */
+  loaded: { name: string; sizeVramGB: number; sizeGB: number; ctx: number; cpuProzent?: number }[];
 }
 
 export type ClientMsg =
@@ -110,6 +116,7 @@ export type ClientMsg =
   | { type: 'werkzeugAbbrechen'; werkzeug: Werkzeug }
   | { type: 'chatKarteSetzen'; chatId: string; karte: ChatKarte }
   | { type: 'vorlesen'; id: string; text: string }
+  | { type: 'vorlesenVorwaermen' }
   | { type: 'vorlesenStopp' }
   | { type: 'hardware' }
   | { type: 'hardwareScannen' }

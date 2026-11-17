@@ -4,11 +4,11 @@ import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import { existsSync, readFileSync, readdirSync, realpathSync, writeFileSync, statfsSync } from 'node:fs';
 import { cpus, homedir, totalmem } from 'node:os';
 import { basename, join } from 'node:path';
-import { gpusAusSysfs, istKarte, lspciNamen, vulkanGeraete, type SysfsKarte, type VulkanGeraet } from './einrichtungLogik.js';
+import { gpusAusSysfs, istKarte, kartenNr, lspciNamen, vulkanGeraete, type SysfsKarte, type VulkanGeraet } from './einrichtungLogik.js';
 import { EventEmitter } from 'node:events';
 import { DATA_DIR, OLLAMA } from './env.js';
 import { WIN, LINUX } from './plattform.js';
-import { planeInstanzen, sichtbareKarten, standardEinstellung, waehleInstanz, type Gpu, type GpuEinstellung, type Hardware } from './hardwareLogik.js';
+import { ollamaDienstUmgebung, planeInstanzen, sichtbareKarten, standardEinstellung, waehleInstanz, type Gpu, type GpuEinstellung, type Hardware } from './hardwareLogik.js';
 
 export type { Gpu, GpuEinstellung, Hardware };
 export const hardwareEvents = new EventEmitter();
@@ -47,15 +47,22 @@ async function linuxKarten(): Promise<Gpu[]> {
     try { vramBytes = Number(readFileSync(`${dev}/mem_info_vram_total`, 'utf8')); } catch { /* nur amdgpu */ }
     karten.push({ karte, vendor, slot, vramBytes });
   }
-  if (!karten.length) return [];
+  if (!karten.length) { drmKarte = new Map(); return []; }
   if (!lspciCache) lspciCache = (await hatBefehl('lspci')) ? lspciNamen(await befehl('lspci', ['-mm', '-D'])) : new Map();
   if (!vulkanVersucht && (await hatBefehl('vulkaninfo'))) {
     vulkanVersucht = true;
     const g = vulkanGeraete(await befehl('vulkaninfo', ['--summary']), hersteller);
     if (g.length) vulkanCache = g;
   }
-  return gpusAusSysfs(karten, lspciCache, vulkanCache);
+  const gpus = gpusAusSysfs(karten, lspciCache, vulkanCache);
+  // gpusAusSysfs liefert die Karten in Kartennummer-Reihenfolge – so bekommt jede AIRIS-GPU-Nummer ihren sysfs-Ordner
+  const sortiert = karten.filter((k) => istKarte(k.karte)).sort((a, b) => kartenNr(a.karte) - kartenNr(b.karte));
+  drmKarte = new Map(gpus.map((g, i) => [g.index, sortiert[i].karte]));
+  return gpus;
 }
+/** AIRIS-GPU-Nummer → sysfs-Karte (card0 …), nur Linux ohne NVIDIA. Für die Auslastungsanzeige. */
+let drmKarte = new Map<number, string>();
+export const drmKarten = () => drmKarte;
 
 async function windowsKarten(): Promise<Gpu[]> {
   const out = await befehl('powershell.exe', ['-NoProfile', '-Command', 'Get-CimInstance Win32_VideoController | Select-Object Name,AdapterRAM,DriverVersion | ConvertTo-Json -Compress']);
@@ -70,7 +77,7 @@ let letzterScan: Hardware | null = null;
 export async function scanne(): Promise<Hardware> {
   const nv = await nvidiaKarten();
   let gpus: Gpu[];
-  if (nv.length) gpus = nv;                                  // NVIDIA: genaue Werte (VRAM, Treiber)
+  if (nv.length) { gpus = nv; drmKarte = new Map(); }                                // NVIDIA: genaue Werte (VRAM, Treiber)
   else if (LINUX) gpus = await linuxKarten();
   else gpus = WIN ? await windowsKarten() : [];
   let freiGB = 0;
@@ -94,6 +101,8 @@ export async function setzeGpuEinstellung(e: GpuEinstellung) {
   hardwareEvents.emit('aenderung');
 }
 export const plan = () => planeInstanzen(gpuEinstellung());
+/** Hersteller der genannten Karten laut letztem Scan (unbekannt = NVIDIA-Werte, wie bisher). */
+export const herstellerVon = (karten: number[]) => (letzterScan?.gpus ?? []).filter((g) => karten.includes(g.index)).map((g) => g.hersteller);
 
 // ---------- Helfer-Ollamas („Verteilen“) ----------
 const helfer = new Map<number, ChildProcess>();
@@ -111,7 +120,7 @@ export async function instanzenStarten() {
   for (const h of p.helfer) {
     if (helfer.has(h.port)) continue;
     const proz = spawn('ollama', ['serve'], {
-      env: { ...process.env, OLLAMA_HOST: `127.0.0.1:${h.port}`, OLLAMA_MODELS: modellOrdner(), OLLAMA_VULKAN: '1', OLLAMA_FLASH_ATTENTION: '1', OLLAMA_KV_CACHE_TYPE: 'q8_0', OLLAMA_KEEP_ALIVE: '30m', ...sichtbareKarten([h.karte]) },
+      env: { ...process.env, ...ollamaDienstUmgebung({ hauptKarten: [h.karte], helfer: [] }, 'verteilen', herstellerVon([h.karte])), OLLAMA_HOST: `127.0.0.1:${h.port}`, OLLAMA_MODELS: modellOrdner(), OLLAMA_KEEP_ALIVE: '30m' },
       stdio: 'ignore', windowsHide: true,
     });
     proz.on('error', () => helfer.delete(h.port));

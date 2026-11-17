@@ -42,6 +42,8 @@ cpSync(join(root, 'skills'), join(side, 'skills'), { recursive: true });
 // Python-Skripte, die das Backend startet (Stimmen für das Anime-Studio) – liegen im Paket neben server.mjs
 copyFileSync(join(host, 'src', 'anime', 'tts_batch.py'), join(side, 'tts_batch.py'));
 copyFileSync(join(host, 'src', 'anime', 'tts_dienst.py'), join(side, 'tts_dienst.py'));
+// Feste AIRIS-Stimme (Anime-Mädchen, je Sprache eine Referenz – Deutsch ohne Akzent)
+cpSync(join(host, 'src', 'anime', 'stimmen'), join(side, 'stimmen'), { recursive: true });
 
 // 3) Laufzeit-Abhängigkeiten: node_modules kopieren und auf Produktion beschneiden
 const pkg = JSON.parse(readFileSync(join(host, 'package.json'), 'utf8'));

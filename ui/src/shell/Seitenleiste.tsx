@@ -92,6 +92,16 @@ export function Seitenleiste({ onSuche }: { onSuche: () => void }) {
     app.setModus(app.modus);
   };
   const gpu = app.status?.gpu;
+  const gpus = app.status?.gpus ?? [];
+  const gb = (mib: number, stellen = 1) => (mib / 1024).toFixed(stellen);
+  const gpuText = !gpu ? '' : gpus.length > 1
+    ? `${gpus.length} GPUs Ø ${gpu.util} % · ${gb(gpu.usedMiB)}/${gb(gpu.totalMiB, 0)} GB`
+    : `GPU ${gpu.util}% · ${gb(gpu.usedMiB)}/${gb(gpu.totalMiB, 0)} GB`;
+  const aufCpu = (app.status?.loaded ?? []).filter((m) => (m.cpuProzent ?? 0) >= 1);
+  const gpuTipp = [
+    ...gpus.map((g) => `GPU ${g.index}: ${g.name} – ${g.util} % · ${gb(g.usedMiB)}/${gb(g.totalMiB, 0)} GB`),
+    ...aufCpu.map((m) => `${m.name}: ${m.cpuProzent} % auf CPU – langsamer`),
+  ].join('\n');
 
   return (
     <aside className="w-64 shrink-0 bg-side border-r border-line flex flex-col min-h-0">
@@ -142,10 +152,13 @@ export function Seitenleiste({ onSuche }: { onSuche: () => void }) {
         <div className="w-8 h-8 rounded-full bg-panel border border-line grid place-items-center"><Maskottchen groesse={20} /></div>
         <div className="min-w-0 flex-1 leading-tight">
           <div className="text-[13px]">AIRIS <span className="text-muted">· lokal</span></div>
-          <div className="text-[11px] text-muted truncate flex items-center gap-1.5">
+          <div className="text-[11px] text-muted truncate flex items-center gap-1.5" title={gpuTipp || undefined}>
             <span className={`w-1.5 h-1.5 rounded-full ${!app.verbunden ? 'bg-err' : app.status?.ollama === false ? 'bg-warn' : 'bg-ok'}`} />
-            {!app.verbunden ? 'Backend getrennt' : app.status?.ollama === false ? 'Ollama aus' : gpu ? `GPU ${gpu.util}% · ${(gpu.usedMiB / 1024).toFixed(1)}/${(gpu.totalMiB / 1024).toFixed(0)} GB` : 'bereit'}
+            {!app.verbunden ? 'Backend getrennt' : app.status?.ollama === false ? 'Ollama aus' : gpu ? gpuText : 'bereit'}
           </div>
+          {app.verbunden && aufCpu.length > 0 && (
+            <div className="text-[11px] text-warn truncate" title={gpuTipp}>{Math.max(...aufCpu.map((m) => m.cpuProzent ?? 0))} % auf CPU – langsamer</div>
+          )}
         </div>
         <button className="rundknopf hover:bg-hover text-muted hover:text-fg" title="Einstellungen" onClick={() => app.setBereich('einstellungen')}><IZahnrad /></button>
       </div>

@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { ChatKarte, ChatNachricht, ChatWerkzeug } from '../../../agent-host/src/protocol';
 import { Karten } from './Karten';
-import { vorlesen, stoppen as vorlesenStoppen, abonniere, autoVorlesen, setzeAutoVorlesen, type VorleseStand } from '../lib/vorlesen';
+import { vorlesen, stoppen as vorlesenStoppen, abonniere, autoVorlesen, setzeAutoVorlesen, vorwaermen, type VorleseStand } from '../lib/vorlesen';
 import { socket } from '../lib/socket';
 import { Composer } from '../components/Composer';
 import { AntwortText } from '../code/Md';
@@ -66,7 +66,7 @@ function Vorlesen({ id, text }: { id: string; text: string }) {
   const st = useVorleseStand();
   const an = st.id === id;
   return (
-    <button className={`chip !px-1.5 ${an ? '!text-accent' : ''}`} title={an ? `Vorlesen stoppen${st.status ? ` (${st.status})` : ''}` : 'Vorlesen'} onClick={() => (an ? vorlesenStoppen() : vorlesen(id, text))}>
+    <button className={`chip !px-1.5 ${an ? '!text-accent' : ''}`} title={an ? `Vorlesen stoppen${st.status ? ` (${st.status})` : ''}` : 'Vorlesen'} onMouseEnter={vorwaermen} onClick={() => (an ? vorlesenStoppen() : vorlesen(id, text))}>
       <ILautsprecher groesse={14} />{an && st.status && st.status !== 'fertig' ? <span className="text-[11px]">{st.status}</span> : null}
     </button>
   );
@@ -83,7 +83,7 @@ function Kopieren({ text }: { text: string }) {
 
 function AutoVorlesen() {
   const [an, setAn] = useState(autoVorlesen);
-  return <button className={`chip !py-0.5 ${an ? '!text-accent' : ''}`} title="Antworten automatisch vorlesen" onClick={() => { setzeAutoVorlesen(!an); setAn(!an); if (an) vorlesenStoppen(); }}><ILautsprecher groesse={13} />{an ? 'Vorlesen an' : 'Vorlesen aus'}</button>;
+  return <button className={`chip !py-0.5 ${an ? '!text-accent' : ''}`} title="Antworten automatisch vorlesen" onClick={() => { setzeAutoVorlesen(!an); setAn(!an); if (an) vorlesenStoppen(); else vorwaermen(); }}><ILautsprecher groesse={13} />{an ? 'Vorlesen an' : 'Vorlesen aus'}</button>;
 }
 
 export function ChatTab() {
@@ -101,6 +101,7 @@ export function ChatTab() {
 
   useEffect(() => socket.on((m) => {
     if (m.type === 'chatVerlauf') setVerlaeufe((v) => ({ ...v, [m.id]: m.nachrichten }));
+    if (m.type === 'chatDelta' && autoVorlesen()) vorwaermen();
     if (m.type === 'chatDelta') setLaufend((l) => {
       const alt = l[m.id] ?? { text: '', denken: '', werkzeuge: [], bilder: [], karten: [] };
       let werkzeuge = alt.werkzeuge;

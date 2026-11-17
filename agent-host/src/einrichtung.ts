@@ -14,12 +14,12 @@ import { trainingInstallieren, trainingStand, trainingEvents } from './anime/tra
 import { hatNvidia } from './plattform.js';
 import { PAKETE, paketBereit, paketLaden, paketStaende, modellEvents, type ModellPaket } from './modelle.js';
 import { ollamaPull, pullStaende, einstellungsEvents } from './einstellungen.js';
-import { hardware, gpuEinstellung, scanne, plan } from './hardware.js';
-import { modellVorschlag, sichtbareKarten } from './hardwareLogik.js';
+import { hardware, gpuEinstellung, scanne, plan, herstellerVon, hardwareEvents } from './hardware.js';
+import { modellVorschlag, ollamaDienstUmgebung, overrideText } from './hardwareLogik.js';
 import { ALLE_SPRACHMODELLE, downloadGb } from './katalog.js';
 import { ollamaUmgebung, variantenPruefen } from './system.js';
 import type { EinrichtungPunkt, EinrichtungStand } from './protocol.js';
-import { referenz } from './vorlesen.js';
+import { stimmeVorbereiten } from './vorlesen.js';
 import { altGefunden, aptBefehl, aptUnbekannt, aufraeumPlan, GRUB_DATEI, pkexecHindernis, POLKIT_AGENT_MUSTER, runpmEingetragen, runpmSkript, runpmZustand, vulkanOk } from './einrichtungLogik.js';
 
 export const einrichtungEvents = new EventEmitter();
@@ -62,11 +62,14 @@ async function alsRoot(skript: string): Promise<void> {
   });
 }
 
-/** Ollama-Dienst (Linux) passend zur GPU-Einstellung: Vulkan für AMD (z. B. RX 580), Flash Attention, kleiner KV-Cache, sichtbare Karten. */
+/**
+ * Ollama-Dienst (Linux) passend zur GPU-Einstellung (siehe ollamaDienstUmgebung): Vulkan, sichtbare Karten,
+ * NVIDIA mit Flash Attention + q8_0, AMD/Intel über Vulkan (z. B. RX 580) ohne Flash Attention mit f16-Cache,
+ * „Zusammen“ mit mehreren Karten: SCHED_SPREAD, NUM_PARALLEL = Kartenzahl, höchstens 2 Modelle geladen.
+ */
 export function ollamaOverride(): string {
   const p = plan();
-  const env = { OLLAMA_VULKAN: '1', OLLAMA_FLASH_ATTENTION: '1', OLLAMA_KV_CACHE_TYPE: 'q8_0', ...(p.hauptKarten.length ? sichtbareKarten(p.hauptKarten) : {}) };
-  return ['[Service]', ...Object.entries(env).map(([k, v]) => `Environment="${k}=${v}"`), ''].join('\n');
+  return overrideText(ollamaDienstUmgebung(p, gpuEinstellung().modus, herstellerVon(p.hauptKarten)));
 }
 /** apt nur ohne Upgrades; `apt-get update` nur, wenn `apt-cache policy` ein Paket noch nicht kennt. */
 async function aptSkript(pakete: string[]): Promise<string> {
@@ -119,7 +122,7 @@ export function einrichtungStand(): EinrichtungStand {
         ? { id: 'amd-runpm', gruppe: 'system', name: 'AMD-Mehrkarten-Stabilität', zweck, empfohlen: true, status: 'manuell', text: 'Neustart nötig – danach ist die Einstellung aktiv.' }
         : { id: 'amd-runpm', gruppe: 'system', name: 'AMD-Mehrkarten-Stabilität', zweck, empfohlen: true, ...st('amd-runpm', runpm === 'ok') });
     }
-    punkte.push({ id: 'ollama-dienst', gruppe: 'system', name: 'Ollama für deine Grafikkarten', zweck: `Vulkan an, Flash Attention, Karten ${plan().hauptKarten.join(', ') || '–'} (${gpuEinstellung().modus === 'zusammen' ? 'zusammen wie eine GPU' : 'Aufgaben verteilt'})`, empfohlen: true, ...st('ollama-dienst', overrideAktuell()) });
+    punkte.push({ id: 'ollama-dienst', gruppe: 'system', name: 'Ollama für deine Grafikkarten', zweck: `Vulkan an, ${herstellerVon(plan().hauptKarten).some((h) => h !== 'nvidia') ? 'Cache f16' : 'Flash Attention'}, Karten ${plan().hauptKarten.join(', ') || '–'} (${gpuEinstellung().modus === 'zusammen' ? (plan().hauptKarten.length > 1 ? `zusammen wie eine GPU, ${plan().hauptKarten.length} Anfragen parallel` : 'zusammen wie eine GPU') : 'Aufgaben verteilt'})`, empfohlen: true, ...st('ollama-dienst', overrideAktuell()) });
     punkte.push({ id: 'pakete', gruppe: 'system', name: 'Systemprogramme', zweck: 'ffmpeg, ripgrep, GitHub CLI (Updates), zenity (Dialoge), vulkan-tools', empfohlen: true, ...st('pakete', ['ffmpeg', 'rg', 'gh', 'zenity', 'vulkaninfo'].every((b) => befehle[b])) });
     if (altGefunden(altDateien(), HOME) || altVerschoben || laufend.has('alt-aufraeumen')) {
       punkte.push({ id: 'alt-aufraeumen', gruppe: 'system', name: 'Alte Version aufräumen', zweck: 'Eine alte selbstgebaute AIRIS (~/Airis) verdeckt im Menü die neue – wird nur nach ~/airis-alt verschoben, nichts gelöscht', empfohlen: true,
@@ -232,9 +235,9 @@ async function ausfuehren(id: string) {
       text('Richtet die Python-Umgebung ein (mehrere GB) …');
       await tonInstallieren(id.slice(4) as 'stimmen' | 'musik');
       if (id === 'ton:stimmen') {
-        // Vorlese-Stimme gleich mit entwerfen (dauert einmalig ~3 min) – sonst blockiert das erste Vorlesen Chat und Grafikkarte
-        text('Entwirft die AIRIS-Stimme (Deutsch) …');
-        await referenz('de');
+        // Stimme gleich mit vorbereiten (lädt einmalig das Stimmmodell) – sonst blockiert das erste Vorlesen Chat und Grafikkarte
+        text('Bereitet die Anime-Stimme vor (lädt einmalig das Stimmmodell, ≈4 GB) …');
+        await stimmeVorbereiten();
       }
     } else throw new Error(`Unbekannter Schritt ${id}`);
     laufend.delete(id);
@@ -268,6 +271,7 @@ setInterval(() => { if (!ollamaLaeuft || !modellNamen.size) void aktualisieren()
 // Fortschritt aller Installer zusammenführen (gedrosselt), damit Assistent und Downloads-Seite live mitlaufen
 let drossel: NodeJS.Timeout | undefined;
 const gedrosselt = () => { if (!drossel) drossel = setTimeout(() => { drossel = undefined; melde(); }, 500); };
-for (const e of [einstellungsEvents, bildEvents, modellEvents, werkzeugEvents, trainingEvents, tonEvents]) for (const n of ['aenderung', 'status', 'pull', 'modelle', 'stand']) e.on(n, gedrosselt);
+// hardwareEvents: neue Kartenwahl/Arbeitsweise → „Ollama für deine Grafikkarten“ sofort neu mit dem Override vergleichen
+for (const e of [einstellungsEvents, bildEvents, modellEvents, werkzeugEvents, trainingEvents, tonEvents, hardwareEvents]) for (const n of ['aenderung', 'status', 'pull', 'modelle', 'stand']) e.on(n, gedrosselt);
 einstellungsEvents.on('modelle', () => void pruefeModelle().then(melde));
 setInterval(() => { if ([...laufend.values()].some((l) => !l.fehler)) melde(); }, 1500).unref();

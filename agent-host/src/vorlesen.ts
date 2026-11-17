@@ -1,5 +1,5 @@
-// Chat liest vor: Qwen3-TTS (lokal) klont eine feste AIRIS-Stimme je Sprache und spricht die Antwort Satz für Satz.
-// Ein dauerhafter Python-Dienst hält das Modell geladen – der erste Satz ist nach wenigen Sekunden da.
+// Chat liest vor: Qwen3-TTS 1.7B (lokal) klont die feste AIRIS-Anime-Stimme – je Sprache eine eigene Referenz,
+// damit Deutsch ohne Akzent klingt. Ein dauerhafter Python-Dienst hält das Modell geladen und spricht im Stapel.
 import { spawn, type ChildProcess } from 'node:child_process';
 import { existsSync, mkdirSync, rmSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -7,18 +7,25 @@ import { fileURLToPath } from 'node:url';
 import { randomUUID } from 'node:crypto';
 import { DATA_DIR } from './env.js';
 import { stimmenBereit, stimmenStapel, tonInstallieren, ttsPython, umgebung } from './anime/ton.js';
-import { saetze, spracheVon } from './vorlesenLogik.js';
+import { saetze, spracheVon, stapel } from './vorlesenLogik.js';
 
 const ORDNER = join(DATA_DIR, 'vorlesen');
-const STIMMEN: Record<'de' | 'ja' | 'en', { beschreibung: string; probe: string }> = {
-  de: { beschreibung: 'Warme, freundliche junge Frauenstimme, klar und natürlich, ruhiges Tempo, deutsche Muttersprachlerin', probe: 'Hallo, ich bin AIRIS. Schön, dass du da bist. Sag mir einfach, wobei ich dir helfen kann.' },
-  ja: { beschreibung: 'Warm, friendly young female voice, clear and natural, calm pace, native Japanese speaker', probe: 'こんにちは、アイリスです。今日は何をお手伝いしましょうか。' },
-  en: { beschreibung: 'Warm, friendly young female voice, clear and natural, calm pace', probe: 'Hello, I am AIRIS. Nice to have you here. Tell me what I can help you with.' },
+/** Anime-Mädchen, tiefer und weicher (vom Nutzer freigegeben, Stimme v3). Gilt nur, falls die mitgelieferte Referenz fehlt. */
+const BESCHREIBUNG = 'Young adult female anime heroine voice, around 20 years old. Soft, warm and gentle with a lower, relaxed pitch, never squeaky or shrill. '
+  + 'Sweet and clear, friendly and lively but calm, smooth and fluent delivery with natural pacing, like a Japanese anime voice actress. Clean studio recording.';
+/** Referenzsatz je Sprache – genau der Text, der in der mitgelieferten Referenz-WAV gesprochen wird. */
+const STIMMEN: Record<'de' | 'ja' | 'en', { probe: string }> = {
+  de: { probe: 'Hallo, da bist du ja! Ich habe schon auf dich gewartet. Komm, lass uns gemeinsam etwas Schönes erleben!' },
+  en: { probe: "Hey, there you are! I've been waiting for you. Come on, let's go on an adventure together!" },
+  ja: { probe: 'あ、来てくれたんだね！ずっと待ってたよ。さあ、一緒に冒険に出かけよう！' },
 };
+/** Mitgelieferte Referenzen: in der Entwicklung agent-host/src/anime/stimmen, im Paket neben server.mjs. */
+const MITGELIEFERT = [join(dirname(fileURLToPath(import.meta.url)), 'anime', 'stimmen'), join(dirname(fileURLToPath(import.meta.url)), 'stimmen'), join(dirname(process.argv[1] ?? ''), 'stimmen')];
 
+type Antwort = { ziel?: string; ziele?: string[]; sekunden?: number | number[]; fehler?: string };
 let dienst: ChildProcess | null = null;
 let bereit: Promise<void> | null = null;
-const warte: { ok: (z: { ziel?: string; sekunden?: number; fehler?: string }) => void }[] = [];
+const warte: { ok: (z: Antwort) => void }[] = [];
 
 function skript() {
   for (const p of [join(dirname(fileURLToPath(import.meta.url)), 'anime', 'tts_dienst.py'), join(dirname(process.argv[1] ?? ''), 'tts_dienst.py'), join(dirname(process.argv[1] ?? ''), 'anime', 'tts_dienst.py')]) if (existsSync(p)) return p;
@@ -54,16 +61,37 @@ function starte(): Promise<void> {
   return bereit;
 }
 
-export function vorlesenStoppen() { dienst?.kill(); dienst = null; bereit = null; }
+/** Dienst ganz beenden (App-Ende, Einrichtung, 10 min ohne Vorlesen) – gibt die ≈4 GB Grafikspeicher frei. */
+export function vorlesenStoppen() { clearTimeout(ruheTimer); dienst?.kill(); dienst = null; bereit = null; }
+/** Nur das laufende Vorlesen abbrechen – der Dienst bleibt warm, das nächste Vorlesen startet sofort. */
+export function vorlesenAbbrechen() { laufNr++; merkeNutzung(); }
+let ruheTimer: NodeJS.Timeout | undefined;
+const RUHE_MS = 10 * 60_000;
+function merkeNutzung() { clearTimeout(ruheTimer); ruheTimer = setTimeout(vorlesenStoppen, RUHE_MS); }
+/** Vorwärmen, z. B. sobald eine Chat-Antwort entsteht und „Vorlesen an“ ist: Modell lädt, während das Sprachmodell noch schreibt. */
+export function vorlesenVorwaermen() {
+  if (!stimmenBereit() || dienst) return;
+  merkeNutzung();
+  starte().catch(() => { /* Fehler meldet das eigentliche Vorlesen */ });
+}
 
-/** Referenzstimme je Sprache einmalig entwerfen (VoiceDesign) – danach klingt AIRIS immer gleich. */
+/** Referenzstimme der Sprache: die mitgelieferte Anime-Stimme; nur wenn sie fehlt, einmalig per VoiceDesign entwerfen. */
 export async function referenz(sprache: 'de' | 'ja' | 'en') {
-  const wav = join(DATA_DIR, 'stimmen', `airis-${sprache}.wav`);
+  const mit = MITGELIEFERT.map((o) => join(o, `airis-${sprache}.wav`)).find(existsSync);
+  if (mit) return { wav: mit, text: STIMMEN[sprache].probe };
+  const wav = join(DATA_DIR, 'stimmen', `airis-anime-${sprache}.wav`);
   if (!existsSync(wav)) {
     mkdirSync(dirname(wav), { recursive: true });
-    await stimmenStapel([{ id: `airis-${sprache}`, beschreibung: STIMMEN[sprache].beschreibung, probeText: STIMMEN[sprache].probe, sprache, refWav: wav }], []);
+    await stimmenStapel([{ id: `airis-anime-${sprache}`, beschreibung: BESCHREIBUNG, probeText: STIMMEN[sprache].probe, sprache, refWav: wav }], []);
   }
   return { wav, text: STIMMEN[sprache].probe };
+}
+
+/** Einrichtung: Stimmen-KI starten (lädt beim ersten Mal das 1.7B-Modell, ≈4 GB) und wieder freigeben. */
+export async function stimmeVorbereiten() {
+  await referenz('de');
+  await starte();
+  vorlesenStoppen();
 }
 
 let laufNr = 0;
@@ -73,7 +101,9 @@ let laufNr = 0;
  */
 export async function vorlesen(text: string, melde: (teil: { datei?: string; nr: number; von: number; fertig?: boolean; fehler?: string; status?: string }) => void) {
   const nr = ++laufNr;
-  const stuecke = saetze(text);
+  merkeNutzung();
+  // Kurze Stücke (≤110 Zeichen ≈ 6 s): ein Stapel ist so schnell wie sein längstes Stück → erster Ton früher
+  const stuecke = saetze(text, 110);
   if (!stuecke.length) return melde({ nr: 0, von: 0, fertig: true });
   try {
     if (!stimmenBereit()) {
@@ -86,15 +116,17 @@ export async function vorlesen(text: string, melde: (teil: { datei?: string; nr:
     const ref = await referenz(sprache);
     await starte();
     mkdirSync(ORDNER, { recursive: true });
-    for (const [i, s] of stuecke.entries()) {
+    // Stapelweise: 4 Sätze in einem Aufruf (so schnell wie einer); während ein Stapel abgespielt wird, entsteht der nächste
+    let nrSatz = 0;
+    for (const gruppe of stapel(stuecke, 4)) {
       if (nr !== laufNr) return;                                  // neuer Vorlese-Auftrag hat übernommen
-      const ziel = join(ORDNER, `${randomUUID().slice(0, 12)}.wav`);
-      const antwort = await new Promise<{ ziel?: string; fehler?: string }>((ok) => {
+      const ziele = gruppe.map(() => join(ORDNER, `${randomUUID().slice(0, 12)}.wav`));
+      const antwort = await new Promise<Antwort>((ok) => {
         warte.push({ ok });
-        dienst!.stdin!.write(JSON.stringify({ text: s, sprache, ref_wav: ref.wav, ref_text: ref.text, ziel }) + '\n');
+        dienst!.stdin!.write(JSON.stringify({ texte: gruppe, ziele, sprache, ref_wav: ref.wav, ref_text: ref.text }) + '\n');
       });
       if (antwort.fehler) throw new Error(antwort.fehler);
-      melde({ datei: antwort.ziel, nr: i + 1, von: stuecke.length });
+      for (const datei of antwort.ziele ?? [antwort.ziel!]) melde({ datei, nr: ++nrSatz, von: stuecke.length });
     }
     melde({ nr: stuecke.length, von: stuecke.length, fertig: true });
   } catch (e) {

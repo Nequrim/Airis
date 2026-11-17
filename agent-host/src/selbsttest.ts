@@ -62,7 +62,7 @@ export async function selbsttest(): Promise<Pruefung[]> {
   // GPU
   const st = await status();
   if (st.gpu) add('Grafikkarte', true, `${st.gpu.name} · ${(st.gpu.usedMiB / 1024).toFixed(1)}/${(st.gpu.totalMiB / 1024).toFixed(0)} GB belegt`);
-  else add('Grafikkarte', 'info', 'keine NVIDIA-Karte erkannt (nvidia-smi)');
+  else add('Grafikkarte', 'info', 'keine Grafikkarte erkannt (nvidia-smi / sysfs)');
 
   // Python für den Code-Agenten (genau die Umgebung, die Claude Code bekommt)
   const env = claudeEnv('test', false, werkzeugPfade(), null);

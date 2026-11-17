@@ -1,5 +1,6 @@
 // Hardware-Logik (rein, testbar): GPU-Auswahl, Arbeitsweise mehrerer GPUs, Modell-Vorschlag nach Hardware.
 import { SPRACHMODELLE, type Sprachmodell } from './katalog.js';
+import type { GpuLast, StatusInfo } from './protocol.js';
 
 export interface Gpu { index: number; name: string; vramMiB: number; hersteller: 'nvidia' | 'amd' | 'intel' | 'andere'; treiber?: string }
 export interface Hardware { gpus: Gpu[]; ramGB: number; kerne: number; freiGB: number; system: string }
@@ -36,8 +37,12 @@ export function planeInstanzen(e: GpuEinstellung): InstanzPlan {
   return { hauptKarten: [haupt], helfer: rest.map((karte, i) => ({ karte, port: ERSTER_HELFER_PORT + i })), bildKarte };
 }
 
-/** Wie viele Unteragenten wirklich gleichzeitig laufen können (1 = nacheinander). */
-export const parallelePlaetze = (plan: InstanzPlan) => 1 + plan.helfer.length;
+/**
+ * Wie viele Unteragenten wirklich gleichzeitig laufen können (1 = nacheinander).
+ * Verteilen: Haupt + je Helfer ein Platz. Zusammen mit mehreren Karten: so viele wie Karten – der Ollama-Dienst
+ * bekommt dafür OLLAMA_NUM_PARALLEL = Kartenzahl (siehe ollamaDienstUmgebung).
+ */
+export const parallelePlaetze = (plan: InstanzPlan) => (plan.helfer.length ? 1 + plan.helfer.length : Math.max(1, plan.hauptKarten.length));
 
 /** Freieste Instanz wählen: geringste Belegung, bei Gleichstand die erste (Haupt bevorzugt nur, wenn ausdrücklich gewünscht). */
 export function waehleInstanz(belegung: number[], ohneHaupt = false): number {
@@ -74,3 +79,79 @@ export function summeGb(modelle: Sprachmodell[]): number {
   }
   return +summe.toFixed(1);
 }
+
+// ---------- Grafikkarten-Auslastung (Statuszeile, Einstellungen → Hardware) ----------
+
+/** `nvidia-smi --query-gpu=index,name,utilization.gpu,memory.used,memory.total --format=csv,noheader,nounits` → alle Karten. */
+export function nvidiaLast(ausgabe: string): GpuLast[] {
+  return ausgabe.split(/\r?\n/).filter((z) => z.trim()).map((z) => {
+    const [i, name, util, used, total] = z.split(',').map((x) => x.trim());
+    return { index: Number(i), name, util: zahl(util), usedMiB: zahl(used), totalMiB: zahl(total) };
+  }).filter((g) => Number.isFinite(g.index) && !!g.name);
+}
+const zahl = (s: string | null | undefined) => { const n = Number(String(s ?? '').trim()); return Number.isFinite(n) && String(s ?? '').trim() !== '' ? n : 0; };
+
+/** Rohwerte einer Karte aus /sys/class/drm/cardN/device (null = Datei fehlt/nicht lesbar). */
+export interface SysfsLastRoh {
+  index: number; name: string;
+  /** gpu_busy_percent */ busy?: string | null;
+  /** mem_info_vram_used / mem_info_vram_total in Bytes */ used?: string | null; total?: string | null;
+  /** power/runtime_status – „suspended“: Karte schläft, dann gar nicht auslesen (Lesen würde sie wecken) */ laufzeit?: string | null;
+  /** VRAM laut Hardware-Scan, falls sysfs nichts liefert */ vramMiB?: number;
+}
+
+const MiB = 1048576;
+/** Eine Karte aus sysfs (amdgpu; Intel liefert meist nur Teile – fehlende Werte = 0). Schlafende Karten: 0 % / 0 MiB. */
+export function sysfsLast(r: SysfsLastRoh): GpuLast {
+  const total = r.total != null ? Math.round(zahl(r.total) / MiB) : 0;
+  const basis = { index: r.index, name: r.name, totalMiB: total || r.vramMiB || 0 };
+  if (r.laufzeit?.trim() === 'suspended') return { ...basis, util: 0, usedMiB: 0 };
+  return { ...basis, util: Math.max(0, Math.min(100, zahl(r.busy))), usedMiB: r.used != null ? Math.round(zahl(r.used) / MiB) : 0 };
+}
+
+/** Nur die in AIRIS gewählten Karten (leere Auswahl = alle). */
+export const nurGewaehlte = (gpus: GpuLast[], karten: number[]) => (karten.length ? gpus.filter((g) => karten.includes(g.index)) : gpus);
+
+/** Summe (Speicher) bzw. Durchschnitt (Auslastung) über alle Karten – für die alte Einzelanzeige `StatusInfo.gpu`. */
+export function gpuGesamt(gpus: GpuLast[]): StatusInfo['gpu'] {
+  if (!gpus.length) return undefined;
+  if (gpus.length === 1) { const [g] = gpus; return { name: g.name, util: g.util, usedMiB: g.usedMiB, totalMiB: g.totalMiB }; }
+  const namen = [...new Set(gpus.map((g) => g.name))];
+  return {
+    name: namen.length === 1 ? `${gpus.length}× ${namen[0]}` : `${gpus.length} GPUs`,
+    util: Math.round(gpus.reduce((s, g) => s + g.util, 0) / gpus.length),
+    usedMiB: gpus.reduce((s, g) => s + g.usedMiB, 0),
+    totalMiB: gpus.reduce((s, g) => s + g.totalMiB, 0),
+  };
+}
+
+/** Anteil eines geladenen Modells, der im Arbeitsspeicher liegt und vom Prozessor gerechnet wird (aus /api/ps: size vs. size_vram). */
+export function cpuAnteil(size: number, sizeVram: number): number {
+  if (!(size > 0)) return 0;
+  const p = Math.round(((size - Math.max(0, sizeVram)) / size) * 100);
+  return Math.max(0, Math.min(100, p));
+}
+
+// ---------- Ollama-Dienst (Linux, systemd-Override) ----------
+
+/**
+ * Umgebung des Ollama-Dienstes je nach Karten und Arbeitsweise.
+ * NVIDIA: Flash Attention + q8_0-Cache (spart Grafikspeicher, schnell).
+ * AMD/Intel über Vulkan (z. B. RX 580/Polaris): Flash Attention aus und f16-Cache – Polaris hat keine schnellen
+ * Flash-Attention-/Quantisierungs-Shader, mit FA=1 und q8_0 rechnet llama.cpp dort teils auf dem Prozessor.
+ * „Zusammen“ mit ≥ 2 Karten: Modelle über alle Karten verteilen (SCHED_SPREAD), so viele parallele Anfragen wie Karten.
+ */
+export function ollamaDienstUmgebung(plan: InstanzPlan, modus: GpuModus, hersteller: Gpu['hersteller'][]): Record<string, string> {
+  const vulkan = hersteller.some((h) => h !== 'nvidia');
+  const env: Record<string, string> = {
+    OLLAMA_VULKAN: '1',
+    OLLAMA_FLASH_ATTENTION: vulkan ? '0' : '1',
+    OLLAMA_KV_CACHE_TYPE: vulkan ? 'f16' : 'q8_0',
+  };
+  const n = plan.hauptKarten.length;
+  if (modus === 'zusammen' && n >= 2) Object.assign(env, { OLLAMA_SCHED_SPREAD: '1', OLLAMA_NUM_PARALLEL: String(n), OLLAMA_MAX_LOADED_MODELS: '2' });
+  return { ...env, ...(n ? sichtbareKarten(plan.hauptKarten) : {}) };
+}
+
+/** Inhalt von /etc/systemd/system/ollama.service.d/airis.conf. */
+export const overrideText = (env: Record<string, string>) => ['[Service]', ...Object.entries(env).map(([k, v]) => `Environment="${k}=${v}"`), ''].join('\n');

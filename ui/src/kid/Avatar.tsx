@@ -1,4 +1,5 @@
-// VTuber-Avatar: Pixel-Wolfsmädchen mit Emotionen, Atmen, Blinzeln, Sprechen und Hüpfer (Phase A).
+// VTuber-Avatar: blaues Pixel-Wolfsmädchen (0.11.1) mit 12 Gefühlen, Atmen, Blinzeln, Sprechen und Hüpfer.
+// Blinzeln und Mund-Takt nutzen eigene Bilder in exakt der Grundpose (13_blinzeln, 14_sprechen) – so zuckt nichts.
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { KID, type Emotion } from './api';
 import { sprich, type StimmenOptionen } from './stimme';
@@ -18,9 +19,13 @@ export const EMOTIONEN: Record<Emotion, { datei: string; name: string }> = {
   wuetend: { datei: '12_wuetend', name: 'wütend' },
 };
 export const istEmotion = (e: unknown): e is Emotion => typeof e === 'string' && e in EMOTIONEN;
-export const bildUrl = (e: Emotion) => `${KID}/avatar/frames/${EMOTIONEN[e].datei}.png`;
+/** Zusatzbilder in der Grundpose: geschlossene Augen bzw. offener Mund. */
+export type AvatarBildName = Emotion | 'blinzeln' | 'sprechen';
+const ZUSATZ: Record<'blinzeln' | 'sprechen', string> = { blinzeln: '13_blinzeln', sprechen: '14_sprechen' };
+export const bildUrl = (e: AvatarBildName) => `${KID}/avatar/frames/${e === 'blinzeln' || e === 'sprechen' ? ZUSATZ[e] : EMOTIONEN[e].datei}.png`;
 
-const BLINZEL_BEI: Emotion[] = ['neutral', 'zuhoeren', 'ueberrascht'];
+/** Mund-Takt und Blinzeln nur in der Grundpose (die anderen Gefühle haben eigene Posen). */
+const GRUNDPOSE: Emotion[] = ['neutral'];
 
 /** Steuerung des Avatars – unabhängig von der Darstellung, damit Chat und OBS-Ansicht sie teilen. */
 export function useAvatar(stimme: StimmenOptionen, schlaeft = false) {
@@ -77,9 +82,9 @@ export function useAvatar(stimme: StimmenOptionen, schlaeft = false) {
 
   useEffect(() => () => { clearTimeout(rueck.current); abbruch.current?.(); }, []);
 
-  let bild: Emotion = basis;
-  if (spricht && mundOffen) bild = 'freude';
-  else if (!spricht && blinzelt && BLINZEL_BEI.includes(basis)) bild = 'nachdenken';
+  let bild: AvatarBildName = basis;
+  if (spricht && mundOffen && GRUNDPOSE.includes(basis)) bild = 'sprechen';
+  else if (!spricht && blinzelt && GRUNDPOSE.includes(basis)) bild = 'blinzeln';
 
   return { basis, bild, hopf, spricht, untertitel, zeige, sprich: sprichText, stoppe };
 }
@@ -88,7 +93,7 @@ export type AvatarSteuerung = ReturnType<typeof useAvatar>;
 
 /** Darstellung: Bild immer ganzzahlig skaliert und pixelig. Alle Frames werden vorgeladen. */
 export function AvatarBild({ a, faktor = 1, untertitel = true, rot = false }: { a: AvatarSteuerung; faktor?: number; untertitel?: boolean; rot?: boolean }) {
-  useEffect(() => { for (const e of Object.keys(EMOTIONEN) as Emotion[]) { const i = new Image(); i.src = bildUrl(e); } }, []);
+  useEffect(() => { for (const e of [...Object.keys(EMOTIONEN) as Emotion[], 'blinzeln', 'sprechen'] as AvatarBildName[]) { const i = new Image(); i.src = bildUrl(e); } }, []);
   const b = Math.round(264 * faktor), h = Math.round(345 * faktor);
   return (
     <div className="relative flex flex-col items-center">

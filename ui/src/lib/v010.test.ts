@@ -43,7 +43,7 @@ describe('Mehrere GPUs', () => {
     const p = planeInstanzen({ karten: [0, 1, 2, 3], modus: 'zusammen' });
     expect(p.hauptKarten).toEqual([0, 1, 2, 3]);
     expect(p.helfer).toHaveLength(0);
-    expect(parallelePlaetze(p)).toBe(1);
+    expect(parallelePlaetze(p)).toBe(4);   // OLLAMA_NUM_PARALLEL = Kartenzahl (seit 0.11.1)
   });
   it('„Verteilen“: Haupt auf Karte 0, Helfer je Karte, Bild-KI auf der letzten', () => {
     const p = planeInstanzen({ karten: [3, 0, 2, 1], modus: 'verteilen' });

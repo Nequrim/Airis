@@ -64,7 +64,47 @@ Getestet am 17.11.2026 auf dem Windows-PC (RTX 4070 Ti 12 GB, Ollama 0.40.16) mi
 ## Verschönerungen
 - Bild-KI-Text, Kontext „<1 %“, Datei-Karte mit Symbol je Dateityp.
 
+## 0.11.1 – Anime-Stimme (Qwen3-TTS 1.7B)
+Grundlage: `anime_stimme.py` des Nutzers (VoiceDesign 1.7B → Base 1.7B). Gemessen auf der RTX 4070 Ti:
+
+| Messung | Ergebnis |
+|---|---|
+| Einzelsatz, 1.7B, GPU frei | 3,2× Echtzeit (5 s Sprache ≈ 16 s), GPU nur ~33 % ausgelastet |
+| Einzelsatz mit geladenem 9B-Chatmodell | 3,6× – VRAM läuft über, kaum langsamer |
+| 0.6B statt 1.7B | genauso langsam → Engpass ist der Ablauf von qwen-tts, nicht das Modell |
+| **4 Sätze im Stapel** | **20 s für 21,5 s Sprache – schneller als Echtzeit** |
+| VRAM 1.7B | 4,3 GB |
+| Whisper v1 (Referenz Englisch) | 6/8 Sätze 100 %, Rest 86–87 % (Zahlen, „liegt im“) |
+| Nutzer zu v1 | „zu hoch / piepsig“ + jede Sprache eigene Referenz |
+| v3: tiefer/weicher, 6 Entwürfe je Sprache, Auswahl nach Tonhöhe (Ziel 280 Hz) | Deutsch ≈ 255 Hz (vorher 350–450), Englisch 307, Japanisch 385 |
+| Whisper v3 | 5/5 Proben 100 % (de/en/ja) – **vom Nutzer freigegeben** |
+| In der App: 6-Satz-Antwort, Dienst kalt | erster Ton 62 s → nach Fix 40 s |
+| In der App: Dienst warm | erster Ton 22 s, danach lückenlos (Pause zwischen Stapeln 1,6 s) |
+| Whisper auf App-Ausgabe | Sprache „de“ mit 100 % Sicherheit (kein Akzent) |
+
+Umsetzung:
+- Referenzen fest in `agent-host/src/anime/stimmen/airis-{de,en,ja}.wav` (Stage kopiert sie mit) – kein 3-min-Entwurf mehr.
+- `tts_dienst.py`: 1.7B-Base, sdpa, Stapelaufträge.
+- `vorlesen.ts`: Gruppen zu 4, Stücke ≤ 110 Zeichen.
+- „Stoppen“ bricht nur ab, statt den Dienst zu beenden (sonst immer Kaltstart).
+- Vorwärmen bei Chat-Antworten mit „Vorlesen an“ und beim Überfahren des Knopfs; nach 10 min Pause wird die GPU wieder freigegeben.
+- Fehler gefunden: Lange Sätze wurden mitten im Wort geteilt („unter|einander“) → Teilung an Komma/Wortgrenze (`teileLang`).
+
+## 0.11.1 – Neuer KID-Avatar (blaues Wolfsmädchen)
+- `01_neutral` = Bild des Nutzers 1:1, freigestellt (Flood-Fill vom Rand), 528×690 (doppelte Anzeigegröße, Füße unten).
+- 02–12: FLUX.2 klein mit Referenzbild, je 2 Seeds (~16–30 s pro Bild auf der 4070 Ti), beste Variante gewählt. Verworfen z. B. `05_zuhoeren_202` (zwei Schwänze).
+- Neu: `13_blinzeln` und `14_sprechen` in exakt der Grundpose. Augen/Mund aus FLUX.2 wurden per Ausrichtungs-Suche (Skalierung + Verschiebung) ins Original eingesetzt – sonst zuckten Arme und Kopf beim Sprechen/Blinzeln.
+- `Avatar.tsx`: Mund-Takt und Blinzeln nur in der Grundpose; alte Frames in `.alt/kid-avatar-alt/`.
+- KID spricht standardmäßig mit der AIRIS-Anime-Stimme (`kid/stimme.ts` → `lib/vorlesen`). Windows-/Linux-Systemstimmen bleiben wählbar; Vorwärmen nur, wenn KID sichtbar ist.
+- Getestet: alle 14 Bilder laden; Blinzeln alle 4–5 s für 120 ms; KID-Antwort mit Anime-Stimme, 10 Mund-Wechsel im Takt. Erster Ton kalt 53 s, daher das Vorwärmen.
+
+## 0.11.1 – Linux: GPU-Anzeige + „Zusammen“ (Nebensitzung)
+- Statusleiste zeigt alle Karten: NVIDIA über alle nvidia-smi-Zeilen, AMD/Intel über sysfs (`gpu_busy_percent`, `mem_info_vram_*`), Balken je Karte unter Einstellungen → Hardware, Hinweis „x % auf CPU“ aus `/api/ps`.
+- Ollama-Override: AMD/Vulkan ohne Flash Attention mit f16-Cache; „zusammen“ mit ≥ 2 Karten → `OLLAMA_SCHED_SPREAD=1`, `OLLAMA_NUM_PARALLEL` = Kartenzahl, `OLLAMA_MAX_LOADED_MODELS=2`; `parallelePlaetze` = Kartenzahl.
+- Nur per vitest geprüft – **der Nutzer prüft auf Pop!_OS**: `ollama ps` und `journalctl -u ollama -n 80` nach dem Update.
+
 ## Ideen für später (nicht umgesetzt)
+- Erster Ton bei kaltem Dienst noch ~40 s: das Vorlesen könnte schon während des Schreibens mit den ersten fertigen Sätzen beginnen.
 - Alte Modellvarianten (`lc-qwen2.5-coder-*`, `lc-gemma4-12b`) belegen Platz – „Ungenutzte Modelle entfernen“ anbieten.
 - Selbsttest um Stimmen und Godot ergänzen.
 - KID-Bühne verdeckt im schmalen Fenster den KID-Chat.

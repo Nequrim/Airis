@@ -1,7 +1,7 @@
 // Einstellungen: Persönlichkeit, Sprachmodell, Avatar/Stimme/Kamera, PC-Aktionen, OBS, Gefahrenzone.
 import { useEffect, useState } from 'react';
 import { kidApi, type Zustand } from './api';
-import { stimmen } from './stimme';
+import { stimmen , sprich } from './stimme';
 import { useUi } from '../lib/ui';
 
 export function KidEinstellungen({ z, aktualisieren }: { z: Zustand | null; aktualisieren: () => Promise<void> }) {
@@ -77,14 +77,14 @@ export function KidEinstellungen({ z, aktualisieren }: { z: Zustand | null; aktu
           {check('stimme_an', 'Antworten vorlesen')}
           <label className="block text-sm">Stimme
             <select className="feld mt-1" value={f.stimme_name ?? ''} onChange={(e) => set('stimme_name', e.target.value)}>
-              <option value="">Automatisch (deutsch)</option>
+              <option value="">AIRIS-Anime-Stimme (lokal, Qwen3-TTS)</option>
               {voices.map((v) => <option key={v.name} value={v.name}>{v.name} ({v.lang})</option>)}
             </select></label>
           <div className="grid grid-cols-2 gap-3 text-sm">
             <label>Tonhöhe {f.stimme_tonhoehe ?? 1.3}<input type="range" className="w-full" min={0.5} max={2} step={0.05} value={f.stimme_tonhoehe ?? 1.3} onChange={(e) => set('stimme_tonhoehe', +e.target.value)} /></label>
             <label>Tempo {f.stimme_tempo ?? 1.05}<input type="range" className="w-full" min={0.6} max={1.6} step={0.05} value={f.stimme_tempo ?? 1.05} onChange={(e) => set('stimme_tempo', +e.target.value)} /></label>
           </div>
-          <button className="btn" onClick={() => { const u = new SpeechSynthesisUtterance('Hallo! Ich bin AIRIS-KID.'); const v = voices.find((x) => x.name === f.stimme_name); if (v) u.voice = v; u.lang = 'de-DE'; u.pitch = f.stimme_tonhoehe ?? 1.3; u.rate = f.stimme_tempo ?? 1.05; speechSynthesis.speak(u); }}>🔊 Probehören</button>
+          <button className="btn" onClick={() => { sprich('Hallo! Ich bin AIRIS-KID. Schön, dass du da bist!', { an: true, name: f.stimme_name || undefined, tonhoehe: f.stimme_tonhoehe, tempo: f.stimme_tempo }, () => {}, () => {}); }}>🔊 Probehören</button>
         </div>
 
         <div className="karte space-y-2">

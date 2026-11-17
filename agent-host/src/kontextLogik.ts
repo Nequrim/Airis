@@ -33,14 +33,15 @@ export interface GpuInfo { totalMiB: number }
  *   (RTX 4070 Ti 12 GB, 9B, q8_0: gemessen 98k bei 100 % GPU / 55 tok/s, 131k nur 76 % / 17 tok/s)
  * - liegt es ohnehin teils im RAM: 131k
  * - Modus „maximum“: immer das Modellmaximum
+ * - parallel: OLLAMA_NUM_PARALLEL – Ollama legt den Cache so oft an
  */
-export function bemesseKontext(m: ModellMasse, gpu: GpuInfo | null, kvTyp: string | undefined, modus: KontextModus = 'schnell'): number {
+export function bemesseKontext(m: ModellMasse, gpu: GpuInfo | null, kvTyp: string | undefined, modus: KontextModus = 'schnell', parallel = 1): number {
   if (!m.max) return MIN_KONTEXT;
   if (modus === 'maximum') return m.max;
   if (!gpu) return Math.min(m.max, 65536);
   const attSchichten = Math.ceil((m.schichten || 32) / (m.intervall || 1));
   // ×2,75 für Rechenpuffer, die mit dem Kontext mitwachsen – geeicht an der Messung (9B, q8_0: +1,35 GiB je 32k Tokens = ~44 KiB/Token)
-  const jeToken = 2 * attSchichten * (m.kvKoepfe || 8) * (m.kopfDim || 128) * kvBytes(kvTyp) * 2.75;
+  const jeToken = 2 * attSchichten * (m.kvKoepfe || 8) * (m.kopfDim || 128) * kvBytes(kvTyp) * 2.75 * Math.max(1, parallel);   // je paralleler Anfrage (OLLAMA_NUM_PARALLEL) ein eigener Cache
   const nutzbar = gpu.totalMiB * 1024 * 1024 * 0.95 - 1024 ** 3;   // 5 % + 1 GiB Reserve (Fenster, Treiber)
   if (m.gewichte > nutzbar) return Math.min(m.max, KONTEXT_GROSSE_MODELLE);
   const passt = (nutzbar - m.gewichte) / jeToken;

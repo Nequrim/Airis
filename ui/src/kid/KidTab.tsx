@@ -8,6 +8,7 @@ import { KidAgenten } from './KidAgenten';
 import { KidModelle } from './KidModelle';
 import { KidEinstellungen } from './KidEinstellungen';
 import { KidRegeln } from './KidRegeln';
+import { vorwaermen } from '../lib/vorlesen';
 import { KidKamera, type KameraSteuerung } from './KidKamera';
 
 type Sub = 'chat' | 'wissen' | 'agenten' | 'regeln' | 'modelle' | 'einstellungen';
@@ -76,6 +77,9 @@ export function KidTab({ sichtbar }: { sichtbar: boolean }) {
 
   // Nur EIN Abfrage-Takt: useAvatar liefert bei jedem Rendern ein neues Objekt, damit auch eine neue
   // aktualisieren-Funktion – hinge der Effekt daran, liefe die Abfrage in einer Endlosschleife (0.10: hunderte pro Sekunde).
+  // AIRIS-Anime-Stimme beim Öffnen von KID vorwärmen (nur wenn sichtbar – KID ist immer im Hintergrund geladen) (sonst ~40–50 s bis zur ersten gesprochenen Antwort)
+  useEffect(() => { if (sichtbar && e.stimme_an !== false && !e.stimme_name) vorwaermen(); }, [sichtbar, e.stimme_an, e.stimme_name]);
+
   const aktualisierenRef = useRef(aktualisieren);
   aktualisierenRef.current = aktualisieren;
   useEffect(() => {
