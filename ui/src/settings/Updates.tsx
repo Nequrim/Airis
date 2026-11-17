@@ -73,7 +73,11 @@ export function UpdateBanner() {
 export function UpdatesBereich() {
   const { z, pruefe, installiere } = useUpdate();
   const [version, setVersion] = useState('');
-  useEffect(() => { void fetch('/api/info', { credentials: 'same-origin' }).then((r) => r.json()).then((i) => setVersion(i.version)).catch(() => {}); }, []);
+  const [protokoll, setProtokoll] = useState<{ zeilen: string[]; fehler: boolean } | null>(null);
+  useEffect(() => {
+    void fetch('/api/info', { credentials: 'same-origin' }).then((r) => r.json()).then((i) => setVersion(i.version)).catch(() => {});
+    void fetch('/api/update/protokoll', { credentials: 'same-origin' }).then((r) => r.json()).then(setProtokoll).catch(() => {});
+  }, []);
   return (
     <div className="space-y-2">
       <div className="text-sm">Installierte Version: <b>{version || '…'}</b></div>
@@ -89,6 +93,13 @@ export function UpdatesBereich() {
         {z.art === 'laedt' && 'Lade und prüfe die Signatur …'}
         {z.art === 'fehler' && <span className="text-err">⚠️ {z.text}</span>}
       </div>
+      {protokoll && protokoll.zeilen.length > 0 && (
+        <details className="klein" open={protokoll.fehler}>
+          <summary className={`cursor-pointer ${protokoll.fehler ? 'text-err' : ''}`}>{protokoll.fehler ? '⚠️ Letztes Update ist fehlgeschlagen – Protokoll' : 'Protokoll des letzten Updates'}</summary>
+          <pre className="whitespace-pre-wrap bg-bg/60 border border-line rounded p-2 mt-1">{protokoll.zeilen.join('\n')}</pre>
+          {protokoll.fehler && <p>Notfalls das Paket von der Release-Seite von Hand installieren (Windows: Setup per Doppelklick, Linux: <code>sudo apt install ./AIRIS_…_amd64.deb</code>).</p>}
+        </details>
+      )}
       <p className="klein">Updates kommen aus deinem <b>privaten</b> GitHub-Repo und werden über deine GitHub-CLI-Anmeldung (<code>gh</code>) geladen – kein Token in der App, nichts ist öffentlich.
         Jeder Installer wird vor dem Start mit deinem Signierschlüssel geprüft. Deine Daten bleiben erhalten.</p>
     </div>

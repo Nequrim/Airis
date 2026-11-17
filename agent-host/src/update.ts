@@ -82,6 +82,20 @@ export function pruefeSignatur(daten: Buffer, sigB64: string, pubB64: string): b
 
 let laeuft = false;
 
+/** Protokoll der Update-Installationen (das Hilfsskript schreibt hinein, die Oberfläche zeigt die letzten Zeilen). */
+const UPDATE_LOG = join(process.env.AIRIS_HOME ?? join(homedir(), '.airis'), 'update.log');
+
+/** Letzter Update-Versuch aus dem Protokoll: Zeilen des letzten Blocks und ob er fehlgeschlagen ist. */
+export function letztesUpdate(): { zeilen: string[]; fehler: boolean } | null {
+  try {
+    const alle = readFileSync(UPDATE_LOG, 'utf8').split(/\r?\n/).filter(Boolean);
+    const start = alle.map((l, i) => (l.startsWith('=== ') && !l.startsWith('=== Ende') ? i : -1)).filter((i) => i >= 0).pop();
+    if (start === undefined) return null;
+    const zeilen = alle.slice(start).slice(-30);
+    return { zeilen, fehler: zeilen.some((l) => l.startsWith('FEHLER')) };
+  } catch { return null; }
+}
+
 /** Lädt den Installer, prüft die Signatur und startet die Installation, sobald AIRIS beendet ist. */
 export async function installiere(): Promise<{ ok: true; version: string }> {
   if (process.env.AIRIS_KLON === '1') throw new Error('Prüfstand-Kopie – Updates sind hier gesperrt.');
@@ -100,30 +114,42 @@ export async function installiere(): Promise<{ ok: true; version: string }> {
     const ok = pruefeSignatur(readFileSync(join(ordner, setup)), readFileSync(join(ordner, setup + '.sig'), 'utf8').trim(), oeffentlicherSchluessel());
     if (!ok) { rmSync(ordner, { recursive: true, force: true }); throw new Error('Signatur ungültig – Update wurde verworfen.'); }
 
+    const log = UPDATE_LOG;
     if (LINUX) {
       const neu = join(ordner, setup);
-      // Hilfsskript: wartet kurz auf das Ende von AIRIS, ersetzt die AppImage bzw. installiert das .deb, startet neu
+      // Hilfsskript: wartet kurz auf das Ende von AIRIS, ersetzt die AppImage bzw. installiert das .deb, startet AIRIS wieder.
+      // Alles landet in ~/.airis/update.log; scheitert die Installation, startet die bisherige Version wieder.
       const skript = join(ordner, 'installieren.sh');
       const zeilen = IST_APPIMAGE
-        ? [`ziel='${process.env.APPIMAGE}'`, 'sleep 3', `cp -f '${neu}' "$ziel.neu" && chmod +x "$ziel.neu" && mv -f "$ziel.neu" "$ziel"`, 'nohup "$ziel" >/dev/null 2>&1 &']
-        : ['sleep 3', `pkexec apt-get install -y '${neu}' || pkexec dpkg -i '${neu}'`, 'nohup airis >/dev/null 2>&1 &'];
-      writeFileSync(skript, ['#!/bin/sh', ...zeilen, ''].join('\n'), { mode: 0o755 });
+        ? [`ziel='${process.env.APPIMAGE}'`, 'sleep 3',
+          `if cp -f '${neu}' "$ziel.neu" && chmod +x "$ziel.neu" && mv -f "$ziel.neu" "$ziel"; then echo "OK: AppImage ersetzt"; else echo "FEHLER: AppImage konnte nicht ersetzt werden – alte Version bleibt"; rm -f "$ziel.neu"; fi`,
+          'nohup "$ziel" >/dev/null 2>&1 &']
+        : ['sleep 3',
+          `if pkexec apt-get install -y '${neu}'; then echo "OK: apt-get"; elif pkexec dpkg -i '${neu}'; then echo "OK: dpkg"; else echo "FEHLER: Installation fehlgeschlagen (Passwort-Dialog abgebrochen oder Paketfehler) – alte Version bleibt"; fi`,
+          `echo "installiert: $(dpkg-query -W -f='\${Version}' airis 2>/dev/null)"`,
+          'nohup airis >/dev/null 2>&1 &'];
+      writeFileSync(skript, ['#!/bin/sh', `exec >>'${log}' 2>&1`, `echo "=== $(date '+%F %T') Update ${VERSION} -> ${info.neueste} (${setup})"`, ...zeilen, 'echo "=== Ende"', ''].join('\n'), { mode: 0o755 });
       spawn('/bin/sh', [skript], { detached: true, stdio: 'ignore' }).unref();
       return { ok: true, version: info.neueste };
     }
-    // Hilfsskript: wartet auf das Ende von AIRIS, installiert leise (/P) und startet AIRIS neu.
+    // Hilfsskript: wartet auf das Ende von AIRIS, installiert leise (/S) und startet AIRIS neu.
+    // Protokoll in ~/.airis/update.log; scheitert das Setup, startet die bisherige airis.exe wieder (falls noch vorhanden).
     const exe = process.env.AIRIS_EXE ?? join(process.env.LOCALAPPDATA ?? '', 'AIRIS', 'airis.exe');
     const skript = join(ordner, 'installieren.ps1');
     writeFileSync(skript, [
-      `$ErrorActionPreference = 'SilentlyContinue'`,
+      `$ErrorActionPreference = 'Continue'`,
+      `$log = '${log}'`,
+      `function Notiz($t) { Add-Content -Path $log -Value $t -Encoding utf8 }`,
+      `Notiz "=== $(Get-Date -Format 'yyyy-MM-dd HH:mm:ss') Update ${VERSION} -> ${info.neueste} (${setup})"`,
       // bis zu 15 s auf sauberes Beenden warten …
       `for ($i = 0; $i -lt 30 -and (Get-Process -Name airis -ErrorAction SilentlyContinue); $i++) { Start-Sleep -Milliseconds 500 }`,
       // … sonst alle Prozesse aus dem AIRIS-Ordner beenden (App, Node-Sidecar, KID-Python), damit der Installer die Dateien ersetzen kann
       `$ordner = '${dirname(exe)}'`,
-      `Get-Process | Where-Object { $_.Path -and $_.Path.StartsWith($ordner, [StringComparison]::OrdinalIgnoreCase) } | Stop-Process -Force`,
+      `Get-Process | Where-Object { $_.Path -and $_.Path.StartsWith($ordner, [StringComparison]::OrdinalIgnoreCase) } | ForEach-Object { Notiz "beende $($_.Name) ($($_.Id))"; Stop-Process -Id $_.Id -Force -ErrorAction SilentlyContinue }`,
       `Start-Sleep -Seconds 2`,
-      `Start-Process -FilePath '${join(ordner, setup)}' -ArgumentList '/S' -Wait`,
-      `Start-Process -FilePath '${exe}'`,
+      `try { $p = Start-Process -FilePath '${join(ordner, setup)}' -ArgumentList '/S' -Wait -PassThru; Notiz "Setup Exit-Code: $($p.ExitCode)" } catch { Notiz "FEHLER: Setup ließ sich nicht starten: $_" }`,
+      `if (Test-Path '${exe}') { Notiz 'starte AIRIS'; Start-Process -FilePath '${exe}' } else { Notiz 'FEHLER: airis.exe fehlt nach dem Setup – bitte das Setup von der Release-Seite von Hand ausführen' }`,
+      `Notiz '=== Ende'`,
     ].join('\r\n'), 'utf8');
     // über "cmd /c start" losgelöst starten, damit das Beenden von AIRIS (taskkill /T) das Skript nicht mitreißt
     spawn('cmd.exe', ['/c', 'start', '""', '/min', 'powershell.exe', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', skript],

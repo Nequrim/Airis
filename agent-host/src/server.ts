@@ -28,7 +28,7 @@ import { starteKid, stoppeKid, proxyKid, kidStatus } from './kid.js';
 import { ladeTheme, speichereTheme } from './theme.js';
 import { liste as prozessListe, starte as prozessStarten, stoppe as prozessStoppen, entferne as prozessEntfernen, stoppeAlle, prozessEvents } from './prozesse.js';
 import { bildStatus, installiere, installationAbbrechen, erzeugeBild, bildEvents } from './bildki.js';
-import { pruefe as updatePruefen, installiere as updateInstallieren } from './update.js';
+import { pruefe as updatePruefen, installiere as updateInstallieren, letztesUpdate } from './update.js';
 import { join, extname, resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { randomBytes } from 'node:crypto';
@@ -107,6 +107,7 @@ const http = createServer(async (req, res) => {
       if (p === '/api/update/pruefen') {
         try { return json(res, 200, await updatePruefen()); } catch (e) { return json(res, 200, { fehler: String((e as Error).message) }); }
       }
+      if (p === '/api/update/protokoll') return json(res, 200, letztesUpdate() ?? { zeilen: [], fehler: false });
       if (p === '/api/update/installieren' && req.method === 'POST') {
         try { return json(res, 200, await updateInstallieren()); } catch (e) { return json(res, 400, { fehler: String((e as Error).message) }); }
       }
