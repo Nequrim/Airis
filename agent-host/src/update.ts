@@ -26,7 +26,8 @@ function gh(args: string[], timeout = 120_000): Promise<string> {
       const text = String(fehler || err.message);
       if (/ENOENT/.test(err.message)) rej(new Error('Die GitHub-CLI (gh) ist nicht installiert.'));
       else if (/auth login|not logged|authentication/i.test(text)) rej(new Error('GitHub-CLI ist nicht angemeldet – im Terminal „gh auth login“ ausführen.'));
-      else if (/release not found|Not Found|HTTP 404/i.test(text)) rej(new Error('Noch kein Release im Repo gefunden.'));
+      // 404 bei einem privaten Repo heißt fast immer: Die gh-Anmeldung auf diesem Rechner darf das Repo nicht sehen (anderes Konto/fehlende Rechte)
+      else if (/release not found|Not Found|HTTP 404/i.test(text)) rej(new Error(`Kein Zugriff auf ${UPDATE_REPO}: Die GitHub-Anmeldung auf diesem Rechner sieht das private Repo nicht. Im Terminal „gh auth status“ prüfen und mit dem Konto anmelden, dem das Repo gehört („gh auth login“).`));
       else rej(new Error(text.trim().split('\n').slice(-2).join(' ')));
     });
   });
