@@ -1,0 +1,170 @@
+# Installationstest: lädt die FERTIGEN Pakete eines Releases, installiert sie wie beim Nutzer (frisch und als Update
+# von einer Vorversion), startet AIRIS und prüft, ob das Backend antwortet. Logs landen als Artefakt am Lauf.
+name: Installationstest
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release-Tag, das getestet wird (z. B. v0.12.1)'
+        required: true
+      vorher:
+        description: 'Optional: Vorversion, die zuerst installiert wird (Update-Weg, z. B. v0.11.1)'
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      TAG: ${{ inputs.tag }}
+      VORHER: ${{ inputs.vorher }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Werkzeuge
+        run: sudo apt-get update -q && sudo apt-get install -y -q xvfb curl libfuse2
+
+      - name: Pakete laden
+        run: |
+          mkdir -p pakete logs
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern '*.deb' --pattern '*.AppImage' --dir pakete
+          if [ -n "$VORHER" ]; then gh release download "$VORHER" --repo "$GITHUB_REPOSITORY" --pattern '*.deb' --dir pakete/vorher; fi
+          ls -la pakete pakete/vorher 2>/dev/null || true
+
+      - name: Vorversion installieren
+        if: ${{ inputs.vorher != '' }}
+        run: |
+          sudo apt-get install -y ./pakete/vorher/*.deb 2>&1 | tee logs/apt-vorher.log
+          echo "Vorversion installiert: $(dpkg-query -W -f='${Version}' airis 2>/dev/null)"
+
+      - name: .deb installieren (wie das Update-Skript)
+        run: |
+          set +e
+          deb=$(ls pakete/*.deb | head -1)
+          # update.ts: pkexec apt-get install -y '<deb>' || pkexec dpkg -i '<deb>'
+          sudo apt-get install -y "$(realpath "$deb")" > logs/apt.log 2>&1
+          echo "apt-get Exit: $?" | tee -a logs/apt.log
+          tail -25 logs/apt.log
+          dpkg-query -W -f='installiert: ${Package} ${Version} ${Status}\n' airis | tee -a logs/apt.log
+          dpkg -L airis > logs/dateien.txt 2>&1; grep -E 'bin/|sidecar/(node|server\.mjs)$' logs/dateien.txt | head
+          command -v airis | tee -a logs/apt.log
+
+      - name: .deb starten und Backend prüfen
+        run: |
+          set +e
+          (xvfb-run -a timeout 120 airis > logs/airis-deb.out 2>&1 &)
+          ok=0
+          for i in $(seq 1 90); do
+            code=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:47317/api/info)
+            if [ "$code" = 200 ] || [ "$code" = 401 ]; then ok=1; echo "Backend antwortet nach ${i}s (HTTP $code)"; break; fi
+            sleep 1
+          done
+          cp ~/.local/share/app.airis.desktop/backend.log logs/backend-deb.log 2>/dev/null
+          echo "---- airis (deb) Ausgabe"; tail -40 logs/airis-deb.out
+          echo "---- backend.log"; tail -60 logs/backend-deb.log 2>/dev/null || echo "(kein backend.log)"
+          pkill -f 'AIRIS|airis' ; sleep 3
+          echo "deb_start=$ok" >> "$GITHUB_ENV"
+
+      - name: AppImage starten und Backend prüfen
+        run: |
+          set +e
+          app=$(ls pakete/*.AppImage | head -1); chmod +x "$app"
+          (APPIMAGE_EXTRACT_AND_RUN=1 xvfb-run -a timeout 120 "$app" > logs/airis-appimage.out 2>&1 &)
+          ok=0
+          for i in $(seq 1 90); do
+            code=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:47317/api/info)
+            if [ "$code" = 200 ] || [ "$code" = 401 ]; then ok=1; echo "Backend antwortet nach ${i}s (HTTP $code)"; break; fi
+            sleep 1
+          done
+          cp ~/.local/share/app.airis.desktop/backend.log logs/backend-appimage.log 2>/dev/null
+          echo "---- AppImage Ausgabe"; tail -40 logs/airis-appimage.out
+          echo "---- backend.log"; tail -60 logs/backend-appimage.log 2>/dev/null || echo "(kein backend.log)"
+          pkill -f 'AIRIS|airis|AppImage'; sleep 2
+          echo "appimage_start=$ok" >> "$GITHUB_ENV"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: installtest-linux
+          path: logs/
+
+      - name: Ergebnis
+        run: |
+          echo "deb startet: $deb_start · AppImage startet: $appimage_start"
+          [ "$deb_start" = 1 ] && [ "$appimage_start" = 1 ]
+
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    env:
+      TAG: ${{ inputs.tag }}
+      VORHER: ${{ inputs.vorher }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Pakete laden
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force pakete, pakete\vorher, logs | Out-Null
+          gh release download $env:TAG --repo $env:GITHUB_REPOSITORY --pattern '*-setup.exe' --dir pakete
+          if ($env:VORHER) { gh release download $env:VORHER --repo $env:GITHUB_REPOSITORY --pattern '*-setup.exe' --dir pakete\vorher }
+          Get-ChildItem -Recurse pakete | Format-Table Name, Length
+
+      - name: Vorversion installieren
+        if: ${{ inputs.vorher != '' }}
+        shell: pwsh
+        run: |
+          $s = Get-ChildItem pakete\vorher\*-setup.exe | Select-Object -First 1
+          $p = Start-Process -FilePath $s.FullName -ArgumentList '/S' -Wait -PassThru
+          "Vorversion Setup Exit: $($p.ExitCode)" | Tee-Object -FilePath logs\setup-vorher.log
+          Get-ChildItem "$env:LOCALAPPDATA\AIRIS" -ErrorAction SilentlyContinue | Format-Table Name, Length | Out-String | Tee-Object -Append -FilePath logs\setup-vorher.log
+
+      - name: Setup installieren (wie das Update-Skript)
+        shell: pwsh
+        run: |
+          $s = Get-ChildItem pakete\*-setup.exe | Select-Object -First 1
+          # update.ts: Prozesse im AIRIS-Ordner beenden, dann Setup /S -Wait
+          $exe = "$env:LOCALAPPDATA\AIRIS\airis.exe"
+          $ordner = Split-Path $exe
+          Get-Process | Where-Object { $_.Path -and $_.Path.StartsWith($ordner, [StringComparison]::OrdinalIgnoreCase) } | Stop-Process -Force
+          $p = Start-Process -FilePath $s.FullName -ArgumentList '/S' -Wait -PassThru
+          "Setup Exit: $($p.ExitCode)" | Tee-Object -FilePath logs\setup.log
+          $gefunden = Get-ChildItem $env:LOCALAPPDATA -Filter airis.exe -Recurse -Depth 2 -ErrorAction SilentlyContinue | Select-Object -ExpandProperty FullName
+          "airis.exe gefunden: $gefunden" | Tee-Object -Append -FilePath logs\setup.log
+          Get-ChildItem $ordner -ErrorAction SilentlyContinue | Format-Table Name, Length | Out-String | Tee-Object -Append -FilePath logs\setup.log
+          Get-ChildItem "$ordner\sidecar" -ErrorAction SilentlyContinue | Select-Object -First 15 | Format-Table Name, Length | Out-String | Tee-Object -Append -FilePath logs\setup.log
+
+      - name: Starten und Backend prüfen
+        shell: pwsh
+        run: |
+          $exe = Get-ChildItem $env:LOCALAPPDATA -Filter airis.exe -Recurse -Depth 2 -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty FullName
+          if (-not $exe) { 'airis.exe fehlt nach der Installation' | Tee-Object -FilePath logs\start.log; "win_start=0" >> $env:GITHUB_ENV; exit 0 }
+          $app = Start-Process -FilePath $exe -PassThru
+          $ok = 0
+          for ($i = 1; $i -le 90; $i++) {
+            try { Invoke-WebRequest -Uri 'http://127.0.0.1:47317/api/info' -UseBasicParsing -TimeoutSec 2 | Out-Null; $ok = 1 }
+            catch { if ($_.Exception.Response -and [int]$_.Exception.Response.StatusCode -eq 401) { $ok = 1 } }
+            if ($ok) { "Backend antwortet nach ${i}s" | Tee-Object -FilePath logs\start.log; break }
+            if ($app.HasExited) { "airis.exe beendet mit Code $($app.ExitCode) nach ${i}s" | Tee-Object -Append -FilePath logs\start.log; break }
+            Start-Sleep 1
+          }
+          $log = "$env:APPDATA\app.airis.desktop\backend.log"
+          if (Test-Path $log) { Copy-Item $log logs\backend.log; '---- backend.log'; Get-Content $log -Tail 60 } else { '(kein backend.log)' }
+          Get-Process | Where-Object { $_.Path -like "*AIRIS*" } | Select-Object Name, Id, Path | Format-Table | Out-String | Tee-Object -Append -FilePath logs\start.log
+          Get-Process | Where-Object { $_.Path -like "*AIRIS*" } | Stop-Process -Force -ErrorAction SilentlyContinue
+          "win_start=$ok" >> $env:GITHUB_ENV
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: installtest-windows
+          path: logs/
+
+      - name: Ergebnis
+        shell: pwsh
+        run: |
+          "Windows startet: $env:win_start"
+          if ($env:win_start -ne '1') { exit 1 }
