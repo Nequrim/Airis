@@ -1,8 +1,21 @@
-# AIRIS 0.12.0 – Changelog und Übergabe
+# AIRIS 0.12 – Changelog und Übergabe (0.12.0 + 0.12.1)
 
 Für die nächste KI, die an AIRIS weiterarbeitet. Stand: 17.11.2026. Grundlage war Version 0.11.1 (siehe `docs/TESTBERICHT-0.11.md`).
 
-## Kurzfassung
+## 0.12.1 – Updates finden immer die neueste installierbare Version
+
+**Problem:** Die Apps meldeten „Du hast die neueste Version“, obwohl 0.12.0 veröffentlicht war. `update.ts` schaute nur auf das allerneueste Release. Weil Windows und Linux ihre Pakete erst nach dem Anlegen des Releases in GitHub Actions bauen (~40 min), hing dort in dieser Zeit noch kein Installer. Die Meldung zeigte außerdem die Release-Version statt der installierten.
+
+**Lösung:**
+- `pruefe()` liest die letzten 15 Releases (`gh api repos/<repo>/releases`).
+- `waehleUpdate()` (neu in `agent-host/src/updateLogik.ts`) wählt das Release mit der höchsten stabilen Version, für das es auf diesem System **Paket und `.sig`** gibt. Entwürfe und Vorab-Versionen (`-rc`) werden ignoriert.
+- Ein neueres Release ohne Paket kommt als `inArbeit` zurück. Die Oberfläche zeigt dann „AIRIS x wird gerade gebaut – das Update erscheint automatisch“ und prüft alle 15 statt alle 6 Stunden.
+- „Neueste Version“ zeigt jetzt die installierte Version.
+- Tests: `ui/src/lib/update.test.ts` (8 Fälle). Gegen das echte Repo geprüft: Eine 0.11.1-App meldete während des 0.12.0-Builds richtig „0.12.0 in Arbeit“.
+
+**Wichtig:** Apps mit 0.11.1 haben noch die alte Suche. Sie finden 0.12.0, sobald dessen Windows- bzw. Linux-Paket am Release hängt. Ab 0.12.1 ist die neue Suche drin.
+
+## 0.12.0 – Kurzfassung
 
 - **Neu: Prüfstand.** AIRIS legt eine 1:1-Kopie von sich selbst an, startet sie abgeschottet und lässt einen Test-Agenten sie per Prompt testen. Ein Lauf ist jederzeit anhaltbar. Am Ende entsteht ein ausführlicher Bericht als Word und PDF mit Fehlern, Verbesserungen und Ideen für neue Funktionen.
 - **Neu: Windows-Build in GitHub Actions** (`.github/workflows/windows.yml`). Ein Release braucht den Windows-PC nicht mehr.
@@ -92,7 +105,7 @@ Für die nächste KI, die an AIRIS weiterarbeitet. Stand: 17.11.2026. Grundlage 
 ## Prüfungen
 
 - `agent-host`: `tsc --noEmit` ohne Fehler.
-- `ui`: `tsc --noEmit` ohne Fehler, `vitest` mit **169 von 169 Tests grün**, davon 15 neu für den Prüfstand.
+- `ui`: `tsc --noEmit` ohne Fehler, `vitest` mit **177 von 177 Tests grün** (Stand 0.12.1), davon 15 neu für den Prüfstand.
 - **Ende-zu-Ende auf dem Mac** (Entwicklungsmodus, ohne Ollama; ein Test-Runner ersetzt das Sprachmodell und ruft die echten Werkzeuge auf):
   - Kopie angelegt und auf eigenem Port gestartet.
   - `klon_api /api/info` meldet `klon: true`, `/api/update/pruefen` sagt „keine Updates“, ein verschachtelter Prüfstand wird abgelehnt.
