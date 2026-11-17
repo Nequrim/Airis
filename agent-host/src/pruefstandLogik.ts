@@ -1,5 +1,6 @@
 // Reine Logik des Prüfstands (testbar): Quelle der 1:1-Kopie, Einstellungs-Auswahl, Start-Befehl (mit Linux-Container),
-// Rundentext für den Test-Agenten, Befund-Prüfung und Bericht als Markdown.
+// Rundentext für den Test-Agenten, Befund-Prüfung, Rechte des Test-Agenten und Bericht als Markdown.
+import { imProjekt } from './dauerlaufLogik.js';
 
 export const NOTIZ_DATEI = 'PRUEFSTAND-NOTIZEN.md';
 
@@ -127,7 +128,7 @@ export function pruefRundenPrompt(o: { auftrag: string; runde: number; bis: numb
     `Dein Gedächtnis zwischen den Runden ist ${NOTIZ_DATEI} im Arbeitsordner. Zeile 1: "STATUS: ARBEITET" oder "STATUS: FERTIG", danach ## Geprüft · ## Offen.`,
     'Pro Runde: Notizen lesen → einen offenen Bereich gründlich prüfen → Befunde melden → Notizen aktualisieren → Runde beenden.',
     'Erst wenn alle Bereiche geprüft sind: "STATUS: FERTIG" in Zeile 1.',
-    'Schreibe nur im Arbeitsordner. Keine Installationen, kein git push, nichts am Original-AIRIS ändern.',
+    'Du hast KEINE Shell. Dateien nur im Arbeitsordner (Read/Write). Erzeugte Dokumente der Kopie prüfst du mit klon_api GET /api/datei?pfad=<Pfad> (Größe/Typ).',
   ].join('\n');
   const plan = `Prüfbereiche (falls der Auftrag nichts anderes sagt):\n${TESTPLAN.map((t, i) => `${i + 1}. ${t}`).join('\n')}`;
   if (!o.notizen) return `Auftrag: ${o.auftrag}\n\n---\n${regeln}\n\n${plan}\n\nERSTE Runde: Lege ${NOTIZ_DATEI} mit den Bereichen an, die du prüfen willst, und beginne mit dem ersten.`;
@@ -197,16 +198,15 @@ export function fehlerZeilen(log: string[], max = 40): string {
 }
 
 /**
- * Darf der Test-Agent diesen Befehl ausführen? Gesperrt ist alles, was das Original-AIRIS (Programm-/Datenordner) erreichen könnte:
- * direkte Pfade, aber auch Umwege über ~, $HOME/%USERPROFILE%/$env:, Elternordner (..), Befehls-Ersetzung und Symlinks/Junctions.
- * Der eigene Klon-Ordner (Eltern von cwd) ist erlaubt. Das ist eine Textprüfung – echte Abschottung liefert unter Linux der Container der Kopie.
+ * Rechte des Test-Agenten. Er bekommt KEINE Shell (Python/Node/PowerShell könnten jede Textsperre umgehen):
+ * erlaubt sind nur die Prüfstand-Werkzeuge, Notizen/Skills und Datei-Werkzeuge innerhalb des eigenen Klon-Ordners (Eltern von cwd).
+ * Liefert den Ablehnungsgrund oder null (= erlaubt).
  */
-export function beruehrtGesperrt(befehl: string, cwd: string, sperren: string[]): boolean {
-  if (!sperren.length) return false;
-  const norm = (x: string) => x.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
-  const klon = norm(cwd).split('/').slice(0, -1).join('/');
-  const rest = norm(befehl).split(klon).join(' ');
-  if (sperren.some((s) => s && rest.includes(norm(s)))) return true;
-  // Umwege: Home-Kürzel, Umgebungsvariablen, Elternordner, Befehls-Ersetzung, Links
-  return /(^|[\s'"=:(])~|\$\{?(home|userprofile|appdata|localappdata|airis_home)\b|%(userprofile|appdata|localappdata|homepath|homedrive)%|\$env:|(^|[\s/'"=])\.\.(\/|$|\s)|\$\(|`|\bln\s+-s|mklink|new-item[^|;]*-itemtype\s+(symboliclink|junction)/i.test(rest);
+export function pruefstandWerkzeugSperre(werkzeug: string, pfad: string, cwd: string): string | null {
+  if (werkzeug.startsWith('mcp__pruefstand__') || werkzeug === 'TodoWrite' || werkzeug === 'Skill') return null;
+  if (/^(Read|Glob|Grep|Edit|Write|MultiEdit|NotebookEdit)$/.test(werkzeug)) {
+    const klon = cwd.replace(/[\\/]+[^\\/]+[\\/]*$/, '');
+    return imProjekt(pfad, klon) ? null : 'Prüfstand: Nur Dateien im eigenen Klon-Ordner. Dokumente der Kopie mit mcp__pruefstand__klon_api GET /api/datei?pfad=… prüfen.';
+  }
+  return 'Prüfstand: Shell und andere Werkzeuge sind gesperrt. Teste die Kopie nur über mcp__pruefstand__klon_api, klon_ws und klon_log und halte Ergebnisse mit mcp__pruefstand__befund fest.';
 }

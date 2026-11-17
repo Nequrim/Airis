@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   nurEinstellungen, quelleErmitteln, umschreiben, startBefehl, befundPruefen, pruefRundenPrompt, berichtMarkdown, fehlerZeilen,
-  beruehrtGesperrt, type Befund,
+  pruefstandWerkzeugSperre, type Befund,
 } from '../../../agent-host/src/pruefstandLogik';
 
 describe('Prüfstand: Daten im Klon', () => {
@@ -93,23 +93,20 @@ describe('Prüfstand: Test-Agent', () => {
     expect(t).toContain('Bisher 4 Befunde');
     expect(t).not.toContain('Linux-Container');
   });
-  it('sperrt Befehle, die das Original berühren – der eigene Klon-Ordner bleibt erlaubt', () => {
+  it('Test-Agent: keine Shell, Dateien nur im eigenen Klon-Ordner', () => {
     const cwd = '/home/u/.airis/pruefstand/ab12/arbeit';
-    const sperren = ['/home/u/.airis', '/opt/AIRIS'];
-    expect(beruehrtGesperrt('cat /home/u/.airis/gedaechtnis.json', cwd, sperren)).toBe(true);
-    expect(beruehrtGesperrt('ls /opt/AIRIS/sidecar', cwd, sperren)).toBe(true);
-    expect(beruehrtGesperrt('python3 -c "print(1)"', cwd, sperren)).toBe(false);
-    expect(beruehrtGesperrt('ls /home/u/.airis/pruefstand/ab12/daten', cwd, sperren)).toBe(false);
-    expect(beruehrtGesperrt('type C:\\Users\\u\\.airis\\token', 'C:\\Users\\u\\.airis\\pruefstand\\x\\arbeit', ['C:\\Users\\u\\.airis'])).toBe(true);
-  });
-  it('sperrt Umwege über ~, Umgebungsvariablen, .., Befehls-Ersetzung und Links', () => {
-    const cwd = '/home/u/.airis/pruefstand/ab12/arbeit';
-    const sperren = ['/home/u/.airis'];
-    for (const b of ['cat ~/.airis/token', 'cat $HOME/.airis/token', 'cat ${HOME}/.airis/token', 'cd .. && cat ../../token', 'cat ../x', 'echo $(cat /etc/passwd)', 'echo `id`',
-      'ln -s / x', 'type %USERPROFILE%\\.airis\\token', 'Get-Content $env:USERPROFILE\\.airis\\token', 'cmd /c mklink /J x C:\\'])
-      expect(beruehrtGesperrt(b, cwd, sperren), b).toBe(true);
-    for (const b of ['python3 pruefe.py bericht.docx', 'ls -la', 'cat PRUEFSTAND-NOTIZEN.md', 'node -e "console.log(1+1)"', 'python3 -c "print(2)"'])
-      expect(beruehrtGesperrt(b, cwd, sperren), b).toBe(false);
+    for (const w of ['Bash', 'PowerShell', 'mcp__airis__exe_bauen', 'mcp__airis__programm_ausfuehren', 'Agent', 'WebFetch'])
+      expect(pruefstandWerkzeugSperre(w, '', cwd), w).toMatch(/gesperrt/);
+    for (const w of ['mcp__pruefstand__klon_api', 'mcp__pruefstand__befund', 'TodoWrite', 'Skill'])
+      expect(pruefstandWerkzeugSperre(w, '', cwd), w).toBeNull();
+    expect(pruefstandWerkzeugSperre('Write', 'PRUEFSTAND-NOTIZEN.md', cwd)).toBeNull();
+    expect(pruefstandWerkzeugSperre('Read', '/home/u/.airis/pruefstand/ab12/daten/einstellungen.json', cwd)).toBeNull();
+    expect(pruefstandWerkzeugSperre('Glob', '', cwd)).toBeNull();
+    expect(pruefstandWerkzeugSperre('Read', '/home/u/.airis/gedaechtnis.json', cwd)).toMatch(/Klon-Ordner/);
+    expect(pruefstandWerkzeugSperre('Read', '../../token', cwd)).toMatch(/Klon-Ordner/);
+    expect(pruefstandWerkzeugSperre('Grep', '/home/u/.airis/pruefstand/cd34/daten', cwd)).toMatch(/Klon-Ordner/);
+    expect(pruefstandWerkzeugSperre('Read', 'C:\\Users\\u\\.airis\\token', 'C:\\Users\\u\\.airis\\pruefstand\\x\\arbeit')).toMatch(/Klon-Ordner/);
+    expect(pruefstandWerkzeugSperre('Write', 'C:\\Users\\u\\.airis\\pruefstand\\x\\arbeit\\n.md', 'C:\\Users\\u\\.airis\\pruefstand\\x\\arbeit')).toBeNull();
   });
 });
 

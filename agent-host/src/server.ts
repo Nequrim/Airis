@@ -243,7 +243,7 @@ dauerlaufVerbinden(async (o) => {
 dauerEvents.on('aenderung', () => broadcast({ type: 'dauerlaeufe', liste: dauerlaeufe() }));
 pruefstandVerbinden(async (o) => {
   const model = await katalogModell('code', o.effort, o.modell || AUTO);
-  const r = await sessions.run({ key: o.key, cwd: o.cwd, text: o.text, model, mode: 'acceptEdits', effort: o.effort, unbeaufsichtigt: 'befehle', mcp: { pruefstand: o.mcp }, sperren: o.sperren });
+  const r = await sessions.run({ key: o.key, cwd: o.cwd, text: o.text, model, mode: 'acceptEdits', effort: o.effort, unbeaufsichtigt: 'pruefstand', mcp: { pruefstand: o.mcp } });
   return { ...r, modell: model };
 }, (key) => { void sessions.interrupt(key); });
 let pruefTimer: NodeJS.Timeout | undefined;

@@ -51,7 +51,9 @@ Für die nächste KI, die an AIRIS weiterarbeitet. Stand: 17.11.2026. Grundlage 
 
 ### Sicherheit
 
-- Rechte wie beim Dauerlauf mit Befehlen (`dauerlaufErlaubt`). Zusätzlich gibt es `sperren`: Bash-Befehle, die den Original-Datenordner oder den Original-Programmordner nennen, werden abgelehnt (`beruehrtGesperrt()`), ebenso Umwege über `~`, `$HOME`/`%USERPROFILE%`/`$env:`, `..`, Befehls-Ersetzung (`$(…)`, Backticks) und das Anlegen von Links. Der eigene Klon-Ordner ist ausgenommen. Das ist eine Textprüfung und keine echte Abschottung des Test-Agenten; abgeschottet ist unter Linux die Kopie selbst (Container). Ein noch stärkerer Schritt wäre, dem Test-Agenten Bash ganz zu nehmen oder ihn selbst im Container laufen zu lassen.
+- Der Test-Agent hat **keine Shell** (kein Bash/PowerShell, keine Programmstarts). Python oder Node könnten jede Textsperre umgehen. Erlaubt sind nur die `mcp__pruefstand__`-Werkzeuge, TodoWrite und Skill sowie Datei-Werkzeuge (Read/Glob/Grep/Write/Edit) **nur im eigenen Klon-Ordner**. Lesen ist dabei nicht automatisch freigegeben. Regeln: `pruefstandWerkzeugSperre()` in `pruefstandLogik.ts`, angewendet in `session.ts` (`unbeaufsichtigt: 'pruefstand'`).
+- Dokumente, die die Kopie erzeugt, landen in ihrem eigenen Datenordner, nicht in deinem Dokumente-Ordner (`dokumentOrdner()`). Der Agent prüft sie über `klon_api GET /api/datei?pfad=…`.
+- „Entfernen“ löscht nur Ordner bekannter, beendeter Läufe mit gültiger Id (Schutz gegen Pfad-Tricks).
 - Die Kopie (`AIRIS_KLON=1`):
   - sucht keine Updates und installiert keine (`update.ts`)
   - startet keine eigenen Ollama-Helfer-Instanzen (`hardware.ts`)
@@ -63,7 +65,7 @@ Für die nächste KI, die an AIRIS weiterarbeitet. Stand: 17.11.2026. Grundlage 
 
 - **Ollama und GPU sind geteilt.** Lädt die Kopie ein anderes Modell (Chat-Variante) als der Test-Agent, entlädt `nurDiesesModell()` das jeweils andere. Das funktioniert, kostet aber Zeit. Der Bericht weist darauf hin.
 - **Windows:** Es gibt keinen Container, nur den isolierten Klon (eigener Ordner, Daten und Port). Eine echte VM (Windows Sandbox) bräuchte Windows Pro und Admin-Rechte und wurde bewusst nicht umgesetzt.
-- **Lesen:** Der Test-Agent darf Dateien lesen (Read/Grep), also theoretisch auch Dateien des Originals. Schreiben ist nur im Arbeitsordner erlaubt.
+- **Prüftiefe:** Weil der Test-Agent keine Shell hat, kann er erzeugte Dateien nur über die API der Kopie prüfen (Existenz, Typ, Größe), nicht inhaltlich mit Python. Idee: ein eigenes Werkzeug `klon_datei_lesen`, das Text aus DOCX/PDF der Kopie zieht.
 - **Oberfläche:** Der Agent bedient die Kopie über API und WebSocket, nicht über die Oberfläche (keine Screenshots). Idee für später: die Oberfläche der Kopie im Browser öffnen und Bildschirmfotos mit einem Seh-Modell beurteilen.
 - **Strg+K:** Die Befehlspalette gibt es nur im Code-Fenster. Der Prüfstand ist deshalb über Einstellungen und Chat erreichbar, nicht über Strg+K.
 
@@ -72,17 +74,17 @@ Für die nächste KI, die an AIRIS weiterarbeitet. Stand: 17.11.2026. Grundlage 
 | Datei | Änderung |
 |---|---|
 | `agent-host/src/pruefstand.ts` | **neu:** Kopie, Start, Container, Test-Runden, MCP-Werkzeuge, Bericht, Stopp |
-| `agent-host/src/pruefstandLogik.ts` | **neu:** reine Logik (Quelle, Pfade, bwrap-Argumente, Befunde, Prompt, Bericht, Pfadsperre) |
+| `agent-host/src/pruefstandLogik.ts` | **neu:** reine Logik (Quelle, Pfade, bwrap-Argumente, Befunde, Prompt, Bericht, Rechte des Test-Agenten) |
 | `agent-host/src/prozessbaum.ts` | **neu:** `baumBeenden()` (Windows `taskkill /T`, sonst Prozessgruppe mit SIGTERM, danach SIGKILL) |
 | `agent-host/src/protocol.ts` | `pruefstandListe/Start/Stopp/Entfernen`, Server-Nachricht `pruefstaende`, Typen `Pruefstand` und `PruefPhase` |
 | `agent-host/src/server.ts` | Verdrahtung (Runner mit `katalogModell`), WS-Fälle, `/api/info` meldet `klon`, beim Beenden werden alle Kopien gestoppt |
-| `agent-host/src/session.ts` | `run()` nimmt zusätzliche MCP-Server (`mcp`) und Pfadsperren (`sperren`) an |
+| `agent-host/src/session.ts` | `run()` nimmt zusätzliche MCP-Server (`mcp`) an; neuer Modus `unbeaufsichtigt: 'pruefstand'` (keine Shell, Dateien nur im Klon-Ordner) |
 | `agent-host/src/chatWerkzeuge.ts` | Chat-Werkzeuge `pruefstand_starten`, `pruefstand_stoppen`, `pruefstand_status` |
 | `agent-host/src/prozesse.ts`, `kid.ts` | Prozesse werden jetzt plattformgerecht beendet (Linux-Fehler behoben) |
-| `agent-host/src/update.ts`, `hardware.ts` | Verhalten in der Kopie (keine Updates, keine Helfer-Instanzen) |
+| `agent-host/src/update.ts`, `hardware.ts`, `dokumente.ts` | Verhalten in der Kopie (keine Updates, keine Helfer-Instanzen, Dokumente im eigenen Datenordner) |
 | `ui/src/settings/Pruefstand.tsx` | **neu:** Bereich in den Einstellungen (Start, Anhalten, Fortschritt, Befunde, Berichte öffnen) |
 | `ui/src/settings/EinstellungenTab.tsx` | Abschnitt „Prüfstand“ |
-| `ui/src/lib/pruefstand.test.ts` | **neu:** 16 Tests |
+| `ui/src/lib/pruefstand.test.ts` | **neu:** 15 Tests |
 | `.github/workflows/windows.yml` | **neu:** Windows-Setup in CI bauen, signieren, Rauchtest, ans Release hängen (Rust-Action auf festen Commit gepinnt) |
 | `scripts/release.mjs` | `gh` plattformunabhängig, Option `--nur-veroeffentlichen`, `Cargo.lock` wird mitgezogen |
 | `CLAUDE.md`, `docs/CHANGELOG-0.12.md` | Übersicht und diese Übergabe |
@@ -90,7 +92,7 @@ Für die nächste KI, die an AIRIS weiterarbeitet. Stand: 17.11.2026. Grundlage 
 ## Prüfungen
 
 - `agent-host`: `tsc --noEmit` ohne Fehler.
-- `ui`: `tsc --noEmit` ohne Fehler, `vitest` mit **170 von 170 Tests grün**, davon 16 neu für den Prüfstand.
+- `ui`: `tsc --noEmit` ohne Fehler, `vitest` mit **169 von 169 Tests grün**, davon 15 neu für den Prüfstand.
 - **Ende-zu-Ende auf dem Mac** (Entwicklungsmodus, ohne Ollama; ein Test-Runner ersetzt das Sprachmodell und ruft die echten Werkzeuge auf):
   - Kopie angelegt und auf eigenem Port gestartet.
   - `klon_api /api/info` meldet `klon: true`, `/api/update/pruefen` sagt „keine Updates“, ein verschachtelter Prüfstand wird abgelehnt.

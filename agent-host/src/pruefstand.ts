@@ -26,7 +26,7 @@ import { fortschrittFertig } from './dauerlaufLogik.js';
 /** Läuft dieses AIRIS selbst als Klon? Dann keine Updates und keine verschachtelten Prüfstände. */
 export const IST_KLON = process.env.AIRIS_KLON === '1';
 
-type Runner = (o: { key: string; cwd: string; text: string; effort: Aufwand; modell?: string; mcp: ReturnType<typeof createSdkMcpServer>; sperren: string[] }) => Promise<{ text: string; fehler?: string; modell?: string }>;
+type Runner = (o: { key: string; cwd: string; text: string; effort: Aufwand; modell?: string; mcp: ReturnType<typeof createSdkMcpServer> }) => Promise<{ text: string; fehler?: string; modell?: string }>;
 type Stopper = (key: string) => void;
 
 const ORDNER = join(DATA_DIR, 'pruefstand');
@@ -159,6 +159,7 @@ export function pruefstandStarten(o: { auftrag: string; stunden: number; effort?
 }
 
 export function pruefstandStoppen(id: string) {
+  if (IST_KLON) return;
   const p = liste.find((x) => x.id === id);
   if (!p || !p.laeuft) return;
   p.stopp = true;
@@ -168,8 +169,13 @@ export function pruefstandStoppen(id: string) {
 }
 
 export function pruefstandEntfernen(id: string) {
-  liste = liste.filter((x) => x.id !== id || x.laeuft);
-  void rm(join(ORDNER, id), { recursive: true, force: true }).catch(() => {});
+  // Nur bekannte, beendete Läufe; Id streng prüfen, damit nie ein fremder Ordner gelöscht wird
+  if (!/^[a-f0-9]{8}$/.test(id)) return;
+  const p = liste.find((x) => x.id === id);
+  if (!p || p.laeuft) return;
+  liste = liste.filter((x) => x.id !== id);
+  const ziel = resolve(ORDNER, id);
+  if (dirname(ziel) === resolve(ORDNER)) void rm(ziel, { recursive: true, force: true }).catch(() => {});
   speichern();
 }
 
@@ -284,7 +290,7 @@ async function ablauf(p: Pruefstand) {
       const notizDatei = join(arbeit, NOTIZ_DATEI);
       const notizen = existsSync(notizDatei) ? readFileSync(notizDatei, 'utf8') : null;
       const r = await runner({
-        key: `pruef-${p.id}-${p.runde}`, cwd: arbeit, effort: p.effort, modell: p.modell, mcp, sperren: [DATA_DIR, q.wurzel],
+        key: `pruef-${p.id}-${p.runde}`, cwd: arbeit, effort: p.effort, modell: p.modell, mcp,
         text: pruefRundenPrompt({ auftrag: p.auftrag, runde: p.runde, bis: p.bis, notizen, port: p.port!, container: !!p.container, befunde: p.befunde.length }),
       });
       if (r.modell) lz.modell = r.modell;

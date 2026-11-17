@@ -9,6 +9,8 @@ import { dokumentDateiname, type DokumentTyp } from './dokumenteLogik.js';
 
 /** Zielordner: Dokumente/AIRIS (Windows „Documents“, Linux „Dokumente“ oder „Documents“). */
 export function dokumentOrdner(): string {
+  // Prüfstand-Kopie: Dokumente bleiben in ihrem eigenen Datenordner (nie im echten Dokumente-Ordner des Nutzers)
+  if (process.env.AIRIS_KLON === '1') { const k = join(DATA_DIR, 'dokumente'); mkdirSync(k, { recursive: true }); return k; }
   const basis = ['Documents', 'Dokumente'].map((d) => join(homedir(), d)).find(existsSync) ?? homedir();
   const ordner = join(basis, 'AIRIS');
   try { mkdirSync(ordner, { recursive: true }); return ordner; } catch {
