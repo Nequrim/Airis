@@ -63,13 +63,18 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         shell: bash
         run: |
+          # Repo liegt auf D:, das Benutzerprofil auf C: – Tauri kann Ressourcen nicht über Laufwerke hinweg auflösen
+          # („resource path /Users\\runneradmin\\airis-stage\\sidecar doesn't exist“). Darum Stage/Target/Cache auch auf D:.
+          export RUSTUP_HOME="${RUSTUP_HOME:-$USERPROFILE\\.rustup}" CARGO_HOME="${CARGO_HOME:-$USERPROFILE\\.cargo}"
+          mkdir -p /d/airis-home
+          export USERPROFILE='D:\airis-home' HOME=/d/airis-home
           node scripts/build.mjs
           ls -la release
 
       - name: Rauchtest (Backend startet unter Windows)
         shell: pwsh
         run: |
-          $stage = Join-Path $HOME 'airis-stage'
+          $stage = 'D:\airis-home\airis-stage'
           $env:AIRIS_TOKEN = 'rauchtest'; $env:AIRIS_PORT = '47999'
           $env:AIRIS_UI = Join-Path $stage 'ui'; $env:AIRIS_PYTHON = Join-Path $stage 'python\python.exe'
           $p = Start-Process -FilePath (Join-Path $stage 'sidecar\node.exe') -ArgumentList 'server.mjs' -WorkingDirectory (Join-Path $stage 'sidecar') -PassThru -RedirectStandardOutput backend.log -RedirectStandardError backend.err
