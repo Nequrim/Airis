@@ -197,3 +197,23 @@ describe('Onboard-Grafik', () => {
     expect(standardEinstellung({ gpus, ramGB: 32, kerne: 16, freiGB: 1, system: 'Linux' }).karten).toEqual([0]);
   });
 });
+
+import { bereinigeEinstellung } from '../../../agent-host/src/hardwareLogik';
+describe('Gespeicherte Kartenwahl aufräumen', () => {
+  const g = (index: number, hersteller: Gpu['hersteller'], name: string, vramMiB: number): Gpu => ({ index, name, hersteller, vramMiB });
+  const hw = { gpus: [g(0, 'intel', 'Intel HD Graphics 530', 0), ...[1, 2, 3, 4].map((i) => g(i, 'amd', 'AMD Radeon RX 580', 8192))], ramGB: 7, kerne: 4, freiGB: 100, system: 'Linux' };
+  it('Pop!_OS: alte Auswahl 0–4 mit Intel → nur die 4 RX 580', () => {
+    const e = bereinigeEinstellung({ karten: [0, 1, 2, 3, 4], modus: 'zusammen' }, hw);
+    expect(e.karten).toEqual([1, 2, 3, 4]);
+    expect(ollamaDienstUmgebung(planeInstanzen(e), e.modus).GGML_VK_VISIBLE_DEVICES).toBe('1,2,3,4');
+  });
+  it('abgezogene Karte fällt weg, bewusst abgewählte bleibt abgewählt', () => {
+    expect(bereinigeEinstellung({ karten: [1, 2, 7], modus: 'zusammen' }, hw).karten).toEqual([1, 2]);
+  });
+  it('nur Intel gewählt (keine eigene Karte in der Auswahl) bleibt erlaubt', () => {
+    expect(bereinigeEinstellung({ karten: [0], modus: 'zusammen' }, hw).karten).toEqual([0]);
+  });
+  it('nichts Gültiges → Standard', () => {
+    expect(bereinigeEinstellung({ karten: [9], modus: 'zusammen' }, hw).karten).toEqual([1, 2, 3, 4]);
+  });
+});

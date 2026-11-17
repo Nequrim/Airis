@@ -1,5 +1,16 @@
 # AIRIS 0.13.0 – Changelog und Übergabe
 
+## 0.13.1 – Alte Kartenwahl wird aufgeräumt (Pop!_OS)
+- Auf dem Pop!_OS-Server stand in `~/.airis/hardware.json` noch eine alte Auswahl `[0,1,2,3,4]` – mit der Intel-HD-530 (Vulkan 0). Eine gespeicherte Auswahl hatte Vorrang vor dem Standard, deshalb landete `GGML_VK_VISIBLE_DEVICES=0,1,2,3,4` in `zz-airis.conf`.
+- Neu: `hardwareLogik.bereinigeEinstellung()` (in `hardware.gpuEinstellung()`): Onboard-Grafik fällt weg, sobald eine eigene Karte gewählt ist; Karten, die es nicht mehr gibt, fallen weg; bleibt nichts übrig, gilt der Standard. 4 neue Tests (229/229).
+- Gemessen auf Pop!_OS mit 0.13.0, 4× RX 580 (die 4. Karte über Riser am x1-Slot, Gen2), Vulkan, FA + q8_0, 1 Platz – alles auf Vulkan 1–4, Intel ungenutzt:
+  | Modell | Laden | Ausgabe | GPU | Kontext |
+  |---|---|---|---|---|
+  | Qwen3.5 9B | 19 s | 23,6 tok/s | 100 % | 64k |
+  | Qwen3-Coder 30B-A3B | 50 s | 34,1 tok/s | 100 % | 32k |
+  | Qwen3.6 35B-A3B (Coding) | 68 s | 24,1 tok/s | 98 % (nur Token-Embeddings auf der CPU) | 32k |
+- Hinweis Pop!_OS: Platte 93 % voll; `gemma4:12b`/`lc-gemma4-12b` werden nicht mehr gebraucht. Alte `override.conf` (ctx 8192, `CUDA_VISIBLE_DEVICES=0,1`) liegt noch neben `zz-airis.conf` – stört nicht, Aufräumen braucht sudo.
+
 Für die nächste KI, die an AIRIS weiterarbeitet. Stand: 17.11.2026. Grundlage: 0.12.2 (siehe `docs/CHANGELOG-0.12.md`). Getestet auf dem Windows-PC (RTX 4070 Ti 12 GB, 7 GB vom Desktop belegt).
 
 ## KI nur auf der GPU

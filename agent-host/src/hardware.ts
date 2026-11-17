@@ -8,7 +8,7 @@ import { gpusAusSysfs, istKarte, kartenInPciReihenfolge, lspciNamen, vulkanGerae
 import { EventEmitter } from 'node:events';
 import { DATA_DIR, OLLAMA } from './env.js';
 import { WIN, LINUX } from './plattform.js';
-import { ollamaDienstUmgebung, planeInstanzen, sichtbareKarten, standardEinstellung, waehleInstanz, type Gpu, type GpuEinstellung, type Hardware } from './hardwareLogik.js';
+import { bereinigeEinstellung, ollamaDienstUmgebung, planeInstanzen, sichtbareKarten, standardEinstellung, waehleInstanz, type Gpu, type GpuEinstellung, type Hardware } from './hardwareLogik.js';
 
 export type { Gpu, GpuEinstellung, Hardware };
 export const hardwareEvents = new EventEmitter();
@@ -94,7 +94,9 @@ export const hardware = () => letzterScan;
 const DATEI = join(DATA_DIR, 'hardware.json');
 let einstellung: GpuEinstellung | null = (() => { try { return JSON.parse(readFileSync(DATEI, 'utf8')); } catch { return null; } })();
 export function gpuEinstellung(): GpuEinstellung {
-  return einstellung ?? (letzterScan ? standardEinstellung(letzterScan) : { karten: [0], modus: 'zusammen' });
+  if (!letzterScan) return einstellung ?? { karten: [0], modus: 'zusammen' };
+  // alte/abweichende Auswahl (z. B. Intel-Onboard aus 0.12) nicht blind übernehmen
+  return einstellung ? bereinigeEinstellung(einstellung, letzterScan) : standardEinstellung(letzterScan);
 }
 export async function setzeGpuEinstellung(e: GpuEinstellung) {
   einstellung = { karten: e.karten.length ? e.karten : [0], modus: e.modus, bildKarte: e.bildKarte };

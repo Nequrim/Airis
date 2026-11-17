@@ -22,6 +22,21 @@ export function standardEinstellung(hw: Hardware): GpuEinstellung {
   return { karten: (eigene.length ? eigene : hw.gpus).map((g) => g.index), modus: 'zusammen' };
 }
 
+/**
+ * Gespeicherte Auswahl aufräumen (z. B. aus älteren Versionen oder nach dem Umstecken):
+ * - Karten, die es nicht mehr gibt, fallen weg;
+ * - Onboard-Grafik fällt weg, solange auch eine eigene Karte gewählt ist (sie bremst „Zusammen“ aus).
+ * Bleibt nichts übrig, gilt der Standard.
+ */
+export function bereinigeEinstellung(e: GpuEinstellung, hw: Hardware): GpuEinstellung {
+  if (!hw.gpus.length) return e;
+  const da = new Map(hw.gpus.map((g) => [g.index, g]));
+  let karten = e.karten.filter((k) => da.has(k));
+  if (karten.some((k) => !istOnboard(da.get(k)!))) karten = karten.filter((k) => !istOnboard(da.get(k)!));
+  if (!karten.length) return standardEinstellung(hw);
+  return { ...e, karten, bildKarte: e.bildKarte != null && karten.includes(e.bildKarte) ? e.bildKarte : undefined };
+}
+
 export interface InstanzPlan {
   /** Karten, die das Haupt-Ollama (Port 11434) sehen darf */
   hauptKarten: number[];
