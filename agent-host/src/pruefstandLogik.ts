@@ -107,7 +107,7 @@ export const TESTPLAN = [
   'Selbsttest des Klons (WebSocket {"type":"selbsttest"}) – jede rote/gelbe Prüfung ist ein Befund.',
   'Grundfunktionen über die API: /api/info, /api/theme, /api/kid/status, /api/update/pruefen.',
   'Chat: kurze Fragen, Datum/Uhrzeit, ein Dokument erstellen lassen ({"type":"chatSenden",...}) – Antwortzeit, Inhalt, Fehler.',
-  'Dokumente: docx/pdf/xlsx erzeugen und die Datei prüfen (existiert, Größe, Inhalt mit python lesen).',
+  'Dokumente: docx/pdf/xlsx erzeugen lassen und die Datei mit klon_api GET /api/datei?pfad=… prüfen (existiert, Typ, Größe).',
   'Einstellungen, Hardware, Einrichtung, Modelle: Nachrichten abfragen und auf Widersprüche prüfen.',
   'Fehlerverhalten: unsinnige/fehlende Felder schicken – stürzt etwas ab? Steht etwas im Log (klon_log)?',
   'Bedienbarkeit: Was ist umständlich, was fehlt? → Verbesserungen und Ideen für neue Funktionen.',
