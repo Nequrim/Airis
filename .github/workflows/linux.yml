@@ -88,10 +88,13 @@ jobs:
       - name: Rauchtest (Backend startet unter Linux)
         run: |
           cd "$HOME/airis-stage/sidecar"
-          AIRIS_PORT=47999 AIRIS_UI="$HOME/airis-stage/ui" AIRIS_PYTHON="$HOME/airis-stage/python/bin/python3" AIRIS_SD_DIR="$HOME/airis-stage/sd" \
+          # /api/info ist geschützt – Testschlüssel setzen und mitschicken
+          AIRIS_TOKEN=rauchtest AIRIS_PORT=47999 AIRIS_UI="$HOME/airis-stage/ui" AIRIS_PYTHON="$HOME/airis-stage/python/bin/python3" AIRIS_SD_DIR="$HOME/airis-stage/sd" \
             ./node server.mjs > /tmp/backend.log 2>&1 &
-          for i in $(seq 1 30); do curl -sf http://127.0.0.1:47999/api/info && break; sleep 1; done
-          curl -sf http://127.0.0.1:47999/api/info | grep -q version || (cat /tmp/backend.log; exit 1)
+          for i in $(seq 1 60); do curl -sf -H "x-airis-token: rauchtest" http://127.0.0.1:47999/api/info && break; sleep 1; done
+          curl -sf -H "x-airis-token: rauchtest" http://127.0.0.1:47999/api/info | grep -q version || (cat /tmp/backend.log; exit 1)
+          # Claude-Programm (gepackt) muss sich entpacken lassen
+          test -s "$HOME/airis-stage/sidecar/claude.gz" && gunzip -t "$HOME/airis-stage/sidecar/claude.gz" && echo "claude.gz OK"
           "$HOME/airis-stage/python/bin/python3" -c "import numpy, PIL, docx; print('Python OK')"
           "$HOME/airis-stage/sd/sd-cli" --help | head -2
 
