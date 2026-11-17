@@ -120,16 +120,24 @@ async function unteragentLaufen(o: { modell: string; rolle: string; aufgabe: str
       { role: 'user', content: o.aufgabe },
     ];
     let text = '';
-    for (let runde = 0; runde < 6; runde++) {
+    let nachfragen = 0;
+    for (let runde = 0; runde < 7; runde++) {
+      const letzte = runde === 6;                       // letzte Runde: ohne Werkzeuge, nur noch zusammenfassen
       const r = await fetch(`${instanz.url}/api/chat`, {
         method: 'POST', signal: o.signal,
-        body: JSON.stringify({ model: o.modell, messages: nachrichten, stream: false, keep_alive: '30m', ...(kann.includes('thinking') ? { think: true } : {}), ...(kann.includes('tools') ? { tools: werkzeugeFuer(ctx) } : {}) }),
+        body: JSON.stringify({ model: o.modell, messages: nachrichten, stream: false, keep_alive: '30m', ...(kann.includes('thinking') ? { think: true } : {}), ...(kann.includes('tools') && !letzte ? { tools: werkzeugeFuer(ctx) } : {}) }),
       });
       if (!r.ok) throw new Error(`Ollama (${instanz.url}): ${r.status} ${await r.text().catch(() => '')}`.trim());
       const d = await r.json() as { message?: { content?: string; thinking?: string; tool_calls?: { function: { name: string; arguments: Record<string, any> } }[] } };
-      text = d.message?.content ?? '';
+      // Denk-Reste (<think>…</think>) gehören nicht ins Ergebnis
+      text = (d.message?.content ?? '').replace(/<think>[\s\S]*?<\/think>|<\/?think>/g, '').trim();
       const aufrufe = d.message?.tool_calls ?? [];
-      if (!aufrufe.length) break;
+      if (!aufrufe.length) {
+        if (text || nachfragen++ >= 1) break;
+        // nur gedacht, nichts geschrieben → einmal ausdrücklich um die Zusammenfassung bitten
+        nachrichten.push({ role: 'assistant', content: '' }, { role: 'user', content: 'Schreibe jetzt deine Zusammenfassung als normalen Text (keine Werkzeuge mehr).' });
+        continue;
+      }
       nachrichten.push({ role: 'assistant', content: text, tool_calls: aufrufe });
       for (const { function: f } of aufrufe) {
         const e = await fuehreAus(f.name, f.arguments ?? {}, ctx);
@@ -202,6 +210,9 @@ export async function chatSenden(
     },
   };
   const maxUnteragenten = KATALOG.chat[o.aufwand].unteragenten;
+  // Werkzeug-Auswahl nach Inhalt der letzten Nachrichten (Video/Anime nur, wenn es darum geht)
+  const gespraech = c.nachrichten.slice(-4).map((n) => n.text).join('\n');
+  let formatFehler = 0;
   let unteragentenBisher = 0;
   try {
     // Werkzeug-Schleife: höchstens 6 Runden (Modell → Werkzeug → Modell …)
@@ -211,11 +222,16 @@ export async function chatSenden(
         body: JSON.stringify({
           model: o.modell, messages: nachrichten, stream: true, keep_alive: '30m',
           ...(kann.includes('thinking') ? { think: denken } : {}),
-          ...(mitWerkzeugen ? { tools: werkzeugeFuer(ctx) } : {}),
+          ...(mitWerkzeugen ? { tools: werkzeugeFuer(ctx, gespraech) } : {}),
           ...(num_ctx ? { options: { num_ctx } } : {}),
         }),
       });
-      if (!r.ok || !r.body) throw new Error(`Ollama: ${r.status} ${await r.text().catch(() => '')}`.trim());
+      if (!r.ok || !r.body) {
+        const fehlertext = await r.text().catch(() => '');
+        // Modell hat einen Werkzeugaufruf im falschen Format erzeugt (Ollama-Parser) → einmal neu würfeln
+        if (r.status === 500 && /expected element type|tool call|parse|unexpected/i.test(fehlertext) && formatFehler++ < 2) { runde--; continue; }
+        throw new Error(`Ollama: ${r.status} ${fehlertext}`.trim());
+      }
       const dec = new TextDecoder();
       let puffer = '', text = '', gedacht = '';
       const aufrufe: { name: string; arguments: Record<string, any> }[] = [];

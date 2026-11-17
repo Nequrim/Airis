@@ -104,10 +104,21 @@ const UNTERAGENT = fn('unteragent', 'Startet einen Unteragenten (gleiches Modell
 /** Nur lesende Werkzeuge für Unteragenten. */
 const NUR_LESEN = new Set(['web_suche', 'webseite_lesen', 'datei_lesen', 'ordner_auflisten', 'video_info']);
 
-/** Werkzeuge für Haupt-Chat bzw. Unteragent (Unteragenten laut Katalog je Aufwand). */
-export function werkzeugeFuer(ctx: Pick<WerkzeugKontext, 'aufwand' | 'tiefe'>) {
+const GRUNDWERKZEUGE = new Set(['bild_erzeugen', 'web_suche', 'webseite_lesen', 'datei_lesen', 'ordner_auflisten', 'merken', 'vergessen']);
+const VIDEO = new Set(['video_erzeugen', 'video_bearbeiten', 'video_info', 'transkribieren']);
+const ANIME = new Set(['anime_erstellen', 'anime_stand', 'anime_stoppen', 'figur_trainieren', 'video_erzeugen']);
+const WILL_VIDEO = /video|clip|film|schneid|schnitt|kürz|kuerz|tiktok|reel|short|untertitel|subtit|transkri|mp4|webm|mov|gif|tempo|zeitlupe|musik unter|hochformat|querformat/i;
+const WILL_ANIME = /anime|manga|drehbuch|episode|figur|charakter|lora|trainier|serie|folge/i;
+
+/**
+ * Werkzeuge für Haupt-Chat bzw. Unteragent. Kleine Modelle verhaspeln sich bei sehr vielen Werkzeugen –
+ * deshalb nur die passenden: Grundwerkzeuge immer, Video/Anime je nach Gesprächsinhalt, Unteragenten laut Katalog.
+ */
+export function werkzeugeFuer(ctx: Pick<WerkzeugKontext, 'aufwand' | 'tiefe'>, gespraech = '') {
   if (ctx.tiefe > 0) return CHAT_WERKZEUGE.filter((w) => NUR_LESEN.has(w.function.name));
-  return KATALOG.chat[ctx.aufwand].unteragenten > 0 ? [...CHAT_WERKZEUGE, UNTERAGENT] : CHAT_WERKZEUGE;
+  const video = WILL_VIDEO.test(gespraech), anime = WILL_ANIME.test(gespraech);
+  const liste = CHAT_WERKZEUGE.filter((w) => GRUNDWERKZEUGE.has(w.function.name) || (video && VIDEO.has(w.function.name)) || (anime && ANIME.has(w.function.name)));
+  return KATALOG.chat[ctx.aufwand].unteragenten > 0 ? [...liste, UNTERAGENT] : liste;
 }
 
 const kurz = (s: string, n: number) => (s.length > n ? s.slice(0, n) + ' …[gekürzt]' : s);
