@@ -1,6 +1,7 @@
 // Ein Zug (User-Nachricht → Agent-Antwort) als query() mit resume. Rechte-Abfragen gehen an die UI.
 import { query, type Query, type PermissionResult } from '@anthropic-ai/claude-agent-sdk';
-import { readFileSync, existsSync } from 'node:fs';
+import { readFileSync, existsSync, realpathSync } from 'node:fs';
+import { resolve, dirname, join, basename } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { claudeEnv, TOOLS, LOCAL_PROMPT_APPEND, DATA_DIR } from './env.js';
 import { claudeProgramm } from './plattform.js';
@@ -30,9 +31,17 @@ function dauerlaufErlaubt(toolName: string, input: Record<string, unknown>, cwd:
   return { behavior: 'allow', updatedInput: input };
 }
 
+/** Echter Pfad (Links/Junctions aufgelöst); für neue Dateien der echte Elternordner + Name. */
+function echterPfad(pfad: string, cwd: string): string {
+  const abs = resolve(cwd, pfad);
+  try { return realpathSync(abs); } catch { /* Datei gibt es noch nicht */ }
+  try { return join(realpathSync(dirname(abs)), basename(abs)); } catch { return abs; }
+}
+
 /** Rechte des Prüfstand-Test-Agenten (Regeln in pruefstandLogik.ts: keine Shell, Dateien nur im Klon-Ordner). */
 function pruefstandErlaubt(toolName: string, input: Record<string, unknown>, cwd: string): PermissionResult {
-  const grund = pruefstandWerkzeugSperre(toolName, String(input.file_path ?? input.notebook_path ?? input.path ?? ''), cwd);
+  const roh = String(input.file_path ?? input.notebook_path ?? input.path ?? '');
+  const grund = pruefstandWerkzeugSperre(toolName, roh ? echterPfad(roh, cwd) : '', echterPfad(cwd, cwd));
   return grund ? { behavior: 'deny', message: grund } : { behavior: 'allow', updatedInput: input };
 }
 

@@ -21,8 +21,8 @@ Für die nächste KI, die an AIRIS weiterarbeitet. Stand: 17.11.2026. Grundlage 
 ### Ablauf (`agent-host/src/pruefstand.ts`)
 
 1. **Kopieren:** `quelleErmitteln()` erkennt die Quelle.
-   - Installierte App: der Ressourcen-Ordner (`sidecar/`, `ui/`, `kid/`, `python/`, `sd/`), komplett kopiert. Unter Linux werden `python/` und `sd/` als harte Links angelegt (`cp -al`).
-   - Entwicklung: Quellcode aus dem Repo; `agent-host/node_modules` wird nur verlinkt.
+   - Installierte App: der Ressourcen-Ordner (`sidecar/`, `ui/`, `kid/`, `python/`, `sd/`), komplett kopiert. Unter Linux werden `python/` und `sd/` mit `cp -a --reflink=auto` kopiert: auf btrfs/xfs sofort, sonst als normale Kopie. Bewusst keine harten Links, weil die Dateien mit dem Original teilen würden.
+   - Entwicklung: Quellcode aus dem Repo; `agent-host/node_modules` wird nur verlinkt und ist im Container schreibgeschützt (`--ro-bind`).
    - Ziel ist `~/.airis/pruefstand/<id>/app`. Vorher wird geprüft, ob mindestens 3 GB frei sind.
 2. **Daten:** `~/.airis/pruefstand/<id>/daten` bekommt **nur Einstellungen** (`EINSTELLUNGS_DATEIEN`: einstellungen, theme, hardware, einrichtung). Keine Chats, kein Gedächtnis, keine Galerie, keine Projekte, kein Token.
 3. **Starten:** Die Kopie läuft mit eigenem Port (frei gewählt), `AIRIS_HOME`, zufälligem `AIRIS_TOKEN` und `AIRIS_KLON=1`.
@@ -51,7 +51,7 @@ Für die nächste KI, die an AIRIS weiterarbeitet. Stand: 17.11.2026. Grundlage 
 
 ### Sicherheit
 
-- Der Test-Agent hat **keine Shell** (kein Bash/PowerShell, keine Programmstarts). Python oder Node könnten jede Textsperre umgehen. Erlaubt sind nur die `mcp__pruefstand__`-Werkzeuge, TodoWrite und Skill sowie Datei-Werkzeuge (Read/Glob/Grep/Write/Edit) **nur im eigenen Klon-Ordner**. Lesen ist dabei nicht automatisch freigegeben. Regeln: `pruefstandWerkzeugSperre()` in `pruefstandLogik.ts`, angewendet in `session.ts` (`unbeaufsichtigt: 'pruefstand'`).
+- Der Test-Agent hat **keine Shell** (kein Bash/PowerShell, keine Programmstarts). Python oder Node könnten jede Textsperre umgehen. Erlaubt sind nur die `mcp__pruefstand__`-Werkzeuge, TodoWrite und Skill sowie Datei-Werkzeuge: Lesen (Read/Glob/Grep) nur im eigenen Klon-Ordner, Schreiben (Write/Edit) **nur im Arbeitsordner** (`arbeit/`, nie in `app/` oder `daten/` der Kopie). Pfade werden vorher über `realpath` aufgelöst, damit Links nicht nach außen führen. Lesen ist dabei nicht automatisch freigegeben. Regeln: `pruefstandWerkzeugSperre()` in `pruefstandLogik.ts`, angewendet in `session.ts` (`unbeaufsichtigt: 'pruefstand'`).
 - Dokumente, die die Kopie erzeugt, landen in ihrem eigenen Datenordner, nicht in deinem Dokumente-Ordner (`dokumentOrdner()`). Der Agent prüft sie über `klon_api GET /api/datei?pfad=…`.
 - „Entfernen“ löscht nur Ordner bekannter, beendeter Läufe mit gültiger Id (Schutz gegen Pfad-Tricks).
 - Die Kopie (`AIRIS_KLON=1`):

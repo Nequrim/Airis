@@ -200,8 +200,9 @@ async function kopieren(p: Pruefstand, q: Quelle, ziel: string) {
     speichern();
     mkdirSync(dirname(nach), { recursive: true });
     if (t.art === 'link') { symlinkSync(von, nach, WIN ? 'junction' : 'dir'); continue; }
-    // Linux: große Laufzeiten (python, sd) als harte Links – schnell, gleicher Inhalt; Änderungen sind im Container ohnehin gesperrt
-    if (LINUX && /^(python|sd)$/.test(t.rel) && spawnSync('cp', ['-al', von, nach]).status === 0) continue;
+    // Linux: große Laufzeiten (python, sd) als echte Kopie – mit reflink (btrfs/xfs) blitzschnell, sonst normal kopiert.
+    // NIE harte Links: die würden Dateien mit dem Original teilen.
+    if (LINUX && /^(python|sd)$/.test(t.rel) && spawnSync('cp', ['-a', '--reflink=auto', von, nach]).status === 0) continue;
     await cp(von, nach, { recursive: true, dereference: false, verbatimSymlinks: true });
   }
 }
@@ -235,7 +236,9 @@ async function klonStarten(p: Pruefstand, q: Quelle, klonOrdner: string) {
   // Installierte App: das mitkopierte Node der Kopie nehmen (beim AppImage liegt das Original unter /tmp/.mount_…, das der Container ausblendet)
   const eigenesNode = join(app, 'sidecar', WIN ? 'node.exe' : 'node');
   const node = q.modus === 'installiert' && existsSync(eigenesNode) ? eigenesNode : process.execPath;
-  const b = startBefehl({ node, nodeArgs: q.modus === 'installiert' ? [] : process.execArgv, eintrag: join(app, q.eintrag), klonOrdner, bwrap });
+  // Verlinkte Teile (Entwicklung: node_modules) zeigen aufs Original → im Container nur lesbar
+  const nurLesen = q.teile.filter((t) => t.art === 'link').map((t) => join(app, t.rel));
+  const b = startBefehl({ node, nodeArgs: q.modus === 'installiert' ? [] : process.execArgv, eintrag: join(app, q.eintrag), klonOrdner, bwrap, nurLesen });
   p.container = b.container;
   const umgeleitet = (k: string) => umschreiben(process.env[k], q.wurzel, app);
   const env: NodeJS.ProcessEnv = {

@@ -59,7 +59,9 @@ describe('Prüfstand: Start (Linux-Container)', () => {
     expect(a).toContain('--tmpfs /tmp');
     expect(a).toContain('--unshare-pid');
     expect(a).toContain('--die-with-parent');
-    expect(a).not.toContain('--unshare-net');   // Ollama auf 127.0.0.1 muss erreichbar bleiben
+    expect(a).not.toContain('--unshare-net');
+    const mitLink = startBefehl({ node: 'n', nodeArgs: [], eintrag: 'e', klonOrdner: '/k', bwrap: 'b', nurLesen: ['/k/app/agent-host/node_modules'] }).argumente.join(' ');
+    expect(mitLink).toContain('--bind /k /k --ro-bind /k/app/agent-host/node_modules /k/app/agent-host/node_modules');   // Ollama auf 127.0.0.1 muss erreichbar bleiben
     expect(b.argumente.slice(-4)).toEqual(['/usr/bin/node', '--import', 'tsx', '/k/app/x.ts']);
   });
 });
@@ -101,6 +103,9 @@ describe('Prüfstand: Test-Agent', () => {
       expect(pruefstandWerkzeugSperre(w, '', cwd), w).toBeNull();
     expect(pruefstandWerkzeugSperre('Write', 'PRUEFSTAND-NOTIZEN.md', cwd)).toBeNull();
     expect(pruefstandWerkzeugSperre('Read', '/home/u/.airis/pruefstand/ab12/daten/einstellungen.json', cwd)).toBeNull();
+    // Schreiben nur im Arbeitsordner – nie in app/ (könnte über Links aufs Original zeigen) oder daten/
+    expect(pruefstandWerkzeugSperre('Write', '/home/u/.airis/pruefstand/ab12/app/python/lib/os.py', cwd)).toMatch(/Arbeitsordner/);
+    expect(pruefstandWerkzeugSperre('Edit', '/home/u/.airis/pruefstand/ab12/daten/einstellungen.json', cwd)).toMatch(/Arbeitsordner/);
     expect(pruefstandWerkzeugSperre('Glob', '', cwd)).toBeNull();
     expect(pruefstandWerkzeugSperre('Read', '/home/u/.airis/gedaechtnis.json', cwd)).toMatch(/Klon-Ordner/);
     expect(pruefstandWerkzeugSperre('Read', '../../token', cwd)).toMatch(/Klon-Ordner/);

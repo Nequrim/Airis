@@ -58,7 +58,7 @@ export function umschreiben(pfad: string | undefined, wurzel: string, klon: stri
  * nur der Klon-Ordner beschreibbar, eigenes /tmp, eigene Prozess-Ansicht, stirbt mit AIRIS.
  * Das Netz bleibt geteilt, damit Ollama (127.0.0.1:11434) erreichbar ist.
  */
-export function startBefehl(o: { node: string; nodeArgs: string[]; eintrag: string; klonOrdner: string; bwrap: string | null }): { programm: string; argumente: string[]; container: boolean } {
+export function startBefehl(o: { node: string; nodeArgs: string[]; eintrag: string; klonOrdner: string; bwrap: string | null; nurLesen?: string[] }): { programm: string; argumente: string[]; container: boolean } {
   const basis = [...o.nodeArgs, o.eintrag];
   if (!o.bwrap) return { programm: o.node, argumente: basis, container: false };
   return {
@@ -67,6 +67,8 @@ export function startBefehl(o: { node: string; nodeArgs: string[]; eintrag: stri
       '--ro-bind', '/', '/',
       '--dev', '/dev', '--proc', '/proc', '--tmpfs', '/tmp',
       '--bind', o.klonOrdner, o.klonOrdner,
+      // Teile, die aufs Original zeigen (Links), bleiben auch im Klon-Ordner schreibgeschützt
+      ...(o.nurLesen ?? []).flatMap((p) => ['--ro-bind', p, p]),
       '--unshare-pid', '--die-with-parent', '--new-session',
       '--chdir', o.klonOrdner,
       '--', o.node, ...basis,
@@ -204,7 +206,12 @@ export function fehlerZeilen(log: string[], max = 40): string {
  */
 export function pruefstandWerkzeugSperre(werkzeug: string, pfad: string, cwd: string): string | null {
   if (werkzeug.startsWith('mcp__pruefstand__') || werkzeug === 'TodoWrite' || werkzeug === 'Skill') return null;
-  if (/^(Read|Glob|Grep|Edit|Write|MultiEdit|NotebookEdit)$/.test(werkzeug)) {
+  // Schreiben nur im Arbeitsordner (nie in app/ oder daten/ der Kopie), Lesen im ganzen Klon-Ordner.
+  // pfad sollte bereits über realpath aufgelöst sein (Links!) – das macht session.ts.
+  if (/^(Edit|Write|MultiEdit|NotebookEdit)$/.test(werkzeug)) {
+    return imProjekt(pfad, cwd) ? null : 'Prüfstand: Schreiben nur im Arbeitsordner (Notizen). Die Kopie selbst wird nicht verändert.';
+  }
+  if (/^(Read|Glob|Grep)$/.test(werkzeug)) {
     const klon = cwd.replace(/[\\/]+[^\\/]+[\\/]*$/, '');
     return imProjekt(pfad, klon) ? null : 'Prüfstand: Nur Dateien im eigenen Klon-Ordner. Dokumente der Kopie mit mcp__pruefstand__klon_api GET /api/datei?pfad=… prüfen.';
   }
