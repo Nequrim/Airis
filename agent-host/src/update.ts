@@ -113,6 +113,8 @@ export async function installiere(): Promise<{ ok: true; version: string }> {
     if (!setup || !existsSync(join(ordner, setup + '.sig'))) throw new Error('Installer oder Signatur fehlt im Release.');
     const ok = pruefeSignatur(readFileSync(join(ordner, setup)), readFileSync(join(ordner, setup + '.sig'), 'utf8').trim(), oeffentlicherSchluessel());
     if (!ok) { rmSync(ordner, { recursive: true, force: true }); throw new Error('Signatur ungültig – Update wurde verworfen.'); }
+    // Version und Dateiname landen im Hilfsskript → nur harmlose Zeichen zulassen (keine Shell-/PowerShell-Einschleusung)
+    if (!/^\d+\.\d+\.\d+$/.test(info.neueste) || !/^[\w.-]+$/.test(setup) || !/^[\w.-]+$/.test(VERSION)) throw new Error('Ungültige Version oder ungültiger Dateiname im Release – Update abgebrochen.');
 
     const log = UPDATE_LOG;
     if (LINUX) {
