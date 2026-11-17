@@ -8,7 +8,7 @@ import { alleEinstellungen, untertitel } from './drehbuchLogik.js';
 import type { AnimeProjekt } from '../protocol.js';
 
 const TITEL_SEK = 3, ABSPANN_SEK = 4, FPS = 24;
-function ff(): string { const f = ffmpegExe(); if (!f) throw new Error('ffmpeg fehlt (Skills → Videoschnitt → ffmpeg installieren).'); return f; }
+function ff(): string { const f = ffmpegExe(); if (!f) throw new Error('ffmpeg fehlt (Einstellungen → Modelle & Downloads → ffmpeg).'); return f; }
 const probe = () => ff().replace(/ffmpeg(\.exe)?$/i, 'ffprobe$1');
 const lauf = (args: string[], cwd?: string) => execFileSync(ff(), ['-y', '-v', 'error', ...args], { windowsHide: true, cwd, maxBuffer: 50e6 });
 const hatTon = (f: string) => execFileSync(probe(), ['-v', 'error', '-select_streams', 'a', '-show_entries', 'stream=index', '-of', 'csv=p=0', f], { encoding: 'utf8', windowsHide: true }).trim().length > 0;

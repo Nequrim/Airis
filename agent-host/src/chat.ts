@@ -2,7 +2,7 @@
 // Verläufe liegen als JSON in ~/.airis/chats/<id>.json.
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { homedir, hostname, release, userInfo } from 'node:os';
+import { homedir, hostname, platform, release, userInfo } from 'node:os';
 import { DATA_DIR, OLLAMA } from './env.js';
 import { faehigkeiten, passenderKontext } from './system.js';
 import { fakten, automatischMerken } from './gedaechtnis.js';
@@ -13,6 +13,19 @@ import { parallelePlaetze } from './hardwareLogik.js';
 import { quellenZusatz } from './quellen.js';
 import type { Aufwand, ChatInfo, ChatKarte, ChatNachricht, ServerMsg } from './protocol.js';
 import { ERWACHSEN_SYSTEM } from './schutz.js';
+import { skillAnleitung, skillListe, skillsFuerText } from './skilltree.js';
+
+const SYSTEMNAME: Record<string, string> = { win32: 'Windows', linux: 'Linux', darwin: 'macOS' };
+
+/** Passende Skills automatisch mitgeben (im Hintergrund – das Modell muss sie nicht erst laden). */
+function skillZusatz(frage: string): string {
+  const teile = skillsFuerText(frage).slice(0, 2)
+    .map((id) => [id, skillAnleitung(id).replace(/^---[\s\S]*?---\s*/, '').slice(0, 3500)] as const)
+    .filter(([, t]) => t);
+  if (!teile.length) return '';
+  return ['Passendes Fachwissen für diese Anfrage (Werkzeuge daraus, die du nicht hast, gibt es nur im Code-Fenster – dann darauf hinweisen):',
+    ...teile.map(([id, t]) => `### Skill „${id}“\n${t}`)].join('\n\n');
+}
 
 const ORDNER = join(DATA_DIR, 'chats');
 mkdirSync(ORDNER, { recursive: true });
@@ -43,7 +56,7 @@ export function chatUmbenennen(id: string, titel: string) { const c = lies(id); 
 export function chatLoeschen(id: string) { rmSync(datei(id), { force: true }); }
 
 /** Systemprompt mit allem, was eine „schlaue“ Assistentin wissen sollte: Zeit, PC, Gedächtnis, Werkzeuge. */
-function systemPrompt(werkzeuge: boolean): string {
+function systemPrompt(werkzeuge: boolean, frage = ''): string {
   const jetzt = new Date();
   const datum = jetzt.toLocaleDateString('de-DE', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
   const uhr = jetzt.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
@@ -54,7 +67,7 @@ function systemPrompt(werkzeuge: boolean): string {
     'Antworte in der Sprache des Nutzers – kurz und direkt bei einfachen Fragen, gründlich und gut gegliedert bei komplexen (Markdown erlaubt, Code in ```-Blöcken).',
     'Wenn du nachdenkst, denke auf Deutsch.',
     `Heute ist ${datum}, es ist ${uhr} Uhr (${zone}).`,
-    `PC: ${hostname()}, Windows ${release()}, Benutzer ${userInfo().username}, Benutzerordner ${homedir()}.`,
+    `PC: ${hostname()}, ${SYSTEMNAME[platform()] ?? platform()} ${release()}, Benutzer ${userInfo().username}, Benutzerordner ${homedir()}.`,
     f.length ? `Was du über den Nutzer weißt:\n${f.map((x) => `- ${x.text}`).join('\n')}` : '',
     werkzeuge
       ? [
@@ -64,9 +77,11 @@ function systemPrompt(werkzeuge: boolean): string {
         '- Anime-Studio: aus einem Thema Drehbuch, Figuren, japanische Stimmen mit deutschen Untertiteln, Musik und fertigen Film (anime_erstellen → Nutzer klickt „Produzieren“; anime_stand, anime_stoppen, figur_trainieren).',
         '- Web (web_suche, webseite_lesen), Dateien/Ordner lesen, Fakten merken/vergessen.',
         '- Bei großen Aufgaben: zerlege sie und gib Teilaufgaben an Unteragenten (unteragent), wenn verfügbar – mehrere in einer Runde laufen auf mehreren Grafikkarten gleichzeitig.',
+        `- Fachwissen (Skills): Hole mit skill_laden die Anleitung, bevor du Spezialaufgaben planst oder erklärst. Verfügbar: ${skillListe().map((x) => x.id).join(', ')}.`,
         'Lange Aufträge (Anime-Produktion, Training, Videos über 1 min) startet der Nutzer selbst per Knopf – kündige sie nur an. Erfinde keine Fakten – suche lieber.',
       ].join('\n')
       : '',
+    werkzeuge ? skillZusatz(frage) : '',
   ].filter(Boolean).join('\n');
 }
 
@@ -177,7 +192,7 @@ export async function chatSenden(
   const letzteFrage = [...c.nachrichten].reverse().find((n) => n.rolle === 'user')?.text ?? '';
   const denken = kann.includes('thinking') && sollDenken(letzteFrage, o.aufwand);
   const mitWerkzeugen = kann.includes('tools');
-  const sys = systemPrompt(mitWerkzeugen);
+  const sys = systemPrompt(mitWerkzeugen, letzteFrage);
   const nachrichten: any[] = [
     { role: 'system', content: o.erwachsen ? `${sys}\n${ERWACHSEN_SYSTEM}` : sys },
     ...c.nachrichten.filter((n) => !n.fehler).map((n) => {

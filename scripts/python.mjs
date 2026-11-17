@@ -38,9 +38,19 @@ async function bereiteLinux() {
   return py;
 }
 
+/**
+ * Eingebettetes Windows-Python ignoriert wegen ._pth den Skriptordner – `python test.py` findet dann Nachbardateien
+ * (import noten) nicht. Diese .pth-Datei holt das normale Verhalten zurück: Skriptordner bzw. aktueller Ordner (-m/-c) zuerst.
+ */
+const SKRIPTORDNER_PTH = "import sys, os; a = sys.argv[0] if sys.argv else ''; sys.path.insert(0, '' if a in ('', '-c', '-m') else os.path.dirname(os.path.abspath(a)))\r\n";
+function skriptordnerPth() {
+  const site = join(py, 'Lib', 'site-packages');
+  if (existsSync(site)) writeFileSync(join(site, 'airis_skriptordner.pth'), SKRIPTORDNER_PTH);
+}
+
 export async function bereite() {
   if (process.platform !== 'win32') return bereiteLinux();
-  if (existsSync(marker) && readFileSync(marker, 'utf8') === PAKETE.join(',')) return py;
+  if (existsSync(marker) && readFileSync(marker, 'utf8') === PAKETE.join(',')) { skriptordnerPth(); return py; }
   mkdirSync(cache, { recursive: true });
 
   if (!existsSync(join(py, 'python.exe'))) {
@@ -66,6 +76,7 @@ export async function bereite() {
   const site = join(py, 'Lib', 'site-packages');
   mkdirSync(site, { recursive: true });
   run(`py -m pip install --disable-pip-version-check --no-warn-script-location --upgrade --target "${site}" --python-version 3.12 --platform win_amd64 --only-binary=:all: --implementation cp ${PAKETE.join(' ')}`);
+  skriptordnerPth();
   writeFileSync(marker, PAKETE.join(','));
   return py;
 }

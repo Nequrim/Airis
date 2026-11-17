@@ -57,7 +57,7 @@ function starte(): Promise<void> {
 export function vorlesenStoppen() { dienst?.kill(); dienst = null; bereit = null; }
 
 /** Referenzstimme je Sprache einmalig entwerfen (VoiceDesign) – danach klingt AIRIS immer gleich. */
-async function referenz(sprache: 'de' | 'ja' | 'en') {
+export async function referenz(sprache: 'de' | 'ja' | 'en') {
   const wav = join(DATA_DIR, 'stimmen', `airis-${sprache}.wav`);
   if (!existsSync(wav)) {
     mkdirSync(dirname(wav), { recursive: true });

@@ -24,8 +24,8 @@ export function BildKiBereich() {
   const inst = s.installation;
   return (
     <div className="space-y-3 text-sm">
-      <p className="klein">Lokale Bild-KI für den Coding-Agenten (Werkzeug „bild_erzeugen“): stable-diffusion.cpp (Vulkan) mit Z-Image-Turbo, Qwen3-4B als Text-Encoder und FLUX-VAE.
-        Download ca. {s.groesseGB} GB nach <code>{s.ordner}</code>. Während ein Bild entsteht, werden die Sprachmodelle kurz aus dem VRAM entladen.</p>
+      <p className="klein">Lokale Bild-KI für das Bilder-Fenster, den Chat und den Code-Agenten: stable-diffusion.cpp mit Z-Image Turbo (Grundpaket). FLUX.2 klein und SeedVR2 für die Stufen Hoch/Max lädst du unter Modelle &amp; Downloads.
+        Grundpaket ca. {s.groesseGB} GB in <code>{s.ordner}</code>. Während ein Bild entsteht, werden die Sprachmodelle kurz aus dem VRAM entladen.</p>
       {s.installiert ? <div className="text-ok">✓ Installiert und bereit</div> : (
         <div className="space-y-2">
           <div>Fehlt: {s.fehlend.join(', ')}</div>

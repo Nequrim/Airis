@@ -110,7 +110,7 @@ export function programmeText(suche?: string): string {
   const zeilen = l.slice(0, 80).map((p) => `- ${p.name}${p.version ? ' ' + p.version : ''}${p.exe ? ` → ${p.exe}` : ''}`);
   const hinweis: string[] = [];
   if (!unrealEditoren().length && (!suche || /unreal|ue/i.test(suche))) hinweis.push('Unreal Engine ist nicht installiert (Installation über den Epic Games Launcher, ~50 GB – der Nutzer muss das selbst tun).');
-  if (!godotExe() && (!suche || /godot/i.test(suche))) hinweis.push('Godot ist nicht installiert – der Nutzer kann es unter „Skills“ mit einem Klick laden (86 MB).');
+  if (!godotExe() && (!suche || /godot/i.test(suche))) hinweis.push('Godot ist nicht installiert – der Nutzer kann es unter Einstellungen → Modelle & Downloads mit einem Klick laden (86 MB).');
   return [...zeilen, ...(l.length > 80 ? [`… und ${l.length - 80} weitere (genauer suchen)`] : []), ...hinweis].join('\n');
 }
 
@@ -160,7 +160,7 @@ export async function unityAusfuehren(a: { projekt: string; methode?: string; sk
 /** Godot ohne Fenster: GDScript ausführen (extends SceneTree / MainLoop) oder Projekt exportieren. */
 export async function godotAusfuehren(a: { projekt: string; skript?: string; skript_datei?: string; export_preset?: string; ausgabe?: string }, cwd: string) {
   const exe = godotExe();
-  if (!exe) return { ok: false, text: 'Godot ist nicht installiert. Der Nutzer kann es unter „Skills“ mit einem Klick laden (86 MB).' };
+  if (!exe) return { ok: false, text: 'Godot ist nicht installiert. Der Nutzer kann es unter Einstellungen → Modelle & Downloads mit einem Klick laden (86 MB).' };
   const projekt = resolve(cwd, a.projekt);
   mkdirSync(projekt, { recursive: true });
   if (!existsSync(join(projekt, 'project.godot'))) writeFileSync(join(projekt, 'project.godot'), `config_version=5\n\n[application]\nconfig/name="${basename(projekt)}"\n`);

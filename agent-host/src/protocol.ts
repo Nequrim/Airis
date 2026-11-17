@@ -86,6 +86,7 @@ export type ClientMsg =
   | { type: 'bildSerie'; prompt: string; anzahl: number; breite: number; hoehe: number; schritte?: number; seed?: number; startbild?: string; staerke?: number; team?: 'schnell' | 'team' | 'beste'; anime?: boolean; aufwand?: Aufwand; herkunft?: string; auftragId?: string }
   | { type: 'bildLoeschen'; datei: string }
   | { type: 'imOrdnerZeigen'; pfad: string }
+  | { type: 'dateiOeffnen'; pfad: string }
   | { type: 'artefakte' }
   | { type: 'dateiWaehlen'; zweck: string; nurBilder?: boolean }
   // v0.4: 18+-Modus, Video

@@ -10,7 +10,7 @@ import { ffmpegExe, ffprobeExe, PYLIB, WHISPER_MODELLE, installiert } from './we
 import { ffmpegArgumente } from './befehlLogik.js';
 
 const kurz = (s: string, n = 5000) => (s.length > n ? `…\n${s.slice(-n)}` : s);
-const FEHLT = 'ffmpeg ist noch nicht installiert. Der Nutzer kann es unter „Skills“ installieren.';
+const FEHLT = 'ffmpeg ist noch nicht installiert. Der Nutzer kann es unter Einstellungen → Modelle & Downloads installieren.';
 
 function lauf(exe: string, args: string[], cwd: string, ms = 30 * 60_000, env?: Record<string, string>): Promise<{ code: number; aus: string }> {
   return new Promise((ok) => {
@@ -97,7 +97,7 @@ print("SPRACHE", info.language)
 `;
 
 export async function transkribieren(datei: string, sprache: string | undefined, cwd: string, ausgabe = 'untertitel.srt') {
-  if (!installiert('whisper')) return { ok: false, text: 'Die Spracherkennung (faster-whisper) ist noch nicht installiert. Der Nutzer kann sie unter „Skills“ installieren.' };
+  if (!installiert('whisper')) return { ok: false, text: 'Die Spracherkennung (faster-whisper) ist noch nicht installiert. Der Nutzer kann sie unter Einstellungen → Modelle & Downloads installieren.' };
   const d = resolve(cwd, datei); if (!existsSync(d)) return { ok: false, text: `Datei nicht gefunden: ${d}` };
   const ff = ffmpegExe(); if (!ff) return { ok: false, text: FEHLT };
   const ziel = resolve(cwd, ausgabe.endsWith('.srt') ? ausgabe : `${ausgabe}.srt`);
@@ -119,7 +119,7 @@ ${kurz(a.aus, 1500)}` };
 
 /** Diktat: kurze Sprachaufnahme (webm/ogg/wav) → Text. Nutzt dieselbe Spracherkennung wie die Untertitel. */
 export async function diktat(audio: Buffer, sprache?: string): Promise<{ ok: boolean; text: string }> {
-  if (!installiert('whisper') || !ffmpegExe()) return { ok: false, text: 'Für Diktat werden ffmpeg und die Spracherkennung gebraucht – unter „Skills“ installieren.' };
+  if (!installiert('whisper') || !ffmpegExe()) return { ok: false, text: 'Für Diktat werden ffmpeg und die Spracherkennung gebraucht – unter Einstellungen → Modelle & Downloads installieren.' };
   const dir = mkdtempSync(join(tmpdir(), 'airis-diktat-'));
   try {
     writeFileSync(join(dir, 'aufnahme.webm'), audio);

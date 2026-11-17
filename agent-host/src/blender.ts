@@ -14,7 +14,7 @@ const ohneRauschen = (s: string) => s.replace(/\u001b\[[0-9;]*m/g, '').split(/\r
 
 function blender(args: string[], ms = 15 * 60_000): Promise<{ ok: boolean; text: string }> {
   const exe = blenderExe();
-  if (!exe) return Promise.resolve({ ok: false, text: 'Blender ist noch nicht installiert. Der Nutzer kann es unter „Skills“ installieren (Blender 5.3, ~430 MB).' });
+  if (!exe) return Promise.resolve({ ok: false, text: 'Blender ist noch nicht installiert. Der Nutzer kann es unter Einstellungen → Modelle & Downloads installieren (Blender 5.3, ~430 MB).' });
   return new Promise((ok) => {
     const p = spawn(exe, ['--factory-startup', '--python-exit-code', '1', ...args], { windowsHide: true });
     let aus = '';

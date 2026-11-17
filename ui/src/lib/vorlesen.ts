@@ -18,8 +18,18 @@ function weiter() {
   if (spielt || !schlange.length || !stand.id) return;
   const a = new Audio(dateiUrl(schlange.shift()!));
   spielt = a;
-  a.onended = a.onerror = () => { spielt = null; if (!schlange.length && stand.status === 'fertig') setze({ id: null, status: '' }); weiter(); };
-  void a.play().catch(() => { spielt = null; weiter(); });
+  let wache: number | undefined;
+  const ende = () => {
+    if (spielt !== a) return;
+    clearTimeout(wache); spielt = null;
+    if (!schlange.length && stand.status === 'fertig') setze({ id: null, status: '' });
+    weiter();
+  };
+  a.onended = a.onerror = ende;
+  // Sicherheitsnetz: bleibt „ended“ aus (z. B. ohne Audiogerät), gilt der Satz nach seiner Länge + 3 s als fertig –
+  // sonst hinge der Knopf auf „Vorlesen stoppen“ fest.
+  a.onloadedmetadata = () => { clearTimeout(wache); wache = window.setTimeout(ende, ((Number.isFinite(a.duration) ? a.duration : 20) + 3) * 1000); };
+  void a.play().catch(ende);
 }
 
 function systemStimme(text: string) {

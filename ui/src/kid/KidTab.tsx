@@ -74,11 +74,15 @@ export function KidTab({ sichtbar }: { sichtbar: boolean }) {
     }
   }, [fuegeHinzu]);
 
+  // Nur EIN Abfrage-Takt: useAvatar liefert bei jedem Rendern ein neues Objekt, damit auch eine neue
+  // aktualisieren-Funktion – hinge der Effekt daran, liefe die Abfrage in einer Endlosschleife (0.10: hunderte pro Sekunde).
+  const aktualisierenRef = useRef(aktualisieren);
+  aktualisierenRef.current = aktualisieren;
   useEffect(() => {
-    void aktualisieren();
-    const t = window.setInterval(() => { if (!document.hidden) void aktualisieren(); }, 2000);
+    void aktualisierenRef.current();
+    const t = window.setInterval(() => { if (!document.hidden) void aktualisierenRef.current(); }, 2000);
     return () => clearInterval(t);
-  }, [aktualisieren]);
+  }, []);
 
   useEffect(() => { try { localStorage.setItem('kid.sub', sub); } catch { /* egal */ } }, [sub]);
 

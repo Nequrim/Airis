@@ -1,9 +1,10 @@
 // Hardware-Scan (GPUs, RAM, CPU, Speicher) und Verwaltung mehrerer GPUs:
 // „Zusammen“ = ein Ollama über alle Karten, „Verteilen“ = je Karte ein eigenes Ollama (Unteragenten/Jury/Bild-KI parallel).
 import { execFile, spawn, type ChildProcess } from 'node:child_process';
-import { existsSync, readFileSync, writeFileSync, statfsSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, realpathSync, writeFileSync, statfsSync } from 'node:fs';
 import { cpus, homedir, totalmem } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
+import { gpusAusSysfs, istKarte, lspciNamen, vulkanGeraete, type SysfsKarte, type VulkanGeraet } from './einrichtungLogik.js';
 import { EventEmitter } from 'node:events';
 import { DATA_DIR, OLLAMA } from './env.js';
 import { WIN, LINUX } from './plattform.js';
@@ -26,26 +27,34 @@ async function nvidiaKarten(): Promise<Gpu[]> {
   }).filter((g) => Number.isFinite(g.index));
 }
 
-/** Vulkan-Geräte (Linux/AMD, auch Windows) – Reihenfolge = GGML_VK_VISIBLE_DEVICES-Index. */
-async function vulkanKarten(): Promise<Gpu[]> {
-  const out = await befehl('vulkaninfo', ['--summary']);
-  const karten: Gpu[] = [];
-  for (const [, idx, text] of out.matchAll(/^GPU(\d+):\s*$([\s\S]*?)(?=^GPU\d+:|(?![\s\S]))/gm)) {
-    const name = /deviceName\s*=\s*(.+)/.exec(text ?? '')?.[1]?.trim() ?? `GPU ${idx}`;
-    const typ = /deviceType\s*=\s*(\S+)/.exec(text ?? '')?.[1] ?? '';
-    if (/CPU/i.test(typ)) continue;                          // llvmpipe (Software) überspringen
-    karten.push({ index: Number(idx), name, vramMiB: 0, hersteller: hersteller(name), treiber: /driverInfo\s*=\s*(.+)/.exec(text ?? '')?.[1]?.trim() });
+const hatBefehl = (b: string) => new Promise<boolean>((ok) => execFile('which', [b], { windowsHide: true }, (e) => ok(!e)));
+
+// Linux: Karten aus sysfs lesen (weckt schlafende Karten nicht). lspci und vulkaninfo höchstens einmal pro Prozess –
+// ein Vulkan-Aufruf weckt alle Karten, und leerlaufende RX 580 ohne Bildschirm können danach beim Runtime-Suspend abstürzen.
+let lspciCache: Map<string, string> | undefined;
+let vulkanCache: VulkanGeraet[] | undefined;
+let vulkanVersucht = false;
+async function linuxKarten(): Promise<Gpu[]> {
+  const karten: SysfsKarte[] = [];
+  let eintraege: string[] = [];
+  try { eintraege = readdirSync('/sys/class/drm').filter(istKarte); } catch { /* kein DRM */ }
+  for (const karte of eintraege) {
+    const dev = `/sys/class/drm/${karte}/device`;
+    let vendor: string;
+    try { vendor = readFileSync(`${dev}/vendor`, 'utf8'); } catch { continue; }   // z. B. simpledrm ohne PCI-Gerät
+    let slot: string | undefined, vramBytes: number | undefined;
+    try { slot = basename(realpathSync(dev)); } catch { /* egal */ }
+    try { vramBytes = Number(readFileSync(`${dev}/mem_info_vram_total`, 'utf8')); } catch { /* nur amdgpu */ }
+    karten.push({ karte, vendor, slot, vramBytes });
   }
-  // VRAM aus sysfs (amdgpu) bzw. lspci-Reihenfolge – Vulkan --summary nennt ihn nicht
-  if (LINUX) {
-    const amd: number[] = [];
-    for (let c = 0; c < 16; c++) {
-      try { amd.push(Math.round(Number(readFileSync(`/sys/class/drm/card${c}/device/mem_info_vram_total`, 'utf8')) / 1048576)); } catch { /* keine Karte */ }
-    }
-    let a = 0;
-    for (const k of karten) if (k.hersteller === 'amd' && amd[a] != null) k.vramMiB = amd[a++];
+  if (!karten.length) return [];
+  if (!lspciCache) lspciCache = (await hatBefehl('lspci')) ? lspciNamen(await befehl('lspci', ['-mm', '-D'])) : new Map();
+  if (!vulkanVersucht && (await hatBefehl('vulkaninfo'))) {
+    vulkanVersucht = true;
+    const g = vulkanGeraete(await befehl('vulkaninfo', ['--summary']), hersteller);
+    if (g.length) vulkanCache = g;
   }
-  return karten;
+  return gpusAusSysfs(karten, lspciCache, vulkanCache);
 }
 
 async function windowsKarten(): Promise<Gpu[]> {
@@ -62,7 +71,7 @@ export async function scanne(): Promise<Hardware> {
   const nv = await nvidiaKarten();
   let gpus: Gpu[];
   if (nv.length) gpus = nv;                                  // NVIDIA: genaue Werte (VRAM, Treiber)
-  else if (LINUX) gpus = await vulkanKarten();
+  else if (LINUX) gpus = await linuxKarten();
   else gpus = WIN ? await windowsKarten() : [];
   let freiGB = 0;
   try { const s = statfsSync(homedir()); freiGB = Math.round((s.bavail * s.bsize) / 1e9); } catch { /* egal */ }

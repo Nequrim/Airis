@@ -10,9 +10,9 @@ import { airisTools } from './tools.js';
 import type { Aufwand, PermissionMode, ServerMsg } from './protocol.js';
 import { merkeArtefakte } from './galerie.js';
 import { ERWACHSEN_SYSTEM } from './schutz.js';
-import { fuerSitzung, zugAuswerten } from './skilltree.js';
+import { fuerSitzung } from './skilltree.js';
 import { werkzeugPfade } from './werkzeuge.js';
-import { skillHinweis, type WerkzeugAufruf } from './skilltreeLogik.js';
+import { skillHinweis } from './skilltreeLogik.js';
 import { befehlGefaehrlich, imProjekt } from './dauerlaufLogik.js';
 
 /** Rechte im Dauerlauf mit Befehlen (niemand kann Rückfragen beantworten). */
@@ -78,7 +78,7 @@ export class SessionManager {
     if (!this.running.has(key)) await nurDiesesModell(opts.model);
     if (this.running.has(key)) { this.send({ type: 'error', message: 'Es läuft bereits eine Anfrage in diesem Chat.' }); return { text: '', fehler: 'läuft bereits' }; }
     const abort = new AbortController();
-    // Skill-Tree: nur freie + aktive Skills (und ihre Werkzeuge) geben – kleine Modelle nicht überfordern
+    // Alle Skills sind immer aktiv; die KI lädt den passenden mit dem Skill-Werkzeug (Hinweis bei Stichwörtern)
     const sk = fuerSitzung(opts.nurAeste);
     // Unteragenten selbstständig: ab Aufwand „Mittel“ laut Katalog (Erkunder, Tester, Prüfer)
     const mitUnteragenten = KATALOG.code[opts.effort ?? 'mittel'].unteragenten > 0;
@@ -91,7 +91,7 @@ export class SessionManager {
         resume: opts.resume,
         permissionMode: opts.mode,
         allowedTools: [...READ_ONLY, ...LESEND],
-        tools: [...TOOLS, ...(sk.skills.length ? ['Skill'] : []), ...(sk.werkzeuge.has('Agent') || mitUnteragenten ? ['Agent'] : [])],
+        tools: [...TOOLS, 'Skill', ...(sk.werkzeuge.has('Agent') || mitUnteragenten ? ['Agent'] : [])],
         ...(mitUnteragenten ? { agents: UNTERAGENTEN as unknown as Record<string, { description: string; prompt: string; tools?: string[]; model?: 'inherit' }> } : {}),
         skills: sk.skills,
         strictMcpConfig: true,
@@ -121,20 +121,16 @@ ${ERWACHSEN_SYSTEM}` : LOCAL_PROMPT_APPEND },
     this.running.set(key, { q, abort });
     let error: string | undefined;
     let ergebnisText = '';
-    const aufrufe: WerkzeugAufruf[] = [];
-    let erfolgreich = false;
     try {
       for await (const msg of q) {
         merkeArtefakte(opts.cwd, msg);
-        if (msg.type === 'assistant') for (const b of (msg.message?.content ?? []) as any[]) if (b?.type === 'tool_use') aufrufe.push({ name: b.name, input: b.input });
-        if (msg.type === 'result') { erfolgreich = msg.subtype === 'success' && !(msg as any).is_error; ergebnisText = String((msg as any).result ?? ''); }
+        if (msg.type === 'result') { ergebnisText = String((msg as any).result ?? ''); }
         this.send({ type: 'sdk', key, msg });
       }
     } catch (e) {
       error = abort.signal.aborted ? undefined : String((e as Error)?.message ?? e);
     } finally {
       this.running.delete(key);
-      try { zugAuswerten(aufrufe, erfolgreich && !error); } catch { /* XP ist Nebensache */ }
       for (const [id, p] of this.pending) if (p.key === key) { this.pending.delete(id); this.send({ type: 'permissionCancelled', id }); }
       this.send({ type: 'turnEnd', key, error });
     }
@@ -164,7 +160,8 @@ ${ERWACHSEN_SYSTEM}` : LOCAL_PROMPT_APPEND },
     if (decision === 'deny') return p.resolve({ behavior: 'deny', message: message || 'Der Nutzer hat diese Aktion abgelehnt.' });
     if (decision === 'allowSession') {
       if (!this.allowed.has(p.key)) this.allowed.set(p.key, new Set());
-      this.allowed.get(p.key)!.add(p.toolName);
+      // Dateiänderungen gehören zusammen: wer Edit freigibt, will auch Write/MultiEdit nicht einzeln bestätigen
+      for (const t of EDIT_TOOLS.has(p.toolName) ? EDIT_TOOLS : [p.toolName]) this.allowed.get(p.key)!.add(t);
     }
     p.resolve({ behavior: 'allow', updatedInput: p.input });
   }

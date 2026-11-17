@@ -10,7 +10,7 @@ import { einstellungen, setzeErwachsen, setzeKontext, einstellungsEvents, modell
 import { AUTO, waehleMitFehlend } from './modellwahl.js';
 import type { Aufwand } from './protocol.js';
 import { lorasListe, loraHinzufuegen, loraAendern, loraLoeschen, loraEvents } from './loras.js';
-import { skillBaum, setzeSkill, skillAnleitung, skillEvents } from './skilltree.js';
+import { skillBaum, skillAnleitung, skillEvents } from './skilltree.js';
 import { installiere as werkzeugInstallieren, werkzeugStaende, werkzeugEvents, werkzeugAbbrechen } from './werkzeuge.js';
 import { diktat } from './video.js';
 import { selbsttest } from './selbsttest.js';
@@ -38,7 +38,8 @@ import { SessionManager } from './session.js';
 import { listModels, variantenPruefen, status, warmup, getProjects, setProjects, pickFolder, pickFile } from './system.js';
 import type { ClientMsg, ServerMsg } from './protocol.js';
 import { liveEvents } from './blender.js';
-import { zeigeImOrdner } from './plattform.js';
+import { oeffneDatei, zeigeImOrdner } from './plattform.js';
+import { dokumentOrdner } from './dokumente.js';
 import { teamEvents, type TeamStand } from './team/ablauf.js';
 import { animeEvents, projekteListe, projektAnlegen, drehbuchErstellen, drehbuchSpeichern, produzieren, produktionStoppen, projektLoeschen } from './anime/produktion.js';
 import { pruefeDrehbuch } from './anime/drehbuchLogik.js';
@@ -181,7 +182,7 @@ function sucheDateien(cwd: string, query: string): string[] {
 /** Bild-/Dateivorschau: nur Dateien innerhalb registrierter Projekte oder ~/.airis. */
 function erlaubteDatei(pfad: string): string | null {
   const p = resolve(pfad);
-  const basen = [...getProjects(), DATA_DIR].map((b) => resolve(b).toLowerCase() + sep);
+  const basen = [...getProjects(), DATA_DIR, dokumentOrdner()].map((b) => resolve(b).toLowerCase() + sep);
   return basen.some((b) => p.toLowerCase().startsWith(b)) && existsSync(p) && statSync(p).isFile() ? p : null;
 }
 
@@ -214,7 +215,6 @@ let baumTimer: NodeJS.Timeout | undefined;
 const baumMelden = () => { clearTimeout(baumTimer); baumTimer = setTimeout(() => broadcast(baumNachricht()), 200); };
 skillEvents.on('aenderung', baumMelden);
 werkzeugEvents.on('aenderung', baumMelden);
-skillEvents.on('xp', (x: { xp: { id: string; name: string; n: number }[]; aufstiege: { id: string; name: string; stufe: number }[]; neuFrei: { id: string; name: string }[] }) => broadcast({ type: 'skillXp', ...x }));
 auftragEvents.on('aenderung', () => broadcast({ type: 'auftraege', liste: auftraege() }));
 /** Katalog-Modell für Fenster + Aufwand; fehlt es, wird es sofort im Hintergrund geladen (Ersatzmodell bis dahin). */
 async function katalogModell(fenster: 'chat' | 'code', aufwand: Aufwand, gewaehlt: string = AUTO): Promise<string> {
@@ -351,7 +351,7 @@ wss.on('connection', (ws) => {
         case 'pullAbbrechen': pullAbbrechen(m.tag); return;
         case 'alles18Laden': void ladeAlles18(); return;
         case 'skillBaum': return reply(baumNachricht());
-        case 'skillSetzen': setzeSkill(m.id, m); return;
+        case 'skillSetzen': return;
         case 'skillAnleitung': return reply({ type: 'skillAnleitung', id: m.id, text: skillAnleitung(m.id) });
         case 'werkzeugInstallieren': void werkzeugInstallieren(m.werkzeug); return;
         case 'werkzeugAbbrechen': werkzeugAbbrechen(m.werkzeug); return;
@@ -370,6 +370,11 @@ wss.on('connection', (ws) => {
         case 'imOrdnerZeigen': {
           const f = erlaubteDatei(m.pfad);
           if (f) zeigeImOrdner(f);
+          return;
+        }
+        case 'dateiOeffnen': {
+          const f = erlaubteDatei(m.pfad);
+          if (f) oeffneDatei(f);
           return;
         }
         case 'dateiWaehlen': {

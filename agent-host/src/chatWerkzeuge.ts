@@ -11,6 +11,9 @@ import { ffmpegAusfuehren, transkribieren, videoInfo } from './video.js';
 import { schnittArgumente, ENDUNG, type SchnittAktion } from './videoRezepte.js';
 import { projektAnlegen, drehbuchErstellen, projektLaden, projekteListe, produktionStoppen } from './anime/produktion.js';
 import { KATALOG } from './katalog.js';
+import { skillAnleitung, skillListe } from './skilltree.js';
+import { dokumentErstellen } from './dokumente.js';
+import { dokumentTyp, DOKUMENT_TYPEN } from './dokumenteLogik.js';
 import type { Aufwand, ChatKarte } from './protocol.js';
 
 export interface WerkzeugErgebnis { text: string; bild?: string; ok: boolean; info: string; karte?: ChatKarte }
@@ -94,6 +97,15 @@ export const CHAT_WERKZEUGE = [
   fn('vergessen', 'Löscht gemerkte Fakten, die den Suchtext enthalten.', {
     suche: { type: 'string', description: 'Suchtext' },
   }, ['suche']),
+  fn('dokument_erstellen', 'Erstellt eine Datei im Ordner Dokumente/AIRIS: Word (docx), PDF, Excel (xlsx), PowerPoint (pptx), Markdown, Text, CSV oder HTML. Inhalt als Markdown (# Überschriften, - Listen, **fett**, | Tabellen |); bei pptx ist jede ## Überschrift eine Folie, bei xlsx/csv eine Markdown-Tabelle.', {
+    typ: { type: 'string', description: 'Dateityp', enum: [...DOKUMENT_TYPEN] },
+    dateiname: { type: 'string', description: 'Dateiname ohne Pfad, z. B. "Lebenslauf Max Muster"' },
+    titel: { type: 'string', description: 'Titel im Dokument (optional)' },
+    inhalt: { type: 'string', description: 'Vollständiger Inhalt als Markdown' },
+  }, ['typ', 'dateiname', 'inhalt']),
+  fn('skill_laden', 'Lädt das Fachwissen (Anleitung mit Rezepten) eines AIRIS-Skills, z. B. blender, dokumente, tabellen, godot, schnitt, recherche. Vor Spezialaufgaben benutzen.', {
+    name: { type: 'string', description: 'Skill-Name, z. B. "dokumente"' },
+  }, ['name']),
 ];
 
 const UNTERAGENT = fn('unteragent', 'Startet einen Unteragenten (gleiches Modell, eigene Unterhaltung) für eine abgegrenzte Teilaufgabe, z. B. Recherche zu einem Teilthema, Dateien durchsehen, Gegenprüfen. Liefert nur dessen Zusammenfassung. Mehrere Unteragenten in derselben Runde laufen auf mehreren Grafikkarten gleichzeitig.', {
@@ -102,9 +114,9 @@ const UNTERAGENT = fn('unteragent', 'Startet einen Unteragenten (gleiches Modell
 }, ['rolle', 'aufgabe']);
 
 /** Nur lesende Werkzeuge für Unteragenten. */
-const NUR_LESEN = new Set(['web_suche', 'webseite_lesen', 'datei_lesen', 'ordner_auflisten', 'video_info']);
+const NUR_LESEN = new Set(['web_suche', 'webseite_lesen', 'datei_lesen', 'ordner_auflisten', 'video_info', 'skill_laden']);
 
-const GRUNDWERKZEUGE = new Set(['bild_erzeugen', 'web_suche', 'webseite_lesen', 'datei_lesen', 'ordner_auflisten', 'merken', 'vergessen']);
+const GRUNDWERKZEUGE = new Set(['dokument_erstellen', 'bild_erzeugen', 'web_suche', 'webseite_lesen', 'datei_lesen', 'ordner_auflisten', 'merken', 'vergessen', 'skill_laden']);
 const VIDEO = new Set(['video_erzeugen', 'video_bearbeiten', 'video_info', 'transkribieren']);
 const ANIME = new Set(['anime_erstellen', 'anime_stand', 'anime_stoppen', 'figur_trainieren', 'video_erzeugen']);
 const WILL_VIDEO = /video|clip|film|schneid|schnitt|kürz|kuerz|tiktok|reel|short|untertitel|subtit|transkri|mp4|webm|mov|gif|tempo|zeitlupe|musik unter|hochformat|querformat/i;
@@ -294,6 +306,20 @@ export async function fuehreAus(name: string, args: Record<string, any>, ctx: We
         const ergebnis = await ctx.unteragent(rolle, aufgabe, karteId);
         const karte: ChatKarte = { id: karteId, art: 'unteragent', rolle, aufgabe, ergebnis: kurz(ergebnis, 4000) };
         return { ok: true, info: `Unteragent „${rolle}“ fertig`, karte, text: `Ergebnis des Unteragenten „${rolle}“:\n${kurz(ergebnis, 8000)}` };
+      }
+      case 'dokument_erstellen': {
+        const typ = dokumentTyp(String(args.typ ?? ''));
+        if (!typ) return { ok: false, info: 'Unbekannter Dateityp', text: `Unbekannter Typ. Erlaubt: ${DOKUMENT_TYPEN.join(', ')}` };
+        const datei = await dokumentErstellen(typ, String(args.dateiname ?? ''), String(args.inhalt ?? ''), String(args.titel ?? ''));
+        const name = basename(datei);
+        return { ok: true, info: `📄 ${name} erstellt`, karte: { id: `dok-${randomUUID().slice(0, 8)}`, art: 'datei', titel: name, datei },
+          text: `Die Datei ${name} wurde gespeichert (${datei}). Der Nutzer sieht eine Karte mit „Öffnen“ und „Im Ordner zeigen“. Sage kurz, was drinsteht.` };
+      }
+      case 'skill_laden': {
+        const id = String(args.name ?? '').trim().toLowerCase();
+        const text = skillAnleitung(id);
+        if (!text) return { ok: false, info: `Skill „${id}“ nicht gefunden`, text: `Diesen Skill gibt es nicht. Verfügbar: ${skillListe().map((s) => s.id).join(', ')}` };
+        return { ok: true, info: `📘 Skill „${id}“ geladen`, text: kurz(text.replace(/^---[\s\S]*?---\s*/, ''), 12000) };
       }
       case 'merken': { const t = merke(String(args.fakt ?? '')); return { ok: true, info: t, text: t }; }
       case 'vergessen': { const t = vergiss(String(args.suche ?? '')); return { ok: true, info: t, text: t }; }

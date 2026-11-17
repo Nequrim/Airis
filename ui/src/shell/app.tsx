@@ -9,7 +9,7 @@ export type Modus = 'chat' | 'code' | 'bilder';
 const MODI_GUELTIG: Modus[] = ['chat', 'code', 'bilder'];
 /** Gespeicherter Modus aus älteren Versionen (Schnitt/Anime gibt es nicht mehr – läuft jetzt über den Chat) → Chat. */
 export const gueltigerModus = (m: unknown): Modus => (MODI_GUELTIG.includes(m as Modus) ? (m as Modus) : 'chat');
-export type Bereich = 'kid' | 'vorschau' | 'einstellungen' | 'artefakte' | 'skills' | null;
+export type Bereich = 'kid' | 'vorschau' | 'einstellungen' | 'artefakte' | null;
 /** Etwas, das in das Eingabefeld eines Modus übernommen werden soll (z. B. Bild aus der Galerie). */
 export interface Einfuegen { ziel: 'chat' | 'code' | 'bilder'; text?: string; bild?: string; n: number }
 
@@ -106,10 +106,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
         case 'artefakte': setArtefakte(m.liste); break;
         case 'loras': setLoras(m.loras); setLoraFehler(''); break;
         case 'skillBaum': setSkills(m.skills); setAeste(m.aeste); setEigeneSkills(m.eigene); setWerkzeuge(m.werkzeuge); break;
-        case 'skillXp':
-          for (const a of m.aufstiege) ui.toast(`⭐ Skill „${a.name}“ ist jetzt Stufe ${a.stufe}!`);
-          for (const f of m.neuFrei) ui.toast(`🔓 Neuer Skill freigeschaltet: ${f.name}`);
-          break;
         case 'loraFehler': setLoraFehler(m.fehler); break;
         case 'einstellungen': setEinst(m.einstellungen); setPulls(m.pulls); if (m.alles18) setAlles18(m.alles18); if (Object.keys(m.modelle18).length) setModelle18(m.modelle18); break;
         case 'turnEnd': if (projektRef.current) socket.send({ type: 'listSessions', cwd: projektRef.current }); break;

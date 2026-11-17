@@ -5,7 +5,6 @@ import CodeTab, { Palette, type PaletteEintrag } from './App';
 import { ChatTab } from './chat/ChatTab';
 import { BilderTab } from './bilder/BilderTab';
 import { Einrichtung } from './einrichtung/Einrichtung';
-import { SkillTree } from './skills/SkillTree';
 import { KidTab } from './kid/KidTab';
 import { VorschauTab } from './vorschau/VorschauTab';
 import { EinstellungenTab } from './settings/EinstellungenTab';
@@ -55,7 +54,6 @@ function Huelle() {
       if (/^[1-3]$/.test(t)) { e.preventDefault(); app.setModus(MODI[+t - 1].id); }
       if (t === '4') { e.preventDefault(); app.setBereich(app.bereich === 'kid' ? null : 'kid'); }
       if (t === '5') { e.preventDefault(); app.setBereich(app.bereich === 'vorschau' ? null : 'vorschau'); }
-      if (t === '7') { e.preventDefault(); app.setBereich(app.bereich === 'skills' ? null : 'skills'); }
       if (t === 'n') { e.preventDefault(); if (app.modus === 'chat') app.setChatAktiv(neuerSchluessel('c')); if (app.modus === 'code') app.setCodeAktiv(neuerSchluessel()); app.setModus(app.modus); }
       if (t === 'f' && !(e.target as HTMLElement)?.closest?.('input, textarea')) { e.preventDefault(); setSuche(true); }
       if (t === 'b') { e.preventDefault(); app.setSeitenleiste(!app.seitenleiste); }
@@ -104,7 +102,6 @@ function Huelle() {
           <div className={`absolute inset-0 ${bereich === 'kid' ? '' : 'hidden'}`}><KidTab sichtbar={bereich === 'kid'} /></div>
           <div className={`absolute inset-0 ${bereich === 'vorschau' ? '' : 'hidden'}`}><VorschauTab sichtbar={bereich === 'vorschau'} /></div>
           <div className={`absolute inset-0 ${bereich === 'einstellungen' ? '' : 'hidden'}`}><EinstellungenTab /></div>
-          {bereich === 'skills' && <div className="absolute inset-0"><SkillTree /></div>}
           {bereich === 'artefakte' && <div className="absolute inset-0"><Artefakte /></div>}
         </main>
       </div>

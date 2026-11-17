@@ -46,6 +46,12 @@ export function zeigeImOrdner(datei: string) {
   else execFile('xdg-open', [existsSync(datei) && !datei.endsWith('/') ? dirname(datei) : datei], () => {});
 }
 
+/** Datei mit dem Standardprogramm öffnen (Word, PDF-Anzeige …). */
+export function oeffneDatei(datei: string) {
+  if (WIN) execFile('cmd.exe', ['/c', 'start', '""', datei], { windowsHide: true }, () => {});
+  else execFile('xdg-open', [datei], () => {});
+}
+
 const hat = (cmd: string) => { try { execFileSync('which', [cmd], { stdio: 'ignore' }); return true; } catch { return false; } };
 
 /** Ordner- bzw. Dateiauswahl unter Linux (zenity oder kdialog). */

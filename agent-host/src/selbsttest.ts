@@ -73,9 +73,9 @@ export async function selbsttest(): Promise<Pruefung[]> {
 
   // Werkzeuge, Bild-KI, KID
   const w = werkzeugStaende();
-  add('Blender', w.blender.installiert ? true : 'info', w.blender.installiert ? 'installiert' : 'nicht installiert (Skills → Blender)');
-  add('ffmpeg', w.ffmpeg.installiert ? true : 'info', w.ffmpeg.installiert ? 'installiert' : 'nicht installiert (Skills → ffmpeg)');
-  add('Spracherkennung', w.whisper.installiert ? true : 'info', w.whisper.installiert ? 'faster-whisper installiert' : 'nicht installiert (Skills → Spracherkennung)');
+  add('Blender', w.blender.installiert ? true : 'info', w.blender.installiert ? 'installiert' : 'nicht installiert (Einstellungen → Downloads)');
+  add('ffmpeg', w.ffmpeg.installiert ? true : 'info', w.ffmpeg.installiert ? 'installiert' : 'nicht installiert (Einstellungen → Downloads)');
+  add('Spracherkennung', w.whisper.installiert ? true : 'info', w.whisper.installiert ? 'faster-whisper installiert' : 'nicht installiert (Einstellungen → Downloads)');
   const b = bildStatus();
   add('Bild-KI', b.installiert ? true : 'info', b.installiert ? `bereit${b.video.installiert ? ' · Video-KI bereit' : ''}` : 'nicht installiert (Bilder-Tab)');
   const k = kidStatus();

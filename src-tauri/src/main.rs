@@ -72,7 +72,25 @@ fn urlencode(s: &str) -> String {
         .collect()
 }
 
+/// Linux: ohne grafische Sitzung (z. B. über SSH) würde GTK beim Start mit einer Panik abbrechen –
+/// stattdessen klar melden und mit Code 1 beenden. Außerdem den DMABUF-Renderer von WebKitGTK abschalten
+/// (schwarze/leere Fenster mit AMD/Mesa und mehreren Karten).
+#[cfg(target_os = "linux")]
+fn linux_vorbereiten() {
+    let gesetzt = |k: &str| std::env::var_os(k).map_or(false, |v| !v.is_empty());
+    if !gesetzt("DISPLAY") && !gesetzt("WAYLAND_DISPLAY") {
+        eprintln!("AIRIS braucht den Desktop – bitte direkt am PC starten, nicht über SSH.");
+        std::process::exit(1);
+    }
+    if std::env::var_os("WEBKIT_DISABLE_DMABUF_RENDERER").is_none() {
+        std::env::set_var("WEBKIT_DISABLE_DMABUF_RENDERER", "1");
+    }
+}
+
 fn main() {
+    #[cfg(target_os = "linux")]
+    linux_vorbereiten();
+
     let mut builder = tauri::Builder::default().plugin(tauri_plugin_process::init());
     // Updater nur, wenn der Build eine Updater-Konfiguration (Schlüssel + GitHub-Endpunkt) enthält
     let ctx = tauri::generate_context!();

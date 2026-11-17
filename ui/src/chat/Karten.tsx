@@ -97,6 +97,22 @@ function BestaetigenKarte({ k, chatId }: { k: Extract<ChatKarte, { art: 'bestaet
   );
 }
 
+function DateiKarte({ k }: { k: Extract<ChatKarte, { art: 'datei' }> }) {
+  const endung = k.datei.split('.').pop()?.toLowerCase() ?? '';
+  const symbol = ({ docx: '📝', pdf: '📕', xlsx: '📊', csv: '📊', pptx: '📽️', html: '🌐', md: '📄', txt: '📄' } as Record<string, string>)[endung] ?? '📄';
+  return (
+    <div className="rounded-2xl border border-line bg-panel max-w-xl px-3 py-2.5 flex items-center gap-3">
+      <span className="text-2xl leading-none">{symbol}</span>
+      <div className="min-w-0 flex-1">
+        <div className="text-sm font-medium truncate">{k.titel}</div>
+        <div className="klein truncate" title={k.datei}>{k.datei}</div>
+      </div>
+      <button className="chip" onClick={() => socket.send({ type: 'dateiOeffnen', pfad: k.datei })}>Öffnen</button>
+      <button className="chip" onClick={() => socket.send({ type: 'imOrdnerZeigen', pfad: k.datei })}>Im Ordner zeigen</button>
+    </div>
+  );
+}
+
 export function Karten({ liste, chatId }: { liste?: ChatKarte[]; chatId: string }) {
   if (!liste?.length) return null;
   return (
@@ -105,7 +121,7 @@ export function Karten({ liste, chatId }: { liste?: ChatKarte[]; chatId: string 
         : k.art === 'anime' ? <AnimeKarte key={k.id} projektId={k.projektId} />
         : k.art === 'unteragent' ? <UnteragentKarte key={k.id} k={k} />
         : k.art === 'bestaetigen' ? <BestaetigenKarte key={k.id} k={k} chatId={chatId} />
-        : <div key={k.id} className="klein">📄 {k.titel}: {k.datei}</div>)}
+        : <DateiKarte key={k.id} k={k} />)}
     </div>
   );
 }

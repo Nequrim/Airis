@@ -93,7 +93,7 @@ export async function teamBild(o: { wunsch: string; modus: TeamModus; breite: nu
 /** Größte Cliplänge je Modell auf 12 GB (Sekunden). Wird nach der Messung in Phase A angepasst. */
 export const MAX_CLIP_SEK: Record<VideoModell, number> = { ltx: 8, wan5b: 5, s2v: 5 };
 
-function ff(): string { const f = ffmpegExe(); if (!f) throw new Error('Für Videos wird ffmpeg gebraucht (Skills → Videoschnitt → ffmpeg installieren).'); return f; }
+function ff(): string { const f = ffmpegExe(); if (!f) throw new Error('Für Videos wird ffmpeg gebraucht (Einstellungen → Modelle & Downloads → ffmpeg).'); return f; }
 
 /** Einzelbilder eines Clips für die Jury (gleichmäßig verteilt) und das letzte Bild für den nächsten Abschnitt. */
 function bilderAus(video: string, anzahl: number, ordner: string): { bilder: string[]; letztes: string } {

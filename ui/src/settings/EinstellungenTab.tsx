@@ -34,9 +34,9 @@ const ABSCHNITTE: Abschnitt[] = [
   { id: 'info', titel: 'Über AIRIS', icon: 'ℹ️', inhalt: <div className="text-sm space-y-1">
     <p>Coding-Agent: Claude Code (Agent SDK) mit lokalen Modellen über Ollama – komplett offline.</p>
     <p>AIRIS-KID: lernende KI mit eigenem Gehirn, Avatar, Kamera und Regeln.</p>
-    <p>Skills: Skill-Tree mit Blender-3D, Videoschnitt, Dokumenten und mehr (Seitenleiste → Skills).</p>
+    <p>Skills: 45 Fachgebiete (Blender-3D, Videoschnitt, Dokumente, Spiele …) sind immer aktiv – die KI nutzt sie in Chat und Code automatisch.</p>
     <p>Anime, Videoschnitt, Training und Vorlesen laufen über den Chat – einfach sagen, was du möchtest.</p>
-    <p className="klein">Tastenkürzel: Strg+1–3 Chat/Code/Bilder · Strg+4 KID · Strg+5 Vorschau · Strg+7 Skills · Strg+K Befehle · Strg+F Suchen · Shift+Tab Rechte-Modus · Esc stoppen</p>
+    <p className="klein">Tastenkürzel: Strg+1–3 Chat/Code/Bilder · Strg+4 KID · Strg+5 Vorschau · Strg+K Befehle · Strg+F Suchen · Shift+Tab Rechte-Modus · Esc stoppen</p>
   </div> },
 ];
 

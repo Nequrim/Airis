@@ -2,7 +2,8 @@
 // mit Zustimmung des Nutzers ein (jeder Schritt per Knopf; Systemänderungen unter Linux über pkexec mit eigenem Passwortdialog).
 import { EventEmitter } from 'node:events';
 import { execFile, spawn } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, renameSync, writeFileSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { DATA_DIR, OLLAMA } from './env.js';
 import { WIN, LINUX } from './plattform.js';
@@ -18,6 +19,8 @@ import { modellVorschlag, sichtbareKarten } from './hardwareLogik.js';
 import { ALLE_SPRACHMODELLE, downloadGb } from './katalog.js';
 import { ollamaUmgebung, variantenPruefen } from './system.js';
 import type { EinrichtungPunkt, EinrichtungStand } from './protocol.js';
+import { referenz } from './vorlesen.js';
+import { altGefunden, aptBefehl, aptUnbekannt, aufraeumPlan, GRUB_DATEI, pkexecHindernis, POLKIT_AGENT_MUSTER, runpmEingetragen, runpmSkript, runpmZustand, vulkanOk } from './einrichtungLogik.js';
 
 export const einrichtungEvents = new EventEmitter();
 const MERKER = join(DATA_DIR, 'einrichtung.json');
@@ -37,10 +40,21 @@ const hatBefehl = (b: string) => new Promise<boolean>((ok) => execFile(WIN ? 'wh
 const laufend = new Map<string, { text: string; fehler?: string }>();
 let befehle: Record<string, boolean> = {};
 
+const ausgabe = (exe: string, args: string[]) => new Promise<string>((ok) => execFile(exe, args, { timeout: 15_000, windowsHide: true, env: { ...process.env, LC_ALL: 'C' } }, (_e, out) => ok(String(out ?? ''))));
+const lies = (datei: string): string | null => { try { return readFileSync(datei, 'utf8'); } catch { return null; } };
+
+/** Läuft ein grafischer polkit-Agent? (nur für SSH-Sitzungen gefragt) */
+const polkitAgent = () => new Promise<boolean>((ok) => execFile('pgrep', ['-f', POLKIT_AGENT_MUSTER.source], { windowsHide: true }, (e) => ok(!e)));
+
 /** Linux: Root-Befehle über pkexec (grafischer Passwortdialog – das Passwort gibt der Nutzer selbst ein). */
-function alsRoot(skript: string): Promise<void> {
+async function alsRoot(skript: string): Promise<void> {
+  const env = process.env;
+  const ssh = env.SSH_CONNECTION || env.SSH_TTY || env.SSH_CLIENT;
+  const hindernis = pkexecHindernis({ display: env.DISPLAY, wayland: env.WAYLAND_DISPLAY, ssh, polkitAgent: ssh ? await polkitAgent() : true });
+  if (hindernis) throw new Error(hindernis);
   return new Promise((ok, fehler) => {
-    const p = spawn('pkexec', ['sh', '-c', skript], { stdio: ['ignore', 'pipe', 'pipe'] });
+    // stdin geschlossen und eigene Sitzung: pkexec fällt so nie auf eine Passwortabfrage im Terminal zurück
+    const p = spawn('pkexec', ['sh', '-c', skript], { stdio: ['ignore', 'pipe', 'pipe'], detached: true });
     let aus = '';
     p.stdout.on('data', (d) => { aus = (aus + d).slice(-4000); }); p.stderr.on('data', (d) => { aus = (aus + d).slice(-4000); });
     p.on('error', fehler);
@@ -54,6 +68,26 @@ export function ollamaOverride(): string {
   const env = { OLLAMA_VULKAN: '1', OLLAMA_FLASH_ATTENTION: '1', OLLAMA_KV_CACHE_TYPE: 'q8_0', ...(p.hauptKarten.length ? sichtbareKarten(p.hauptKarten) : {}) };
   return ['[Service]', ...Object.entries(env).map(([k, v]) => `Environment="${k}=${v}"`), ''].join('\n');
 }
+/** apt nur ohne Upgrades; `apt-get update` nur, wenn `apt-cache policy` ein Paket noch nicht kennt. */
+async function aptSkript(pakete: string[]): Promise<string> {
+  const unbekannt: string[] = [];
+  for (const p of pakete) if (aptUnbekannt(await ausgabe('apt-cache', ['policy', p]))) unbekannt.push(p);
+  return aptBefehl(pakete, unbekannt);
+}
+
+// --- Linux-Zustand (Vulkan-ICDs, amdgpu.runpm, alte selbstgebaute Version) ---
+const VULKAN_ICD = ['/usr/share/vulkan/icd.d', '/etc/vulkan/icd.d'];
+const vulkanIcds = () => VULKAN_ICD.flatMap((d) => { try { return readdirSync(d); } catch { return []; } });
+/** amdgpu.runpm=0 ist für den nächsten Start schon eingetragen (kernelstub-Konfiguration oder eigene GRUB-Datei)? */
+let runpmFrisch = false;
+const runpmGesetzt = () => runpmFrisch || existsSync(GRUB_DATEI) ||runpmEingetragen(lies('/etc/kernelstub/configuration') ?? '');
+const HOME = homedir();
+/** Starter kann ein Skript oder ein Symlink in ~/Airis sein – beides prüfen (Binärinhalt wird nur als Text durchsucht). */
+const starter = (f: string) => { let t = ''; try { t = readlinkSync(f) + '\n'; } catch { /* kein Symlink */ } return t + (lies(f) ?? '') || null; };
+const altDateien = () => ({ launcher: starter(join(HOME, '.local/bin/airis')), desktop: lies(join(HOME, '.local/share/applications/airis.desktop')) });
+const daIst = (f: string) => { try { lstatSync(f); return true; } catch { return false; } };
+let altVerschoben = '';
+
 const OVERRIDE_DATEI = '/etc/systemd/system/ollama.service.d/airis.conf';
 const overrideAktuell = () => { try { return readFileSync(OVERRIDE_DATEI, 'utf8') === ollamaOverride(); } catch { return false; } };
 
@@ -77,9 +111,20 @@ export function einrichtungStand(): EinrichtungStand {
   }
   if (LINUX) {
     const amd = hw?.gpus.some((g) => g.hersteller === 'amd');
-    punkte.push({ id: 'vulkan', gruppe: 'system', name: 'Vulkan-Treiber (Mesa)', zweck: amd ? 'Damit Ollama und die Bild-KI deine AMD-Karten nutzen' : 'Grafikkarten-Schnittstelle für Bild-/Video-KI', empfohlen: true, ...st('vulkan', !!befehle.vulkaninfo && (hw?.gpus.length ?? 0) > 0) });
+    punkte.push({ id: 'vulkan', gruppe: 'system', name: 'Vulkan-Treiber (Mesa)', zweck: amd ? 'Damit Ollama und die Bild-KI deine AMD-Karten nutzen' : 'Grafikkarten-Schnittstelle für Bild-/Video-KI', empfohlen: true, ...st('vulkan', vulkanOk(vulkanIcds())) });
+    const runpm = runpmZustand(hw?.gpus ?? [], lies('/sys/module/amdgpu/parameters/runpm'), runpmGesetzt());
+    if (runpm !== 'ok' || laufend.has('amd-runpm')) {
+      const zweck = 'Verhindert Abstürze leerlaufender AMD-Karten ohne Bildschirm (Kernel-Parameter amdgpu.runpm=0)';
+      punkte.push(runpm === 'neustart' && !laufend.has('amd-runpm')
+        ? { id: 'amd-runpm', gruppe: 'system', name: 'AMD-Mehrkarten-Stabilität', zweck, empfohlen: true, status: 'manuell', text: 'Neustart nötig – danach ist die Einstellung aktiv.' }
+        : { id: 'amd-runpm', gruppe: 'system', name: 'AMD-Mehrkarten-Stabilität', zweck, empfohlen: true, ...st('amd-runpm', runpm === 'ok') });
+    }
     punkte.push({ id: 'ollama-dienst', gruppe: 'system', name: 'Ollama für deine Grafikkarten', zweck: `Vulkan an, Flash Attention, Karten ${plan().hauptKarten.join(', ') || '–'} (${gpuEinstellung().modus === 'zusammen' ? 'zusammen wie eine GPU' : 'Aufgaben verteilt'})`, empfohlen: true, ...st('ollama-dienst', overrideAktuell()) });
-    punkte.push({ id: 'pakete', gruppe: 'system', name: 'Systemprogramme', zweck: 'ffmpeg, ripgrep, GitHub CLI (Updates), zenity (Dialoge)', empfohlen: true, ...st('pakete', ['ffmpeg', 'rg', 'gh', 'zenity'].every((b) => befehle[b])) });
+    punkte.push({ id: 'pakete', gruppe: 'system', name: 'Systemprogramme', zweck: 'ffmpeg, ripgrep, GitHub CLI (Updates), zenity (Dialoge), vulkan-tools', empfohlen: true, ...st('pakete', ['ffmpeg', 'rg', 'gh', 'zenity', 'vulkaninfo'].every((b) => befehle[b])) });
+    if (altGefunden(altDateien(), HOME) || altVerschoben || laufend.has('alt-aufraeumen')) {
+      punkte.push({ id: 'alt-aufraeumen', gruppe: 'system', name: 'Alte Version aufräumen', zweck: 'Eine alte selbstgebaute AIRIS (~/Airis) verdeckt im Menü die neue – wird nur nach ~/airis-alt verschoben, nichts gelöscht', empfohlen: true,
+        ...st('alt-aufraeumen', !!altVerschoben), ...(altVerschoben && !laufend.has('alt-aufraeumen') ? { text: `Verschoben nach ${altVerschoben}` } : {}) });
+    }
   }
   // --- Sprachmodelle (Vorschlag nach Hardware) ---
   const vorschlag = hw ? modellVorschlag(hw, gpuEinstellung()).modelle : ALLE_SPRACHMODELLE.slice(0, 1);
@@ -99,9 +144,9 @@ export function einrichtungStand(): EinrichtungStand {
   }
   // --- Werkzeuge ---
   const w = werkzeugStaende();
-  for (const id of ['ffmpeg', 'whisper', 'blender'] as const) {
+  for (const id of ['ffmpeg', 'whisper', 'blender', 'godot'] as const) {
     const x = w[id];
-    punkte.push({ id: `werkzeug:${id}`, gruppe: 'werkzeug', name: { ffmpeg: 'ffmpeg (Videoschnitt)', whisper: 'Spracherkennung (Whisper)', blender: 'Blender (3D)' }[id], zweck: { ffmpeg: 'Videos schneiden, zusammenfügen', whisper: 'Untertitel, Diktat', blender: '3D-Modelle' }[id], gb: x.gb, empfohlen: id !== 'blender',
+    punkte.push({ id: `werkzeug:${id}`, gruppe: 'werkzeug', name: { ffmpeg: 'ffmpeg (Videoschnitt)', whisper: 'Spracherkennung (Whisper)', blender: 'Blender (3D)', godot: 'Godot 4.7 (Spiele)' }[id], zweck: { ffmpeg: 'Videos schneiden, zusammenfügen', whisper: 'Untertitel, Diktat', blender: '3D-Modelle', godot: 'Spiele bauen und testen' }[id], gb: x.gb, empfohlen: id === 'ffmpeg' || id === 'whisper',
       status: x.installiert ? 'ok' : x.laeuft ? 'laeuft' : x.fehler ? 'fehler' : 'fehlt', text: x.laeuft ? x.text : x.fehler, geladen: x.geladen, gesamt: x.gesamt });
   }
   punkte.push({ id: 'ton:stimmen', gruppe: 'werkzeug', name: 'Stimmen (Qwen3-TTS)', zweck: 'Vorlesen im Chat, Anime-Stimmen', gb: 8, empfohlen: true, ...st('ton:stimmen', stimmenBereit()) });
@@ -137,15 +182,25 @@ async function ausfuehren(id: string) {
       laufend.set(id, { text: '', fehler: 'Gesetzt – bitte Ollama einmal beenden (Symbol unten rechts) und neu starten.' }); melde(); return;
     } else if (id === 'vulkan') {
       text('Installiert Mesa-Vulkan (Passwortdialog) …');
-      await alsRoot('apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y mesa-vulkan-drivers vulkan-tools libvulkan1');
+      await alsRoot(await aptSkript(['mesa-vulkan-drivers', 'libvulkan1']));
       await scanne();
+    } else if (id === 'amd-runpm') {
+      text('Setzt amdgpu.runpm=0 (Passwortdialog) …');
+      await alsRoot(runpmSkript(!!befehle.kernelstub));
+      runpmFrisch = true;                                   // Punkt zeigt jetzt „Neustart nötig“
+    } else if (id === 'alt-aufraeumen') {
+      text('Verschiebt die alte Version …');
+      const auf = aufraeumPlan(HOME, daIst);
+      mkdirSync(auf.ziel, { recursive: true });
+      for (const s of auf.schritte) renameSync(s.von, s.nach);          // nur verschieben, nie löschen
+      altVerschoben = auf.ziel.replace(HOME, '~');
     } else if (id === 'ollama-dienst') {
       text('Richtet den Ollama-Dienst ein (Passwortdialog) …');
       const inhalt = ollamaOverride().replace(/'/g, `'"'"'`);
       await alsRoot(`mkdir -p /etc/systemd/system/ollama.service.d && printf '%s' '${inhalt}' > ${OVERRIDE_DATEI} && systemctl daemon-reload && systemctl restart ollama`);
     } else if (id === 'pakete') {
       text('Installiert Systemprogramme (Passwortdialog) …');
-      await alsRoot('apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y ffmpeg ripgrep gh zenity');
+      await alsRoot(await aptSkript(['ffmpeg', 'ripgrep', 'gh', 'zenity', 'vulkan-tools']));
     } else if (id.startsWith('llm:')) {
       const quelle = id.slice(4);
       laufend.delete(id); melde();
@@ -176,6 +231,11 @@ async function ausfuehren(id: string) {
     } else if (id.startsWith('ton:')) {
       text('Richtet die Python-Umgebung ein (mehrere GB) …');
       await tonInstallieren(id.slice(4) as 'stimmen' | 'musik');
+      if (id === 'ton:stimmen') {
+        // Vorlese-Stimme gleich mit entwerfen (dauert einmalig ~3 min) – sonst blockiert das erste Vorlesen Chat und Grafikkarte
+        text('Entwirft die AIRIS-Stimme (Deutsch) …');
+        await referenz('de');
+      }
     } else throw new Error(`Unbekannter Schritt ${id}`);
     laufend.delete(id);
   } catch (e) {
@@ -199,7 +259,7 @@ export async function einrichtungSchritt(schritt: string, optionen?: Record<stri
 
 async function aktualisieren() {
   await Promise.all([pruefeOllama(), pruefeModelle()]);
-  if (LINUX) befehle = Object.fromEntries(await Promise.all(['vulkaninfo', 'ffmpeg', 'rg', 'gh', 'zenity'].map(async (b) => [b, await hatBefehl(b)] as const)));
+  if (LINUX) befehle = Object.fromEntries(await Promise.all(['vulkaninfo', 'ffmpeg', 'rg', 'gh', 'zenity', 'kernelstub'].map(async (b) => [b, await hatBefehl(b)] as const)));
   melde();
 }
 void aktualisieren();

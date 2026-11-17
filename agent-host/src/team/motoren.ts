@@ -119,7 +119,7 @@ export async function hochskalieren(eingabe: string, ausgabe: string, faktor = 2
     return fuehreAus(exe(), [...basis, '-i', eingabe, '-o', ziel], ziel, 1, 'Hochskalieren');
   }
   const ff = ffmpegExe();
-  if (!ff) throw new Error('Für Video-Hochskalieren wird ffmpeg gebraucht (Skills → Videoschnitt).');
+  if (!ff) throw new Error('Für Video-Hochskalieren wird ffmpeg gebraucht (Einstellungen → Modelle & Downloads → ffmpeg).');
   const ordner = `${ausgabe}.frames`;
   rmSync(ordner, { recursive: true, force: true });
   mkdirSync(ordner, { recursive: true });

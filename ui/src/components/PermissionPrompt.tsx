@@ -40,7 +40,7 @@ export function PermissionPrompt({ req, onAnswer }: { req: PermissionReq; onAnsw
         {!denying ? (
           <div className="flex flex-wrap gap-2 text-sm">
             <button className="btn-primary" onClick={() => onAnswer('allow')}><kbd>1</kbd> Ja</button>
-            <button className="btn" onClick={() => onAnswer('allowSession')}><kbd>2</kbd> Ja, {anzeigeName(req.toolName)} in dieser Sitzung nicht mehr fragen</button>
+            <button className="btn" onClick={() => onAnswer('allowSession')}><kbd>2</kbd> Ja, {/^(Edit|Write|MultiEdit|NotebookEdit)$/.test(req.toolName) ? 'Dateiänderungen' : anzeigeName(req.toolName)} in dieser Sitzung nicht mehr fragen</button>
             <button className="btn" onClick={() => setDenying(true)}><kbd>3</kbd> Nein, stattdessen …</button>
           </div>
         ) : (

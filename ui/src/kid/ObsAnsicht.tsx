@@ -13,8 +13,12 @@ export function ObsAnsicht() {
   const schlaeft = !!z?.agenten.some((a) => a.rolle === 'schlaf' && (a.status === 'läuft' || a.status === 'wartet'));
   // Stimme in OBS aus (sonst doppelt), Mund bewegt sich trotzdem
   const avatar = useAvatar({ an: false }, schlaeft);
+  // useAvatar liefert bei jedem Rendern ein neues Objekt → über eine Referenz lesen, sonst startet der Takt ständig neu
+  const avatarRef = useRef(avatar);
+  avatarRef.current = avatar;
 
   useEffect(() => {
+    const avatar = { zeige: (...a: Parameters<typeof avatarRef.current.zeige>) => avatarRef.current.zeige(...a), sprich: (t: string) => avatarRef.current.sprich(t) };
     document.documentElement.style.background = 'transparent';
     document.body.style.background = 'transparent';
     const tick = async () => {
@@ -35,7 +39,7 @@ export function ObsAnsicht() {
     void tick();
     const t = setInterval(tick, 1000);
     return () => clearInterval(t);
-  }, [avatar]);
+  }, []);
 
   return (
     <div className="h-screen flex items-end justify-center pb-4" style={{ background: 'transparent' }}>

@@ -163,7 +163,7 @@ export default function CodeTab() {
 
   const infoZeile = <>
     {model === 'auto' && autoModell[active] && <span title="Automatisch gewähltes Modell">✨ {autoModell[active].replace(/^lc-|:latest$/g, '')} · </span>}
-    {chat.contextTokens > 0 && <span className={kontextProzent > 0.8 ? "text-warn" : ""} title={`${chat.contextTokens.toLocaleString()} von ${(info?.ctx ?? 0).toLocaleString()} Tokens im Kontext${kontextProzent > 0.8 ? " – wird bald zusammengefasst" : ""}`}>Kontext {Math.min(pct, 100)}%</span>}
+    {chat.contextTokens > 0 && <span className={kontextProzent > 0.8 ? "text-warn" : ""} title={`${chat.contextTokens.toLocaleString()} von ${(info?.ctx ?? 0).toLocaleString()} Tokens im Kontext${kontextProzent > 0.8 ? " – wird bald zusammengefasst" : ""}`}>Kontext {pct < 1 ? '<1' : Math.min(pct, 100)}%</span>}
     {chat.lastTps ? <span> · ≈{chat.lastTps} tok/s</span> : null}
   </>;
 
