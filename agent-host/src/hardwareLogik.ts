@@ -179,3 +179,37 @@ export function ollamaDienstUmgebung(plan: InstanzPlan, modus: GpuModus, _herste
 
 /** Inhalt von /etc/systemd/system/ollama.service.d/zz-airis.conf. */
 export const overrideText = (env: Record<string, string>) => ['[Service]', ...Object.entries(env).map(([k, v]) => `Environment="${k}=${v}"`), ''].join('\n');
+
+// ---------- Bild-/Video-KI auf mehreren Karten ----------
+/**
+ * Verteilung der sd.cpp-Teilmodelle auf mehrere Karten (Wert für `--backend`). sd.cpp rechnet einen Diffusionsschritt
+ * nicht auf mehreren Vulkan-Karten gleichzeitig („row“-Split gibt es nur für CUDA), aber jedes Teilmodell kann eine
+ * eigene Karte bekommen: Text-Encoder und VAE müssen dann nicht mehr in den Arbeitsspeicher ausweichen (Pop!_OS hat
+ * nur 8 GB RAM – gemessen: Wan-Video mit allem auf einer Karte lagerte 3,5 GB in den Swap aus). Ab 4 Karten wird das
+ * Diffusionsmodell schichtweise auf zwei Karten gelegt (16 GB) – große Modelle (LTX 22B, Wan S2V 14B) passen dann ganz
+ * in den Grafikspeicher. Die Nummern beziehen sich auf die sichtbaren Karten (GGML_VK_VISIBLE_DEVICES), ab 0.
+ */
+export function bildVerteilung(anzahl: number, nvidia = false): string | null {
+  if (anzahl < 2) return null;
+  const k = (i: number) => `${nvidia ? 'cuda' : 'vulkan'}${i}`;
+  if (anzahl === 2) return `diffusion=${k(0)},te=${k(1)},vae=${k(1)}`;
+  if (anzahl === 3) return `diffusion=${k(0)},te=${k(1)},vae=${k(2)}`;
+  return `diffusion=${k(0)}&${k(3)},te=${k(1)},vae=${k(2)}`;
+}
+
+/** Reicht der freie Speicherplatz für einen Download (1 GB Reserve fürs System)? Sonst eine verständliche Meldung. */
+export function platzFehler(freiBytes: number, noetigBytes: number): string | null {
+  if (!(noetigBytes > 0) || !(freiBytes >= 0)) return null;
+  if (noetigBytes + 1e9 <= freiBytes) return null;
+  const gb = (b: number) => (b / 1e9).toFixed(1).replace('.', ',');
+  return `Zu wenig Speicherplatz: ${gb(noetigBytes)} GB nötig, nur ${gb(freiBytes)} GB frei. Lösche nicht gebrauchte Modelle oder Dateien und versuche es dann noch einmal.`;
+}
+
+/**
+ * Reicht der Arbeitsspeicher für Video/Hochskalieren? Gemessen Pop!_OS (8 GB RAM, Wan 2.2 + 6-GB-Text-Encoder):
+ * der Rechner fror zweimal ein, der Linux-OOM-Killer beendete Desktop, Ollama und Open WebUI. Unter 12 GB lieber ablehnen.
+ */
+export function videoRamFehler(ramBytes: number, art: string, trotzdem = false): string | null {
+  if (trotzdem || !(art === 'Video' || art === 'Hochskalieren') || ramBytes >= 12e9) return null;
+  return `Für ${art === 'Video' ? 'Videos' : 'das Hochskalieren'} braucht AIRIS mindestens 12 GB Arbeitsspeicher – dieser PC hat ${Math.round(ramBytes / 1e9)} GB. Beim Test fror ein 8-GB-PC sonst komplett ein. Bilder gehen weiterhin.`;
+}

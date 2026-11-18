@@ -1,4 +1,5 @@
 // HTTP (liefert die gebaute UI aus) + WebSocket (Agent-Protokoll) auf 127.0.0.1.
+import { gueltigeStufe } from './kontextLogik.js';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { readFileSync, writeFileSync, existsSync, statSync, readdirSync, createReadStream, copyFileSync, mkdirSync, type Dirent } from 'node:fs';
 import { execFile } from 'node:child_process';
@@ -35,7 +36,7 @@ import { randomBytes } from 'node:crypto';
 import { WebSocketServer, type WebSocket } from 'ws';
 import { listSessions, getSessionMessages, renameSession, deleteSession } from '@anthropic-ai/claude-agent-sdk';
 import { SessionManager } from './session.js';
-import { listModels, variantenPruefen, status, warmup, getProjects, setProjects, pickFolder, pickFile } from './system.js';
+import { listModels, ollamaSicherstellen, variantenPruefen, status, warmup, getProjects, setProjects, pickFolder, pickFile } from './system.js';
 import type { ClientMsg, ServerMsg } from './protocol.js';
 import { liveEvents } from './blender.js';
 import { oeffneDatei, zeigeImOrdner } from './plattform.js';
@@ -237,6 +238,7 @@ const hardwareNachricht = (): ServerMsg => {
 hardwareEvents.on('aenderung', () => broadcast(hardwareNachricht()));
 einrichtungEvents.on('aenderung', () => broadcast({ type: 'einrichtung', stand: einrichtungStand() }));
 hardwareStarten();
+if (process.env.AIRIS_KLON !== '1') void ollamaSicherstellen();   // Windows: Ollama mitstarten, falls dessen Autostart aus ist
 planerStarten(async (a) => {
   const erw = einstellungen().erwachsen;
   const model = await katalogModell('code', 'hoch');
@@ -264,6 +266,8 @@ wss.on('connection', (ws) => {
   ws.on('message', async (raw) => {
     let m: ClientMsg;
     try { m = JSON.parse(raw.toString()); } catch { return; }
+    // Unbekannte/fehlende Stufe → „mittel“ (Prüfstand fand: Chat ohne aufwand stürzte mit „reading 'unteragenten'“ ab)
+    for (const feld of ['aufwand', 'effort'] as const) if (feld in m || (feld === 'aufwand' && m.type === 'chatSenden')) (m as Record<string, unknown>)[feld] = gueltigeStufe((m as Record<string, unknown>)[feld]);
     try {
       switch (m.type) {
         case 'listModels': return reply({ type: 'models', models: await listModels() });

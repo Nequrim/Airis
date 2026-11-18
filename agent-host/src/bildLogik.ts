@@ -57,3 +57,15 @@ export function bearbeitenPrompt(anweisung: string): string {
   if (/^(remove|delete|erase|get rid of|entferne|lösche|loesche)\b/i.test(a)) a += ' completely from the image and fill that area naturally with the surrounding background';
   return `${a}. Keep everything else in the image exactly unchanged.`;
 }
+
+/**
+ * Will der Nutzer, dass AIRIS ein 3D-Modell BAUT (→ Werkzeug modell_3d)? Fragen („was ist ein 3D-Modell?“) und Code-
+ * Wünsche (three.js, HTML) zählen nicht. Gemessen: Qwen3.5 9B schrieb bei „Bau mir ein 3D-Modell von einem Holzhaus“
+ * HTML-Code und behauptete, es habe das Haus gebaut – ohne modell_3d aufzurufen.
+ */
+export function will3dBauen(text: string): boolean {
+  const t = text.toLowerCase();
+  if (/^(was|wie|warum|wieso|welche|erklär|erklaer)\b/.test(t.trim()) || /three\.?js|html|webgl|unity|godot|code\b/.test(t)) return false;
+  return /(?<!\p{L})(bau|erstell|mach|modellier|erzeug|design|form|skulptier)\w*\b[^.?!]*(3d|3-d|blender|\.blend|\.glb|low.?poly|skulptur)/u.test(t)
+    || /(3d|3-d)[- ]?(modell|figur|objekt)[^.?!]*(bau|erstell|mach|modellier|erzeug)/u.test(t);
+}

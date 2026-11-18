@@ -11,7 +11,7 @@ Lokaler KI-Arbeitsplatz (Tauri-Desktop-App) mit Ollama-Modellen. Zielplattform i
 - `skills/`: 45 Skill-Ordner (Blender, Godot, Dokumente …), immer alle aktiv.
 - `bench/`: Modell-Benchmarks. `scripts/`: stage, build, release, Python-Einbettung.
 - `agent-host/src/pruefstand*.ts`: Prüfstand (seit 0.12). AIRIS kopiert sich 1:1, startet die Kopie abgeschottet (`AIRIS_KLON=1`, unter Linux in bubblewrap) und lässt sie von einem Test-Agenten testen; Bericht als DOCX/PDF. Details: `docs/CHANGELOG-0.12.md`.
-- `docs/CHANGELOG-0.13.md`: der letzte Arbeitsstand (KI nur GPU, PC-Steuerung, Qwen-Image 2.1 + Bearbeiten, offene Punkte). **Zuerst lesen.** Davor: `CHANGELOG-0.12.md`, `TESTBERICHT-0.11.md`.
+- `docs/CHANGELOG-0.14.md`: der letzte Arbeitsstand (Agenten/Skills wie Claude Code, Mehr-GPU-Bild-KI, Härtetests, offene Punkte). **Zuerst lesen.** Davor: `CHANGELOG-0.13.md`, `CHANGELOG-0.12.md`, `TESTBERICHT-0.11.md`.
 - Dateien der App landen in `~/AIRIS/…` (Dokumente, 3D, KID) – nie in „Documents“: Windows' überwachter Ordnerzugriff blockiert sonst node/python mit einer Sicherheitsmeldung.
 
 ## Prüfen
@@ -19,7 +19,7 @@ Lokaler KI-Arbeitsplatz (Tauri-Desktop-App) mit Ollama-Modellen. Zielplattform i
 cd agent-host && npm ci && npx tsc --noEmit -p .
 cd ui && npm ci && npx tsc --noEmit -p . && npx vitest run
 ```
-Stand 17.11.2026 (0.13.0) auf dem Windows-PC: beide Typprüfungen grün, 225/225 Tests grün.
+Stand 18.11.2026 (0.14.0) auf dem Windows-PC: beide Typprüfungen grün, 268/268 Tests grün.
 - Updates: `update.ts` + `updateLogik.ts` wählen das neueste Release MIT Paket + `.sig` für das System (laufende Builds blockieren nicht).
 Für die App: `cd ui && npx vite build`, dann das Backend `cd agent-host && npx tsx src/server.ts` (die UI kommt aus `ui/dist`).
 

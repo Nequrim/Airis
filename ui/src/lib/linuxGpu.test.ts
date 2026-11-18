@@ -4,6 +4,7 @@ import {
   cpuAnteil, gpuGesamt, nurGewaehlte, nvidiaLast, ollamaDienstUmgebung, overrideText, parallelePlaetze, planeInstanzen, standardEinstellung, sysfsLast,
   type Gpu,
 } from '../../../agent-host/src/hardwareLogik';
+import { bildVerteilung, platzFehler, videoRamFehler } from '../../../agent-host/src/hardwareLogik';
 import {
   dropinHinweis, dropinSkript, fremdeDropins, gpusAusSysfs, istOnboard, kartenInPciReihenfolge, lspciNamen, vulkanGeraete, OLLAMA_DROPIN,
 } from '../../../agent-host/src/einrichtungLogik';
@@ -215,5 +216,32 @@ describe('Gespeicherte Kartenwahl aufräumen', () => {
   });
   it('nichts Gültiges → Standard', () => {
     expect(bereinigeEinstellung({ karten: [9], modus: 'zusammen' }, hw).karten).toEqual([1, 2, 3, 4]);
+  });
+});
+
+describe('bildVerteilung (Bild-/Video-KI auf mehreren Karten)', () => {
+  it('eine Karte: nichts verteilen', () => { expect(bildVerteilung(1)).toBeNull(); expect(bildVerteilung(0)).toBeNull(); });
+  it('2 und 3 Karten: Text-Encoder und VAE bekommen eigene Karten', () => {
+    expect(bildVerteilung(2)).toBe('diffusion=vulkan0,te=vulkan1,vae=vulkan1');
+    expect(bildVerteilung(3)).toBe('diffusion=vulkan0,te=vulkan1,vae=vulkan2');
+  });
+  it('4× RX 580: Diffusion schichtweise auf zwei Karten', () => {
+    expect(bildVerteilung(4)).toBe('diffusion=vulkan0&vulkan3,te=vulkan1,vae=vulkan2');
+  });
+  it('NVIDIA: cuda-Namen', () => { expect(bildVerteilung(2, true)).toBe('diffusion=cuda0,te=cuda1,vae=cuda1'); });
+});
+
+describe('Speicher-Schutz', () => {
+  it('Video unter 12 GB RAM wird abgelehnt, Bilder nicht', () => {
+    expect(videoRamFehler(8e9, 'Video')).toMatch(/12 GB/);
+    expect(videoRamFehler(8e9, 'Hochskalieren')).toMatch(/12 GB/);
+    expect(videoRamFehler(8e9, 'Bild')).toBeNull();
+    expect(videoRamFehler(34e9, 'Video')).toBeNull();
+    expect(videoRamFehler(8e9, 'Video', true)).toBeNull();
+  });
+  it('Download nur mit genug freiem Platz', () => {
+    expect(platzFehler(0.7e9, 11e9)).toMatch(/Zu wenig Speicherplatz: 11,0 GB nötig, nur 0,7 GB frei/);
+    expect(platzFehler(50e9, 11e9)).toBeNull();
+    expect(platzFehler(50e9, 0)).toBeNull();
   });
 });

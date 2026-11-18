@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync
 import { join } from 'node:path';
 import { homedir, hostname, platform, release, userInfo } from 'node:os';
 import { DATA_DIR, OLLAMA } from './env.js';
-import { faehigkeiten, passenderKontext } from './system.js';
+import { faehigkeitenSicher, kontextVon, passenderKontext } from './system.js';
 import { fakten, automatischMerken } from './gedaechtnis.js';
 import { werkzeugeFuer, fuehreAus, type WerkzeugKontext } from './chatWerkzeuge.js';
 import { KATALOG } from './katalog.js';
@@ -14,8 +14,11 @@ import { quellenZusatz } from './quellen.js';
 import type { Aufwand, ChatInfo, ChatKarte, ChatNachricht, ServerMsg } from './protocol.js';
 import { ERWACHSEN_SYSTEM } from './schutz.js';
 import { platzFuerSprachmodell } from './vorlesen.js';
-import { bildMerken, bildUebersicht, willBearbeiten, type ChatBild } from './bildLogik.js';
+import { bildMerken, bildUebersicht, will3dBauen, willBearbeiten, type ChatBild } from './bildLogik.js';
 import { willPcAktion } from './pcLogik.js';
+import { kuerzeFuerKontext, verstaendlicherFehler } from './kontextLogik.js';
+import { eigeneAgenten } from './agenten.js';
+import { agentenUebersicht, agentFuerRolle, willErstellen } from './agentenLogik.js';
 import { skillAnleitung, skillListe, skillsFuerText } from './skilltree.js';
 
 const SYSTEMNAME: Record<string, string> = { win32: 'Windows', linux: 'Linux', darwin: 'macOS' };
@@ -137,9 +140,11 @@ async function unteragentLaufen(o: { modell: string; rolle: string; aufgabe: str
   const instanz = leihe(true);
   try {
     const ctx: WerkzeugKontext = { erwachsen: o.erwachsen, aufwand: o.aufwand, chatId: o.chatId, tiefe: 1 };
-    const kann = faehigkeiten(o.modell);
+    const kann = await faehigkeitenSicher(o.modell);
+    // eigener Agent (~/.airis/claude/agents/<name>.md), wenn die Rolle seinem Namen entspricht
+    const eigener = agentFuerRolle(eigeneAgenten(), o.rolle);
     const nachrichten: any[] = [
-      { role: 'system', content: `Du bist ein Unteragent von AIRIS mit der Rolle „${o.rolle}“. Erledige genau die gegebene Aufgabe gründlich und selbstständig mit deinen (nur lesenden) Werkzeugen. Antworte am Ende mit einer kompakten, faktengenauen Zusammenfassung (Quellen/Dateipfade nennen). Denke und antworte auf Deutsch.` },
+      { role: 'system', content: (eigener ? `${eigener.prompt}\n\n` : '') + `Du bist ein Unteragent von AIRIS mit der Rolle „${o.rolle}“. Erledige genau die gegebene Aufgabe gründlich und selbstständig mit deinen (nur lesenden) Werkzeugen. Antworte am Ende mit einer kompakten, faktengenauen Zusammenfassung (Quellen/Dateipfade nennen). Denke und antworte auf Deutsch.` },
       { role: 'user', content: o.aufgabe },
     ];
     let text = '';
@@ -197,12 +202,15 @@ export async function chatSenden(
   schreib(c);
   senden({ type: 'chatListe', chats: chatListe() });
 
-  const kann = faehigkeiten(o.modell);
+  const kann = await faehigkeitenSicher(o.modell);
   const sieht = kann.includes('vision');
   const letzteFrage = [...c.nachrichten].reverse().find((n) => n.rolle === 'user')?.text ?? '';
   const denken = kann.includes('thinking') && sollDenken(letzteFrage, o.aufwand);
   const mitWerkzeugen = kann.includes('tools');
-  const sys = [systemPrompt(mitWerkzeugen, letzteFrage), mitWerkzeugen ? bildUebersicht(c.bilder ?? []) : ''].filter(Boolean).join('\n');
+  // eigene Agenten (wie Claude Code) – im Chat über das Werkzeug unteragent (rolle = Name)
+  const agenten = mitWerkzeugen && KATALOG.chat[o.aufwand].unteragenten > 0 ? agentenUebersicht(eigeneAgenten()) : '';
+  const sys = [systemPrompt(mitWerkzeugen, letzteFrage), mitWerkzeugen ? bildUebersicht(c.bilder ?? []) : '',
+    agenten ? `${agenten}. Rufe sie mit dem Werkzeug unteragent auf (rolle = Name des Agenten).` : ''].filter(Boolean).join('\n');
   const nachrichten: any[] = [
     { role: 'system', content: o.erwachsen ? `${sys}\n${ERWACHSEN_SYSTEM}` : sys },
     ...c.nachrichten.filter((n) => !n.fehler).map((n) => {
@@ -211,10 +219,25 @@ export async function chatSenden(
     }),
   ];
   const num_ctx = await kontextFuer(o.modell);
+  // zu lange letzte Nachricht: Mitte auslassen statt still abschneiden (die Frage steht meist am Ende)
+  let kuerzung = 0;
+  const letzte = nachrichten[nachrichten.length - 1];
+  const fenster = num_ctx ?? (await kontextVon(o.modell)) ?? undefined;   // lc-Varianten: Kontext steckt in der Variante
+  if (fenster && letzte?.role === 'user' && typeof letzte.content === 'string') {
+    const belegt = Math.ceil(nachrichten.slice(0, -1).reduce((s, n) => s + String(n.content ?? '').length, 0) / 3) + 4000;   // + Werkzeuge
+    const k = kuerzeFuerKontext(letzte.content, fenster, belegt);
+    if (k.ausgelassen) { letzte.content = k.text; kuerzung = k.ausgelassen; }
+  }
   const abort = new AbortController();
   laufend.set(o.id, abort);
   const start = Date.now();
   const antwort: ChatNachricht = { rolle: 'assistant', text: '', denken: '', modell: o.modell };
+  if (kuerzung) {
+    const hinweis = `_(Deine Nachricht ist länger als das Kontextfenster – ${kuerzung.toLocaleString('de-DE')} Zeichen aus der Mitte wurden ausgelassen; Anfang und Ende sind drin.)_
+
+`;
+    antwort.text = hinweis; senden({ type: 'chatDelta', id: o.id, text: hinweis });
+  }
   /** Quellen aus Websuche/Webseiten – werden angehängt, falls die Antwort sie nicht nennt */
   const quellen: string[] = [];
   /** Karte anzeigen bzw. aktualisieren – während der Antwort im Stream, danach in der gespeicherten Nachricht. */
@@ -242,7 +265,9 @@ export async function chatSenden(
   // Kleine Modelle behaupten manchmal „erledigt“, ohne das Werkzeug aufzurufen → einmal nachhaken, dann selbst ausführen
   const sollWerkzeug = !mitWerkzeugen ? undefined
     : willBearbeiten(letzteFrage, !!c.bilder?.length) ? 'bild_bearbeiten'
-    : willPcAktion(letzteFrage) ? 'pc_steuern' : undefined;
+    : willPcAktion(letzteFrage) ? 'pc_steuern'
+    : will3dBauen(letzteFrage) && werkzeugeFuer(ctx, gespraech).some((w) => w.function.name === 'modell_3d') ? 'modell_3d'
+    : willErstellen(letzteFrage);
   let nachgehakt = false, werkzeugBenutzt = false;
   try {
     // Werkzeug-Schleife: höchstens 6 Runden (Modell → Werkzeug → Modell …)
@@ -297,7 +322,11 @@ export async function chatSenden(
             // Notfalls selbst: Anweisung = Nutzertext (Qwen3-VL versteht Deutsch)
             aufrufe.push({ name: 'bild_bearbeiten', arguments: { anweisung: letzteFrage } });
           } else {
-            const ehrlich = 'Das habe ich noch nicht ausgeführt – sag es bitte noch einmal etwas genauer (z. B. „öffne Firefox“).';
+            const ehrlich = sollWerkzeug === 'agent_erstellen' || sollWerkzeug === 'skill_erstellen'
+              ? `Den ${sollWerkzeug === 'agent_erstellen' ? 'Agenten' : 'Skill'} habe ich noch nicht gespeichert – sag mir bitte Name und Aufgabe noch einmal genauer.`
+              : sollWerkzeug === 'modell_3d'
+              ? 'Das 3D-Modell habe ich noch nicht gebaut – bitte schick die Nachricht noch einmal oder wähle eine höhere Stufe.'
+              : 'Das habe ich noch nicht ausgeführt – sag es bitte noch einmal etwas genauer (z. B. „öffne Firefox“).';
             antwort.text += ehrlich; senden({ type: 'chatDelta', id: o.id, text: ehrlich });
             break;
           }
@@ -342,7 +371,7 @@ export async function chatSenden(
     const zusatz = quellenZusatz(antwort.text, quellen);
     if (zusatz) { antwort.text += zusatz; senden({ type: 'chatDelta', id: o.id, text: zusatz }); }
   } catch (e) {
-    if (!abort.signal.aborted) antwort.fehler = String((e as Error).message ?? e);
+    if (!abort.signal.aborted) antwort.fehler = verstaendlicherFehler(e, o.modell);
   } finally {
     laufend.delete(o.id);
     antwort.text = ohneFremdbilder(antwort.text);

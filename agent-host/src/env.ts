@@ -49,7 +49,9 @@ export const durchleiter = { url: '', token: '' };
 export function claudeEnv(model: string, ohneDenken = false, extraPfade: string[] = [], ctx?: number | null): Record<string, string> {
   const ueberProxy = ohneDenken && !!durchleiter.url;
   const env: Record<string, string> = {};
-  for (const [k, v] of Object.entries(process.env)) if (v !== undefined) env[k] = v;
+  // Fremde Claude-/Anthropic-Variablen nicht erben (AIRIS aus einem Terminal mit Claude Code gestartet: CLAUDECODE=1,
+  // Sitzungs-IDs, OAuth, ANTHROPIC_BASE_URL …) – sonst startet der Agent nicht („native binary … failed to launch“)
+  for (const [k, v] of Object.entries(process.env)) if (v !== undefined && !/^(CLAUDECODE$|CLAUDE_(?!CODE_GIT_BASH_PATH$)|ANTHROPIC_)/i.test(k)) env[k] = v;   // Git-Bash-Pfad des Nutzers bleibt
   const pfad = env.Path ?? env.PATH ?? '';
   delete env.PATH; delete env.Path;
   return {

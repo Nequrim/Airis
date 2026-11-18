@@ -16,7 +16,8 @@ export function vergleiche(a: number[], b: number[]): number {
 }
 
 export function waehleUpdate(releases: ReleaseDaten[], aktuell: string, muster: RegExp): UpdateWahl {
-  const ist = stabileVersion(aktuell) ?? [0, 0, 0];
+  // eigene Version auch mit Zusatz lesen (0.13.2-test, 0.14.0-rc1) – sonst galt sie als 0.0.0 und ein ÄLTERES Release als Update
+  const ist = stabileVersion(aktuell) ?? (/^v?(\d+)\.(\d+)\.(\d+)/.exec(aktuell.trim())?.slice(1).map(Number) ?? [0, 0, 0]);
   const kandidaten = releases
     .filter((r) => !r.draft && !r.prerelease)
     .map((r) => ({ r, v: stabileVersion(r.tag_name) }))

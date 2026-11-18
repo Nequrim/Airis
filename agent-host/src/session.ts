@@ -18,6 +18,8 @@ import { platzFuerSprachmodell } from './vorlesen.js';
 import { pcRisiko, istPcAktion, type PcArgs } from './pcLogik.js';
 import { befehlGefaehrlich, imProjekt } from './dauerlaufLogik.js';
 import { pruefstandWerkzeugSperre } from './pruefstandLogik.js';
+import { AGENTEN_ORDNER, EIGENE_SKILLS_ORDNER, eigeneAgenten, eigeneMcp, eigenePlugins, MCP_DATEI, projektSkills } from './agenten.js';
+import { agentenUebersicht } from './agentenLogik.js';
 
 /** Rechte im Dauerlauf mit Befehlen (niemand kann Rückfragen beantworten). */
 /** Risiko einer PC-Aktion aus den Werkzeug-Argumenten. */
@@ -55,7 +57,7 @@ function pruefstandErlaubt(toolName: string, input: Record<string, unknown>, cwd
 }
 
 /** Skill-Werkzeuge, die nur lesen/ansehen – ohne Rückfrage erlaubt. */
-const LESEND = ['Skill', 'mcp__airis__programme_suchen', 'mcp__airis__blender_vorschau', 'mcp__airis__video_info', 'mcp__airis__video_einzelbilder', 'mcp__airis__web_suche', 'mcp__airis__webseite_lesen'];
+const LESEND = ['Skill', 'WebFetch', 'mcp__airis__programme_suchen', 'mcp__airis__blender_vorschau', 'mcp__airis__video_info', 'mcp__airis__video_einzelbilder', 'mcp__airis__web_suche', 'mcp__airis__webseite_lesen'];
 
 const DENKBUDGET: Record<Exclude<Aufwand, 'niedrig'>, number> = { mittel: KATALOG.code.mittel.denkBudget, hoch: KATALOG.code.hoch.denkBudget, max: KATALOG.code.max.denkBudget };
 let claudeExe: string | undefined | null = null;
@@ -78,7 +80,25 @@ const UNTERAGENTEN = {
     prompt: 'Du bist ein Prüfer-Unteragent (Code-Review). Lies die geänderten Dateien, suche echte Fehler (Logik, Grenzfälle, Sicherheit) und unnötige Komplexität. Antworte mit einer priorisierten Liste: Datei:Zeile – Problem – Vorschlag. Ändere nichts.',
     tools: ['Read', 'Glob', 'Grep'], model: 'inherit',
   },
+  planer: {
+    description: 'Entwirft vor großen Änderungen einen Umsetzungsplan (Dateien, Schritte, Risiken), ohne selbst zu ändern.',
+    prompt: 'Du bist ein Planer-Unteragent. Lies die betroffenen Dateien und liefere einen knappen, umsetzbaren Plan: 1) betroffene Dateien mit Zeilen, 2) Schritte in Reihenfolge, 3) Risiken/Grenzfälle, 4) wie man das Ergebnis prüft. Ändere nichts.',
+    tools: ['Read', 'Glob', 'Grep'], model: 'inherit',
+  },
+  rechercheur: {
+    description: 'Recherchiert im Web (Doku, Fehlermeldungen, Bibliotheken) und fasst mit Quellen zusammen.',
+    prompt: 'Du bist ein Rechercheur-Unteragent. Suche mit mcp__airis__web_suche, lies die besten Treffer mit WebFetch oder mcp__airis__webseite_lesen und antworte mit einer knappen Zusammenfassung samt Links. Ändere keine Dateien.',
+    tools: ['WebFetch', 'mcp__airis__web_suche', 'mcp__airis__webseite_lesen', 'Read'], model: 'inherit',
+  },
 } as const;
+
+/** Wo der Agent neue Skills, Agenten und MCP-Server anlegt (wie Claude Code: skill-creator, /agents, .mcp.json). */
+const erweiterbar = () => [
+  'You can extend yourself like Claude Code:',
+  `- New skill: write ${EIGENE_SKILLS_ORDNER}/<name>/SKILL.md (YAML front matter "name" + "description" starting with "Use when …", then instructions). Project-only skills: <project>/.claude/skills/<name>/SKILL.md. Load the skill "skill_erstellen" for the format.`,
+  `- New sub-agent: write ${AGENTEN_ORDNER}/<name>.md (front matter name, description, optional tools, model: inherit; body = its system prompt). Project-only: <project>/.claude/agents/<name>.md. It is available from the next message on (Agent tool, subagent_type = name).`,
+  `- New MCP server: add it to ${MCP_DATEI} ({"mcpServers": {"name": {"command": "...", "args": [...]}}}); active from the next message on.`,
+].join('\n');
 
 type Send = (m: ServerMsg) => void;
 interface Pending { resolve: (r: PermissionResult) => void; key: string; toolName: string; input: Record<string, unknown> }
@@ -108,8 +128,15 @@ export class SessionManager {
     const sk = fuerSitzung(opts.nurAeste);
     // Unteragenten selbstständig: ab Aufwand „Mittel“ laut Katalog (Erkunder, Tester, Prüfer)
     const mitUnteragenten = KATALOG.code[opts.effort ?? 'mittel'].unteragenten > 0;
+    // Wie Claude Code: eigene Agenten (Nutzer: ~/.airis/claude/agents, Projekt: .claude/agents) sind auf jeder Stufe nutzbar
+    const eigene = eigeneAgenten(opts.cwd);
+    const mitAgent = mitUnteragenten || eigene.length > 0 || sk.werkzeuge.has('Agent');
+    // Prüfstand: abgeschottet – keine Plugins, keine eigenen MCP-Server
+    const offen = opts.unbeaufsichtigt !== 'pruefstand';
     const q = query({
-      prompt: opts.text + skillHinweis(opts.text, sk.skills),
+      prompt: opts.text + skillHinweis(opts.text, sk.skills) + (eigene.length ? `
+
+(${agentenUebersicht(eigene)} – benutze sie mit dem Agent-Werkzeug, wenn sie passen.)` : ''),
       options: {
         cwd: opts.cwd,
         model: opts.model,
@@ -118,11 +145,14 @@ export class SessionManager {
         permissionMode: opts.mode,
         // Prüfstand: nichts automatisch erlauben – jede Nutzung läuft durch pruefstandErlaubt (Pfadgrenze auch fürs Lesen)
         allowedTools: opts.unbeaufsichtigt === 'pruefstand' ? [] : [...READ_ONLY, ...LESEND],
-        tools: [...TOOLS, 'Skill', ...(sk.werkzeuge.has('Agent') || mitUnteragenten ? ['Agent'] : [])],
+        // Werkzeuge wie in Claude Code: dazu Notebooks, Webseiten holen, Hintergrund-Befehle beenden
+        tools: [...TOOLS, 'NotebookEdit', 'WebFetch', 'TaskStop', 'Skill', ...(mitAgent ? ['Agent'] : [])],
         ...(mitUnteragenten ? { agents: UNTERAGENTEN as unknown as Record<string, { description: string; prompt: string; tools?: string[]; model?: 'inherit' }> } : {}),
-        skills: sk.skills,
+        // alle Skills (mitgelieferte, eigene, Projekt- und Plugin-Skills); im Dauerlauf mit Ast-Auswahl nur die gewählten
+        skills: opts.nurAeste?.length ? [...sk.skills, ...projektSkills(opts.cwd)] : 'all',
+        ...(offen && eigenePlugins().length ? { plugins: eigenePlugins() } : {}),
         strictMcpConfig: true,
-        mcpServers: { airis: airisTools(() => opts.cwd, sk.werkzeuge), ...opts.mcp },
+        mcpServers: { ...(offen ? eigeneMcp() : {}), airis: airisTools(() => opts.cwd, sk.werkzeuge), ...opts.mcp } as Record<string, any>,
         settingSources: ['user', 'project'],
         includePartialMessages: true,
         abortController: abort,
@@ -132,8 +162,7 @@ export class SessionManager {
         // Aufwand → Denkbudget (Ollama reicht das als „think“ an qwen3.x weiter; niedrig = gar nicht denken)
         ...(opts.effort === 'niedrig' ? { thinking: { type: 'disabled' as const } }
           : opts.effort ? { maxThinkingTokens: DENKBUDGET[opts.effort] } : {}),
-        systemPrompt: { type: 'preset', preset: 'claude_code', append: opts.erwachsen ? `${LOCAL_PROMPT_APPEND}
-${ERWACHSEN_SYSTEM}` : LOCAL_PROMPT_APPEND },
+        systemPrompt: { type: 'preset', preset: 'claude_code', append: [LOCAL_PROMPT_APPEND, erweiterbar(), ...(opts.erwachsen ? [ERWACHSEN_SYSTEM] : [])].join('\n') },
         canUseTool: (toolName, input, { signal }) => opts.unbeaufsichtigt === 'pruefstand'
           ? Promise.resolve(pruefstandErlaubt(toolName, input, opts.cwd))
           : opts.unbeaufsichtigt === 'befehle'

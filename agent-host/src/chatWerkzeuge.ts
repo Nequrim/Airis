@@ -1,7 +1,9 @@
 // Werkzeuge, die das Sprachmodell im Chat selbst aufrufen kann (Ollama-Tool-Calling).
 // Der Chat kann alles: Bilder, Videos, Videoschnitt, Anime, Training, Web, Dateien, Gedächtnis, Unteragenten.
 // Lange Aufträge (Anime-Produktion, Training, Videos > 1 min) starten erst nach Klick auf „Starten“ (Bestätigungs-Karte).
-import { readFileSync, readdirSync, statSync, existsSync, mkdirSync } from 'node:fs';
+import { readFileSync, readdirSync, statSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { agentSpeichern, EIGENE_SKILLS_ORDNER } from './agenten.js';
+import { agentDateiText, parseAgentDatei } from './agentenLogik.js';
 import { homedir } from 'node:os';
 import { isAbsolute, join, resolve, dirname, basename } from 'node:path';
 import { randomUUID } from 'node:crypto';
@@ -148,6 +150,22 @@ const PRUEF_WERKZEUGE = [
   fn('pruefstand_status', 'Zeigt Stand, Befunde und Berichte der letzten Prüfstand-Läufe.', {}, []),
 ];
 
+/** Sich selbst erweitern wie Claude Code (eigene Agenten / Skills) – nur angeboten, wenn es im Gespräch darum geht. */
+const ERWEITERN_WERKZEUGE = [
+  fn('agent_erstellen', 'Legt einen eigenen, wiederverwendbaren Agenten an (wie Claudes /agents). Danach im Chat über unteragent (rolle = name) und im Code-Fenster über das Agent-Werkzeug nutzbar.', {
+    name: { type: 'string', description: 'Kurzer Name, klein, a–z/0–9/-, z. B. "uebersetzer"' },
+    beschreibung: { type: 'string', description: 'Wann der Agent benutzt werden soll (ein konkreter Satz)' },
+    anweisung: { type: 'string', description: 'Systemprompt des Agenten: Rolle, Vorgehen in Schritten, Grenzen, Antwortformat' },
+    nur_lesen: { type: 'boolean', description: 'true = darf nur lesen/suchen (Prüfer, Rechercheure)' },
+  } as any, ['name', 'beschreibung', 'anweisung']),
+  fn('skill_erstellen', 'Speichert eine neue Fähigkeit dauerhaft als Skill (wie Claudes skill-creator): eine Anleitung, die AIRIS künftig automatisch lädt, wenn sie passt.', {
+    name: { type: 'string', description: 'Kurzer Name, klein, a–z/0–9/_, z. B. "rechnung_schreiben"' },
+    beschreibung: { type: 'string', description: 'Auslöser auf Englisch, beginnend mit "Use when …"' },
+    anleitung: { type: 'string', description: 'Anleitung in Markdown: Schritte, Werkzeuge, Fallstricke, wie man das Ergebnis prüft' },
+  }, ['name', 'beschreibung', 'anleitung']),
+];
+const WILL_ERWEITERN = /\bagent(en)?\b|\bskill|fähigkeit|faehigkeit|merk dir,? wie|lern(e|st)? (das|dir)|spezialist/i;
+
 const UNTERAGENT = fn('unteragent', 'Startet einen Unteragenten (gleiches Modell, eigene Unterhaltung) für eine abgegrenzte Teilaufgabe, z. B. Recherche zu einem Teilthema, Dateien durchsehen, Gegenprüfen. Liefert nur dessen Zusammenfassung. Mehrere Unteragenten in derselben Runde laufen auf mehreren Grafikkarten gleichzeitig.', {
   rolle: { type: 'string', description: 'Kurzer Rollenname, z. B. "Rechercheur", "Prüfer", "Datei-Leser"' },
   aufgabe: { type: 'string', description: 'Genaue Aufgabe mit allen nötigen Infos (der Unteragent sieht den Chat nicht)' },
@@ -174,7 +192,8 @@ export function werkzeugeFuer(ctx: Pick<WerkzeugKontext, 'aufwand' | 'tiefe'>, g
   const video = WILL_VIDEO.test(gespraech), anime = WILL_ANIME.test(gespraech);
   const dreiD = WILL_3D.test(gespraech);
   const liste = CHAT_WERKZEUGE.filter((w) => GRUNDWERKZEUGE.has(w.function.name) || (video && VIDEO.has(w.function.name)) || (anime && ANIME.has(w.function.name)) || (dreiD && DREI_D.has(w.function.name)));
-  const mitPruef = WILL_PRUEF.test(gespraech) ? [...liste, ...PRUEF_WERKZEUGE] : liste;
+  const mitErweitern = WILL_ERWEITERN.test(gespraech) ? [...liste, ...ERWEITERN_WERKZEUGE] : liste;
+  const mitPruef = WILL_PRUEF.test(gespraech) ? [...mitErweitern, ...PRUEF_WERKZEUGE] : mitErweitern;
   return KATALOG.chat[ctx.aufwand].unteragenten > 0 ? [...mitPruef, UNTERAGENT] : mitPruef;
 }
 
@@ -421,6 +440,30 @@ ${r.ok ? 'Der Nutzer sieht das Modell jetzt live. Beschreibe kurz, was zu sehen 
         }
         const r = await pcAusfuehren(aktion, a);
         return { ok: r.ok, info: `🖥️ ${aktion}`, text: r.text, ...(r.bild ? { bild: r.bild } : {}) };
+      }
+      case 'agent_erstellen': {
+        const a = parseAgentDatei(agentDateiText({
+          name: String(args.name ?? ''), description: String(args.beschreibung ?? ''), prompt: String(args.anweisung ?? ''),
+          ...(args.nur_lesen === true || args.nur_lesen === 'true' ? { tools: ['Read', 'Grep', 'Glob', 'WebFetch', 'mcp__airis__web_suche', 'mcp__airis__webseite_lesen'] } : {}), model: 'inherit',
+        }));
+        if (!a) return { ok: false, info: 'Agent unvollständig', text: 'Name, Beschreibung und Anweisung sind nötig.' };
+        if (['erkunder', 'tester', 'pruefer', 'planer', 'rechercheur'].includes(a.name)) return { ok: false, info: 'Name vergeben', text: `„${a.name}“ ist ein eingebauter Agent – wähle einen anderen Namen.` };
+        const datei = agentSpeichern(a);
+        return { ok: true, info: `🤖 Agent „${a.name}“ angelegt`, karte: { id: `ag-${randomUUID().slice(0, 8)}`, art: 'datei', titel: `${a.name}.md`, datei },
+          text: `Agent „${a.name}“ gespeichert (${datei}). Ab der nächsten Nachricht nutzbar: im Chat über unteragent mit rolle "${a.name}", im Code-Fenster über das Agent-Werkzeug.` };
+      }
+      case 'skill_erstellen': {
+        const name = String(args.name ?? '').trim().toLowerCase().replace(/[^a-z0-9_-]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 40);
+        const beschreibung = String(args.beschreibung ?? '').replace(/\r?\n/g, ' ').replace(/"/g, "'").trim();
+        const anleitung = String(args.anleitung ?? '').trim();
+        if (!name || !beschreibung || !anleitung) return { ok: false, info: 'Skill unvollständig', text: 'Name, Beschreibung und Anleitung sind nötig.' };
+        if (skillListe().some((s) => s.id === name) && !existsSync(join(EIGENE_SKILLS_ORDNER, name, '.eigen'))) return { ok: false, info: 'Name vergeben', text: `„${name}“ ist ein mitgelieferter Skill – wähle einen anderen Namen.` };
+        const ordner = join(EIGENE_SKILLS_ORDNER, name);
+        mkdirSync(ordner, { recursive: true });
+        writeFileSync(join(ordner, 'SKILL.md'), `---\nname: ${name}\ndescription: "${beschreibung}"\n---\n\n${anleitung}\n`);
+        writeFileSync(join(ordner, '.eigen'), '');
+        return { ok: true, info: `🧩 Skill „${name}“ gespeichert`, karte: { id: `sk-${randomUUID().slice(0, 8)}`, art: 'datei', titel: 'SKILL.md', datei: join(ordner, 'SKILL.md') },
+          text: `Skill „${name}“ gespeichert. AIRIS lädt ihn künftig automatisch, wenn er passt (im Chat mit skill_laden, im Code-Fenster über das Skill-Werkzeug).` };
       }
       case 'skill_laden': {
         const id = String(args.name ?? '').trim().toLowerCase();

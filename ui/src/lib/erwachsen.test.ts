@@ -30,3 +30,13 @@ describe('18+-Modellwahl nach Aufwand', () => {
     expect(effektivesModell('lc-qwen3.5-9b', 'hoch', true)).toBe('lc18-35b');
   });
 });
+
+describe('18+-Modell nur, wenn es in den Grafikspeicher passt (0.13.2)', () => {
+  it('12 GB (RTX 4070 Ti): Hoch/Max nehmen 9B statt 35B', () => {
+    expect(modell18Fuer('hoch', 12).variante).toBe('lc18-9b');
+    expect(modell18Fuer('max', 12).variante).toBe('lc18-9b');
+    expect(modell18Fuer('niedrig', 12).variante).toBe('lc18-4b');
+  });
+  it('32 GB (4× RX 580): 35B auf Hoch', () => { expect(modell18Fuer('hoch', 32).variante).toBe('lc18-35b'); });
+  it('6 GB: alles 4B', () => { expect(modell18Fuer('mittel', 6).variante).toBe('lc18-4b'); expect(modell18Fuer('max', 6).variante).toBe('lc18-4b'); });
+});

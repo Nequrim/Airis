@@ -1,11 +1,11 @@
 // Ollama-Modelle, GPU-Status, Projektliste.
-import { execFile, execFileSync } from 'node:child_process';
+import { execFile, execFileSync, spawn } from 'node:child_process';
 import { WIN, LINUX, linuxDialog } from './plattform.js';
 import { cpuAnteil, gpuGesamt, nurGewaehlte, nvidiaLast, sysfsLast } from './hardwareLogik.js';
-import { drmKarten, gpuEinstellung, hardware } from './hardware.js';
+import { drmKarten, gpuEinstellung, hardware, hardwareBereit } from './hardware.js';
 import { MODELLE_18 } from './modelle18.js';
 import { ALLE_SPRACHMODELLE, SPRACHMODELLE } from './katalog.js';
-import { bemesseKontext, kleinereStufe, KONTEXT_GROSSE_MODELLE, type KontextModus } from './kontextLogik.js';
+import { bemesseKontext, gemerkterKontext, kleinereStufe, kontextSchluessel, KONTEXT_GROSSE_MODELLE, liegtPraktischAufGpu, modellMasseAus, type KontextMerker, type KontextModus } from './kontextLogik.js';
 import { readFileSync, writeFileSync, existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { OLLAMA, DATA_DIR } from './env.js';
@@ -74,20 +74,30 @@ const kvTyp = () => (kvTypCache === null ? (kvTypCache = ollamaUmgebung('OLLAMA_
 export async function passenderKontext(model: string): Promise<number | null> {
   const fest = Number(process.env.AIRIS_KONTEXT);
   const info = (await zeige(model))?.model_info ?? {};
-  const wert = (suffix: string) => Number(Object.entries(info).find(([k]) => k.endsWith(suffix))?.[1] ?? 0);
-  const max = wert('.context_length');
-  if (!max) return null;
-  if (fest > 0) return Math.min(fest, max);
+  const gewichte = (await tags().catch(() => [])).find((m) => m.name === model || m.name === `${model}:latest`)?.size ?? 0;
+  const masse = modellMasseAus(info, gewichte);
+  if (!masse.max) return null;
+  if (fest > 0) return Math.min(fest, masse.max);
   const { gpu } = await gpuStatus();
   // OLLAMA_NUM_PARALLEL (z. B. „Zusammen“ mit 4 Karten = 4): jede parallele Anfrage bekommt ihren eigenen Cache
   const parallel = Math.max(1, Number(ollamaUmgebung('OLLAMA_NUM_PARALLEL')) || 1);
-  const gewichte = (await tags().catch(() => [])).find((m) => m.name === model || m.name === `${model}:latest`)?.size ?? 0;
-  return bemesseKontext({
-    max, gewichte,
-    schichten: wert('.block_count'), intervall: wert('.full_attention_interval') || 1,
-    kvKoepfe: wert('.attention.head_count_kv') || wert('.attention.head_count'),
-    kopfDim: wert('.attention.key_length') || (wert('.embedding_length') / (wert('.attention.head_count') || 1)),
-  }, gpu ?? null, kvTyp(), kontextModus, parallel);
+  return bemesseKontext(masse, gpu ?? null, kvTyp(), kontextModus, parallel);
+}
+
+// Nachgeprüfte Kontexte (siehe kontextLogik.gemerkterKontext) – damit die Nachprüfung nicht bei jedem Start neu läuft
+const MERKER_DATEI = join(DATA_DIR, 'kontext.json');
+let merkerCache: KontextMerker | null = null;
+function merker(): KontextMerker {
+  if (!merkerCache) { try { merkerCache = JSON.parse(readFileSync(MERKER_DATEI, 'utf8')); } catch { merkerCache = {}; } }
+  return merkerCache!;
+}
+function merke(name: string, from: string, berechnet: number, geprueft: number, schluessel: string) {
+  merker()[name] = { from, berechnet, geprueft, schluessel };
+  try { writeFileSync(MERKER_DATEI, JSON.stringify(merkerCache, null, 1)); } catch { /* nur ein Merker */ }
+}
+async function aktuellerSchluessel(): Promise<string> {
+  const { gpu } = await gpuStatus();
+  return kontextSchluessel(gpu?.totalMiB, kvTyp(), Math.max(1, Number(ollamaUmgebung('OLLAMA_NUM_PARALLEL')) || 1), kontextModus);
 }
 
 /** Lädt das Modell kurz und prüft, ob es komplett im Grafikspeicher liegt. */
@@ -96,7 +106,7 @@ async function liegtKomplettAufGpu(name: string): Promise<boolean | null> {
     await fetch(`${OLLAMA}/api/generate`, { method: 'POST', body: JSON.stringify({ model: name, prompt: '', keep_alive: '1m' }) });
     const { models } = (await (await fetch(`${OLLAMA}/api/ps`)).json()) as { models: { name: string; size: number; size_vram: number }[] };
     const m = models.find((x) => x.name === name || x.name === `${name}:latest`);
-    return m ? m.size_vram >= m.size * 0.99 : null;
+    return m ? liegtPraktischAufGpu(m.size, m.size_vram) : null;
   } catch { return null; }
 }
 
@@ -111,23 +121,29 @@ async function lege(name: string, from: string, ctx: number) {
 
 /** Legt eine AIRIS-Variante (lc-*, lc18-*) mit passendem Kontext an bzw. passt sie an. */
 export async function stelleVarianteSicher(name: string, from: string, vorhanden: boolean): Promise<boolean> {
-  let ziel = await passenderKontext(from);
-  if (!ziel) return vorhanden;
+  const berechnet = await passenderKontext(from);
+  if (!berechnet) return vorhanden;
+  const schluessel = await aktuellerSchluessel();
+  const gemerkt = gemerkterKontext(merker(), name, from, berechnet, schluessel);
+  let ziel = gemerkt ?? berechnet;
   if (vorhanden) {
     const ist = Number((await zeige(name))?.parameters?.match(/num_ctx\s+(\d+)/)?.[1] ?? 0);
     if (ist === ziel) return true;
   }
   if (!(await lege(name, from, ziel))) return vorhanden;
   // Nachprüfung (nur „Schnell“ und nur bei Modellen, die laut Rechnung in die GPU passen): sonst eine Stufe kleiner
-  if (kontextModus === 'schnell' && ziel !== KONTEXT_GROSSE_MODELLE && !process.env.AIRIS_KONTEXT) {
-    for (let i = 0; i < 3; i++) {
-      if ((await liegtKomplettAufGpu(name)) !== false) break;
+  if (!gemerkt && kontextModus === 'schnell' && ziel !== KONTEXT_GROSSE_MODELLE && !process.env.AIRIS_KONTEXT) {
+    let passt: boolean | null = null;
+    for (let i = 0; i < 4; i++) {
+      passt = await liegtKomplettAufGpu(name);
+      if (passt !== false) break;
       const kleiner = kleinereStufe(ziel);
       if (!kleiner) break;
       ziel = kleiner;
       await lege(name, from, ziel);
     }
     await fetch(`${OLLAMA}/api/generate`, { method: 'POST', body: JSON.stringify({ model: name, keep_alive: 0 }) }).catch(() => null);
+    if (passt === true) merke(name, from, berechnet, ziel, schluessel);   // nur echt Geprüftes merken
   }
   return true;
 }
@@ -152,16 +168,37 @@ export async function kontextVon(model: string): Promise<number | null> {
 async function ensureVariants(names: Set<string>) {
   if (variantsChecked) return;
   variantsChecked = true;
+  await hardwareBereit();   // sonst rechnet die Kontext-Bemessung ohne Grafikkarte (Linux, direkt nach dem Start)
   for (const v of VARIANTS) {
     if (!names.has(v.from) && !names.has(`${v.from}:latest`)) continue;
     await stelleVarianteSicher(v.name, v.from, names.has(`${v.name}:latest`) || names.has(v.name));
   }
 }
 
+/**
+ * Windows: Läuft Ollama nicht (z. B. Autostart von Ollama abgeschaltet), startet AIRIS die Ollama-App selbst und wartet
+ * bis zu 30 s. Vorher brach der erste Chat mit „nicht erreichbar“ ab. Linux: Ollama ist ein systemd-Dienst (nicht anfassen).
+ */
+let ollamaStart: Promise<boolean> | null = null;
+export function ollamaSicherstellen(): Promise<boolean> {
+  const erreichbar = () => fetch(`${OLLAMA}/api/version`, { signal: AbortSignal.timeout(2000) }).then((r) => r.ok, () => false);
+  if (ollamaStart) return ollamaStart;
+  ollamaStart = (async () => {
+    if (await erreichbar()) return true;
+    if (!WIN || !/127\.0\.0\.1|localhost/.test(OLLAMA)) return false;
+    const app = join(process.env.LOCALAPPDATA ?? '', 'Programs', 'Ollama', 'ollama app.exe');
+    const exe = existsSync(app) ? app : 'ollama';
+    try { spawn(exe, exe === app ? [] : ['serve'], { detached: true, stdio: 'ignore', windowsHide: true }).on('error', () => {}).unref(); } catch { return false; }
+    for (let i = 0; i < 30; i++) { await new Promise((r) => setTimeout(r, 1000)); if (await erreichbar()) return true; }
+    return false;
+  })().finally(() => { setTimeout(() => { ollamaStart = null; }, 5000); });
+  return ollamaStart;
+}
+
 async function tags() {
-  const r = await fetch(`${OLLAMA}/api/tags`).catch(() => {
-    throw new Error(`Ollama ist unter ${OLLAMA} nicht erreichbar. Starte die Ollama-App und lade die Seite neu.`);
-  });
+  let r = await fetch(`${OLLAMA}/api/tags`).catch(() => null);
+  if (!r && (await ollamaSicherstellen())) r = await fetch(`${OLLAMA}/api/tags`).catch(() => null);
+  if (!r) throw new Error(`Ollama ist unter ${OLLAMA} nicht erreichbar${WIN ? ' und ließ sich nicht starten' : ''}. Starte die Ollama-App (Linux: sudo systemctl start ollama) und lade die Seite neu.`);
   return ((await r.json()) as { models: { name: string; size: number }[] }).models;
 }
 
@@ -169,6 +206,20 @@ const ctxCache = new Map<string, number | null>();
 const capCache = new Map<string, string[]>();
 /** Fähigkeiten laut Ollama (completion, tools, thinking, vision …). */
 export function faehigkeiten(model: string) { return capCache.get(model) ?? capCache.get(`${model}:latest`) ?? capCache.get(model.replace(/:latest$/, "")) ?? []; }
+/**
+ * Wie faehigkeiten(), fragt aber Ollama, wenn das Modell noch nicht in der Liste war (direkt nach dem Start, Planer,
+ * 18+-Modelle). Vorher lief der Chat dann ganz ohne Werkzeuge – z. B. „Bau mir ein 3D-Modell“ ergab nur Python-Code.
+ */
+export async function faehigkeitenSicher(model: string): Promise<string[]> {
+  const da = faehigkeiten(model);
+  if (da.length) return da;
+  try {
+    const r = await fetch(`${OLLAMA}/api/show`, { method: 'POST', body: JSON.stringify({ model }) });
+    const cap = r.ok ? (((await r.json()) as { capabilities?: string[] }).capabilities ?? []) : [];
+    if (cap.length) capCache.set(model, cap);
+    return cap;
+  } catch { return []; }
+}
 
 export async function listModels(): Promise<ModelInfo[]> {
   let models = await tags();
@@ -238,7 +289,7 @@ export async function status(): Promise<StatusInfo> {
     const { models } = (await r.json()) as { models: { name: string; size: number; size_vram: number; context_length?: number }[] };
     return {
       ollama: true, gpu, gpus,
-      loaded: models.map((m) => ({ name: m.name, sizeGB: +(m.size / 1e9).toFixed(1), sizeVramGB: +(m.size_vram / 1e9).toFixed(1), ctx: m.context_length ?? 0, cpuProzent: cpuAnteil(m.size, m.size_vram) })),
+      loaded: models.map((m) => ({ name: m.name, sizeGB: +(m.size / 1e9).toFixed(1), sizeVramGB: +(m.size_vram / 1e9).toFixed(1), ctx: m.context_length ?? 0, cpuProzent: liegtPraktischAufGpu(m.size, m.size_vram) ? 0 : cpuAnteil(m.size, m.size_vram) })),   // nur Embeddings auf der CPU: keine Warnung
     };
   } catch {
     return { ollama: false, gpu, gpus, loaded: [] };

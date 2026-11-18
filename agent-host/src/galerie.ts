@@ -1,7 +1,7 @@
 // Bilder-Galerie (~/.airis/bilder, je Bild PNG + JSON mit Prompt/Seed) mit Warteschlange für Serien,
 // und die Artefakte-Liste (Dateien, die der Agent geschrieben oder geändert hat).
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { join, resolve, sep } from 'node:path';
 import { EventEmitter } from 'node:events';
 import { DATA_DIR } from './env.js';
 import { erzeugeBild, erzeugeVideo } from './bildki.js';
@@ -36,7 +36,8 @@ export function bilderListe(): GalerieBild[] {
 
 export function bildLoeschen(datei: string) {
   const p = resolve(datei);
-  if (!p.toLowerCase().startsWith(resolve(BILDER).toLowerCase())) throw new Error('Nur Bilder aus der Galerie können gelöscht werden.');
+  // mit Pfadtrenner prüfen – sonst ginge auch „…/bilder-anders/…“ durch
+  if (!p.toLowerCase().startsWith(resolve(BILDER).toLowerCase() + sep)) throw new Error('Nur Bilder aus der Galerie können gelöscht werden.');
   rmSync(p, { force: true });
   rmSync(p.replace(/.(png|webm|avi|mp4)$/i, '.json'), { force: true });
   rmSync(`${p}.team`, { recursive: true, force: true });
@@ -88,9 +89,11 @@ async function abarbeiten() {
       const lo = lp.benutzt.length ? loraOrdner(a.art) : undefined;
       try {
         let teamInfo: GalerieBild['team'];
+        let echteSchritte: number | undefined;
         const datei = mitStufe ? await (async () => {
             const r = await nachStufe(a, lp.prompt, ziel, lo);
             teamInfo = { modus: `Aufwand ${a.aufwand}`, modell: r.modell };
+            if (r.schritte) echteSchritte = r.schritte;
             return r.datei;
           })()
           : mitTeam ? await (async () => {
@@ -104,7 +107,7 @@ async function abarbeiten() {
           ? await erzeugeVideo({ prompt: lp.prompt, loraOrdner: lo, breite: a.breite, hoehe: a.hoehe, frames: a.frames ?? 49, seed: a.seed, startbild: a.startbild, schritte: a.schritte, datei: ziel })
           : await erzeugeBild({ prompt: lp.prompt, loraOrdner: lo, breite: a.breite, hoehe: a.hoehe, schritte: a.schritte, seed: a.seed, datei: ziel, erwachsen: a.erwachsen, startbild: a.startbild, staerke: a.staerke });
         const meta: GalerieBild = {
-          datei, prompt: a.prompt.replace(ERWACHSEN_ZUSATZ, ''), seed: a.seed, breite: a.breite, hoehe: a.hoehe, schritte: a.schritte, erstellt: Date.now(),
+          datei, prompt: a.prompt.replace(ERWACHSEN_ZUSATZ, ''), seed: a.seed, breite: a.breite, hoehe: a.hoehe, schritte: echteSchritte ?? a.schritte, erstellt: Date.now(),
           art: a.art, ...(a.erwachsen ? { erwachsen: true } : {}), ...(lp.benutzt.length ? { loras: lp.benutzt } : {}), ...(a.art === 'bild' && a.startbild ? { quelle: a.startbild } : {}), ...(a.frames ? { frames: a.frames } : {}),
           ...(a.sekunden ? { sekunden: a.sekunden } : {}), ...(teamInfo ? { team: teamInfo } : {}), ...(a.herkunft ? { herkunft: a.herkunft } : {}),
         };
@@ -125,7 +128,7 @@ async function abarbeiten() {
 }
 
 /** Bilder-Fenster mit Aufwand: genau EIN Modell pro Stufe (katalog.ts); fehlt es, das nächstbeste installierte. */
-async function nachStufe(a: Auftrag, prompt: string, ziel: string, lo?: string): Promise<{ datei: string; modell: string }> {
+async function nachStufe(a: Auftrag, prompt: string, ziel: string, lo?: string): Promise<{ datei: string; modell: string; schritte?: number }> {
   const st = BILD_KATALOG[a.aufwand ?? 'mittel'];
   if (a.art === 'video') {
     const da = vorhandeneVideoModelle();
@@ -151,7 +154,8 @@ async function nachStufe(a: Auftrag, prompt: string, ziel: string, lo?: string):
     try { const hq = await hochskalieren(datei, ziel.replace(/.png$/, '_hq.png'), 2); datei = hq; name += ' + SeedVR2 ×2'; }
     catch (e) { name += /memory|speicher/i.test(String((e as Error).message)) ? ' (SeedVR2 übersprungen: zu wenig Grafikspeicher)' : ' (SeedVR2 nicht verfügbar)'; }
   }
-  return { datei, modell: name };
+  // tatsächlich gerechnete Schritte für die Bilddaten (Qwen-Image: 20 normal, 4 mit Lightning/Bearbeiten – vorher stand dort immer 8)
+  return { datei, modell: name, schritte: schritte ?? (motor === 'qwenimage' ? (a.lightning || a.bearbeiten ? 4 : 20) : undefined) };
 }
 
 // ---------- Artefakte ----------

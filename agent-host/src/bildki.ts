@@ -5,7 +5,9 @@
 //   video  – Wan 2.2 TI2V 5B + umT5-XXL + Wan-2.2-VAE (~11 GB) nach ~/.airis/videoki
 // Vor jedem Bild/Video werden die Ollama-Modelle aus dem VRAM entladen, damit alles in 12 GB passt.
 import { spawn, execFile } from 'node:child_process';
-import { createWriteStream, existsSync, mkdirSync, readdirSync, renameSync, rmSync, statSync } from 'node:fs';
+import { createWriteStream, existsSync, mkdirSync, readdirSync, renameSync, rmSync, statSync, statfsSync, writeFileSync } from 'node:fs';
+import { platzFehler, videoRamFehler } from './hardwareLogik.js';
+import { totalmem } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
@@ -94,11 +96,14 @@ export async function ladeDatei(url: string, ziel: string, fortschritt: (geladen
   for (let v = 1; ; v++) {
     try { return await ladeEinmal(url, ziel, fortschritt, signal); }
     catch (e) {
-      if (signal?.aborted || v >= versuche || /\((4\d\d)\)/.test(String((e as Error).message))) throw e;   // abgebrochen oder 4xx: kein Neuversuch
+      if (/ENOSPC/.test(String((e as { code?: string }).code ?? '') + String((e as Error).message))) throw new PlatzFehler('Die Festplatte ist voll – Download abgebrochen. Lösche nicht gebrauchte Modelle oder Dateien und versuche es dann noch einmal.');
+      if (signal?.aborted || v >= versuche || e instanceof PlatzFehler || /\((4\d\d)\)/.test(String((e as Error).message))) throw e;   // abgebrochen, Platte voll oder 4xx: kein Neuversuch
       await new Promise((r) => setTimeout(r, Math.min(15_000, 2000 * v)));
     }
   }
 }
+
+class PlatzFehler extends Error {}
 
 async function ladeEinmal(url: string, ziel: string, fortschritt: (geladen: number, gesamt: number) => void, signal?: AbortSignal) {
   mkdirSync(dirname(ziel), { recursive: true });
@@ -115,6 +120,10 @@ async function ladeEinmal(url: string, ziel: string, fortschritt: (geladen: numb
   const fortsetzen = r.status === 206 && schon > 0;
   const rest = Number(r.headers.get('content-length') ?? 0);
   const gesamt = fortsetzen ? schon + rest : rest;
+  // vorher prüfen, ob die Datei auf die Platte passt – sonst bricht der Download erst mittendrin ab (Pop!_OS: 0,7 GB frei)
+  let fehlt: string | null = null;
+  try { const s = statfsSync(dirname(ziel)); fehlt = platzFehler(s.bavail * s.bsize, rest); } catch { /* unbekannt: einfach versuchen */ }
+  if (fehlt) throw new PlatzFehler(fehlt);
   let geladen = fortsetzen ? schon : 0;
   fortschritt(geladen, gesamt);
   const zaehler = new TransformStream<Uint8Array, Uint8Array>({
@@ -203,6 +212,8 @@ export const istSpeicherFehler = (t: string) => /cannot make enough memory|out o
  * Versuch mit Text-Encoder auf der CPU (--backend te=cpu): etwas langsamer, aber er läuft statt abzubrechen.
  */
 export async function fuehreAus(exe: string, args: string[], ziel: string, schritte: number, art: string, vorschau?: string): Promise<string> {
+  const ramFehler = videoRamFehler(totalmem(), art, process.env.AIRIS_VIDEO_TROTZDEM === '1');
+  if (ramFehler) throw new Error(ramFehler);
   try {
     return await fuehreAusEinmal(exe, args, ziel, schritte, art, vorschau);
   } catch (e) {
@@ -234,7 +245,15 @@ async function fuehreAusEinmal(exe: string, args: string[], ziel: string, schrit
   }, 200) : undefined;
   try {
     await new Promise<void>((res, rej) => {
-      const p = spawn(exe, args, { cwd: dirname(exe), windowsHide: true, env: { ...process.env, ...gpu.env } });
+      // mehrere Karten: Teilmodelle verteilen (nicht, wenn der Aufruf selbst schon --backend setzt, z. B. te=cpu beim Neuversuch)
+      // Video/Hochskalieren erst ab 16 GB RAM verteilen: auf Pop!_OS (8 GB) brachte das Wan-Video mit verteilten Teilmodellen
+      // den ganzen Rechner zum Stillstand (kein SSH mehr) – Bilder sind gemessen unbedenklich (4,4 GB blieben frei)
+      const verteilen = gpu.backend && !args.includes('--backend') && (art === 'Bild' || art === 'Bearbeiten' || totalmem() >= 16e9);
+      const mitKarten = verteilen ? [...args, '--backend', gpu.backend!] : args;
+      const p = spawn(exe, mitKarten, { cwd: dirname(exe), windowsHide: true, env: { ...process.env, ...gpu.env } });
+      // Linux: bei Speichermangel zuerst die Bild-/Video-KI beenden, nicht andere Dienste (Pop!_OS, 8 GB RAM: beim
+      // Test traf der OOM-Killer sonst auch einen Prozess im Open-WebUI-Container)
+      if (process.platform === 'linux' && p.pid) { try { writeFileSync(`/proc/${p.pid}/oom_score_adj`, '1000'); } catch { /* egal */ } }
       let rest = '';
       const lies = (d: Buffer) => {
         const s = d.toString();

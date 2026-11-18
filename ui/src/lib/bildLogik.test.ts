@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { bildMotorWahl, bildMerken, bildWaehlen, bildUebersicht, type ChatBild } from '../../../agent-host/src/bildLogik';
+import { bildMotorWahl, bildMerken, bildWaehlen, bildUebersicht, type ChatBild, will3dBauen } from '../../../agent-host/src/bildLogik';
 import type { BildMotor } from '../../../agent-host/src/katalog';
 
 const da = (...m: BildMotor[]) => new Set<BildMotor>(m);
@@ -71,5 +71,16 @@ describe('bearbeitenPrompt', () => {
   it('macht Entfernen eindeutig und hält den Rest fest', () => {
     expect(bearbeitenPrompt('remove the cat')).toBe('remove the cat completely from the image and fill that area naturally with the surrounding background. Keep everything else in the image exactly unchanged.');
     expect(bearbeitenPrompt('make the sofa red.')).toBe('make the sofa red. Keep everything else in the image exactly unchanged.');
+  });
+});
+
+describe('will3dBauen', () => {
+  it('Bau-Wünsche → modell_3d', () => {
+    for (const t of ['Bau mir ein einfaches 3D-Modell von einem kleinen Holzhaus mit Dach.', 'erstelle eine low poly Burg', 'mach mir in Blender einen Stuhl', 'Kannst du ein 3D-Modell von einem Auto bauen?'])
+      expect(will3dBauen(t), t).toBe(true);
+  });
+  it('Fragen und Code-Wünsche nicht', () => {
+    for (const t of ['Was ist ein 3D-Modell?', 'Erkläre mir Blender', 'Schreib mir three.js Code für einen Würfel', 'Erzeuge ein Bild von einem Haus'])
+      expect(will3dBauen(t), t).toBe(false);
   });
 });

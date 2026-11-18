@@ -45,3 +45,13 @@ describe('Update-Suche', () => {
     expect(stabileVersion('dev')).toBeNull();
   });
 });
+
+describe('eigene Version mit Zusatz (0.13.2)', () => {
+  it('Test-/Vorab-Version bekommt kein älteres Release als Update angeboten', () => {
+    expect(waehleUpdate([rel('v0.13.1', voll('0.13.1'))], '0.13.2-test', WIN).verfuegbar).toBe(false);
+    expect(waehleUpdate([rel('v0.13.1', voll('0.13.1'))], '0.14.0-rc1', WIN).verfuegbar).toBe(false);
+  });
+  it('ein wirklich neueres Release wird weiter angeboten', () => {
+    expect(waehleUpdate([rel('v0.14.0', voll('0.14.0'))], '0.13.2-test', WIN).verfuegbar).toBe(true);
+  });
+});

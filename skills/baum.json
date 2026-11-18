@@ -67,6 +67,24 @@
    ]
   },
   {
+   "id": "agenten_erstellen",
+   "name": "Agenten erstellen",
+   "ast": "denken",
+   "icon": "🤖",
+   "beschreibung": "Use when the user wants a reusable specialist sub-agent (translator, reviewer, …).",
+   "eltern": "unteragenten",
+   "stufeNoetig": 1
+  },
+  {
+   "id": "skill_erstellen",
+   "name": "Skills erstellen",
+   "ast": "denken",
+   "icon": "🧩",
+   "beschreibung": "Use when the user wants AIRIS to learn a new ability permanently or save a workflow as a skill.",
+   "eltern": "planen",
+   "stufeNoetig": 1
+  },
+  {
    "id": "recherche",
    "name": "Recherche",
    "ast": "denken",

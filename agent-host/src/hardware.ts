@@ -8,7 +8,7 @@ import { gpusAusSysfs, istKarte, kartenInPciReihenfolge, lspciNamen, vulkanGerae
 import { EventEmitter } from 'node:events';
 import { DATA_DIR, OLLAMA } from './env.js';
 import { WIN, LINUX } from './plattform.js';
-import { bereinigeEinstellung, ollamaDienstUmgebung, planeInstanzen, sichtbareKarten, standardEinstellung, waehleInstanz, type Gpu, type GpuEinstellung, type Hardware } from './hardwareLogik.js';
+import { bereinigeEinstellung, bildVerteilung, ollamaDienstUmgebung, planeInstanzen, sichtbareKarten, standardEinstellung, waehleInstanz, type Gpu, type GpuEinstellung, type Hardware } from './hardwareLogik.js';
 
 export type { Gpu, GpuEinstellung, Hardware };
 export const hardwareEvents = new EventEmitter();
@@ -89,6 +89,16 @@ export async function scanne(): Promise<Hardware> {
   return letzterScan;
 }
 export const hardware = () => letzterScan;
+/**
+ * Wartet (höchstens `ms`) auf den ersten Hardware-Scan. Ohne Scan kennt AIRIS unter Linux keine Grafikkarte, die
+ * Kontext-Rechnung fiel dann auf 64k zurück – je nach Startreihenfolge wurde der 9B bei jedem Start neu angelegt.
+ */
+let ersterScan: Promise<unknown> | null = null;
+export async function hardwareBereit(ms = 20_000): Promise<void> {
+  if (letzterScan) return;
+  ersterScan ??= scanne().catch(() => null);
+  await Promise.race([ersterScan, new Promise((r) => setTimeout(r, ms))]);
+}
 
 // ---------- Einstellung (welche Karten, wie) ----------
 const DATEI = join(DATA_DIR, 'hardware.json');
@@ -153,16 +163,26 @@ export function leihe(ohneHaupt = true): { url: string; zurueck: () => void } {
   return { url, zurueck: () => { if (!frei) { frei = true; belegung.set(url, Math.max(0, (belegung.get(url) ?? 1) - 1)); } } };
 }
 
-/** Umgebung für sd-cli: eigene Karte bei mehreren GPUs (dann muss Ollama nicht entladen werden). */
-export function bildUmgebung(): { env: Record<string, string>; eigeneKarte: boolean } {
-  const k = plan().bildKarte;
-  return k == null ? { env: {}, eigeneKarte: false } : { env: sichtbareKarten([k]), eigeneKarte: true };
+/**
+ * Umgebung für sd-cli: eigene Karte bei „Verteilen“ (dann muss Ollama nicht entladen werden). Sonst alle gewählten Karten
+ * (Onboard-Grafik bleibt unsichtbar) und bei mehreren Karten je Teilmodell eine eigene Karte (siehe bildVerteilung).
+ */
+export function bildUmgebung(): { env: Record<string, string>; eigeneKarte: boolean; backend?: string } {
+  const p = plan();
+  if (p.bildKarte != null) return { env: sichtbareKarten([p.bildKarte]), eigeneKarte: true };
+  const karten = p.hauptKarten;
+  if (!karten.length || (karten.length === 1 && !LINUX)) return { env: {}, eigeneKarte: false };
+  const hersteller = herstellerVon(karten);
+  const nvidia = hersteller.length > 0 && hersteller.every((h) => h === 'nvidia');
+  return { env: sichtbareKarten(karten), eigeneKarte: false, backend: bildVerteilung(karten.length, nvidia) ?? undefined };
 }
 
 /** Beim Start: gespeicherte Einstellung anwenden (Helfer starten), Scan im Hintergrund. */
 export function hardwareStarten() {
   // Prüfstand-Kopie: nur erkennen, keine eigenen Ollama-Instanzen (die gehören dem Original)
   if (process.env.AIRIS_KLON === '1') { void scanne().catch(() => {}); return; }
-  void scanne().then(() => instanzenStarten()).catch(() => { /* Scan optional */ });
+  const s = scanne();
+  ersterScan ??= s.catch(() => null);
+  void s.then(() => instanzenStarten()).catch(() => { /* Scan optional */ });
   process.on('exit', instanzenStoppen);
 }

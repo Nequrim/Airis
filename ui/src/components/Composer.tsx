@@ -41,7 +41,7 @@ export function ModellWahl({ modus }: { modus: Modus }) {
     const groesse = Object.entries(MODELLE_18).find(([, x]) => x.tag === m.tag)?.[0] ?? '';
     const da = app.modelle18[groesse];
     return (
-      <span className={`chip !cursor-default hover:!bg-transparent ${da ? '!text-err' : '!text-warn'}`} title={da ? 'Im 18+-Modus wird das Modell automatisch nach dem Aufwand gewählt (Niedrig 4B · Mittel 9B · Hoch/Max 35B)' : 'Noch nicht geladen – Einstellungen → 18+-Modus'}>
+      <span className={`chip !cursor-default hover:!bg-transparent ${da ? '!text-err' : '!text-warn'}`} title={da ? 'Im 18+-Modus wird das Modell automatisch nach dem Aufwand gewählt (Niedrig 4B · Mittel 9B · Hoch/Max 35B, wenn der Grafikspeicher reicht – sonst 9B)' : 'Noch nicht geladen – Einstellungen → 18+-Modus'}>
         <span className="font-semibold">18+</span>{m.name.replace('Qwen3.5 abliterated ', 'abliterated ')}{da ? '' : ' (fehlt)'}
       </span>
     );

@@ -1,5 +1,7 @@
 # AIRIS 0.13.0 – Changelog und Übergabe
 
+Fortsetzung: `docs/CHANGELOG-0.14.md`.
+
 ## 0.13.1 – Alte Kartenwahl wird aufgeräumt (Pop!_OS)
 - Auf dem Pop!_OS-Server stand in `~/.airis/hardware.json` noch eine alte Auswahl `[0,1,2,3,4]` – mit der Intel-HD-530 (Vulkan 0). Eine gespeicherte Auswahl hatte Vorrang vor dem Standard, deshalb landete `GGML_VK_VISIBLE_DEVICES=0,1,2,3,4` in `zz-airis.conf`.
 - Neu: `hardwareLogik.bereinigeEinstellung()` (in `hardware.gpuEinstellung()`): Onboard-Grafik fällt weg, sobald eine eigene Karte gewählt ist; Karten, die es nicht mehr gibt, fallen weg; bleibt nichts übrig, gilt der Standard. 4 neue Tests (229/229).
