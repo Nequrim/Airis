@@ -15,7 +15,10 @@ export type ChatKarte =
   | { id: string; art: 'datei'; titel: string; datei: string };
 export interface ChatNachricht { rolle: 'user' | 'assistant'; text: string; denken?: string; bilder?: string[]; werkzeuge?: ChatWerkzeug[]; karten?: ChatKarte[]; tps?: number; sekunden?: number; modell?: string; fehler?: string }
 export interface GalerieBild { datei: string; prompt: string; seed: number; breite: number; hoehe: number; schritte: number; erstellt: number; art?: 'bild' | 'video'; erwachsen?: boolean; frames?: number; loras?: string[]; quelle?: string; sekunden?: number; team?: { modus: string; modell: string; note?: number; begruendung?: string }; herkunft?: string }
-export interface Einstellungen { erwachsen: boolean; bestaetigt: boolean; kontext?: 'schnell' | 'maximum'; kontextLaeuft?: boolean }
+/** Desktop-Figur (AIRIS als animierter Begleiter auf dem Desktop, Idee nach Capri) */
+export interface BegleiterEinstellung { an: boolean; laut?: boolean; durchklicken?: boolean; groesse?: number; /** 'airis' = Modell des Nutzers (Wolfs-Mädchen), 'eiswolf' = Pixel-Maskottchen */ modell?: 'airis' | 'eiswolf'; /** Blautöne in die Akzentfarbe des Themes umfärben (Standard aus = Original-Blau) */ themeFarben?: boolean }
+export type BegleiterAktion = 'zeigen' | 'verstecken' | 'winken' | 'tanzen' | 'schlafen' | 'aufwachen' | 'freuen' | 'glitch' | 'sagen';
+export interface Einstellungen { erwachsen: boolean; bestaetigt: boolean; kontext?: 'schnell' | 'maximum'; kontextLaeuft?: boolean; begleiter?: BegleiterEinstellung }
 export interface PullStand { tag: string; groesse: string; laeuft: boolean; text: string; geladen: number; gesamt: number; fehler?: string }
 export type Paket = 'bild' | 'bild18' | 'video';
 /** ok: true = in Ordnung, false = Problem, null = nur Hinweis */
@@ -63,7 +66,7 @@ export type ClientMsg =
   | { type: 'send'; key: string; cwd: string; text: string; model: string; mode: PermissionMode; resume?: string; effort?: Aufwand; nurAeste?: string[] }
   | { type: 'interrupt'; key: string }
   | { type: 'setMode'; key: string; mode: PermissionMode }
-  | { type: 'permissionResponse'; id: string; decision: 'allow' | 'allowSession' | 'deny'; message?: string }
+  | { type: 'permissionResponse'; id: string; decision: 'allow' | 'allowSession' | 'deny'; message?: string; /** AskUserQuestion: Frage → Antwort */ antworten?: Record<string, string>; /** ExitPlanMode: Modus nach der Freigabe */ modus?: PermissionMode }
   | { type: 'status' }
   | { type: 'warmup'; model: string }
   // v0.2: Sitzungen, Dateien, Prozesse, Bild-KI
@@ -123,6 +126,18 @@ export type ClientMsg =
   | { type: 'vorlesenVorwaermen' }
   | { type: 'pcAktion'; aktion: string; args: Record<string, unknown>; sitzung: string; chatId?: string; karteId?: string }
   | { type: 'pcEinstellungen' }
+  | { type: 'erweiterungen' }
+  | { type: 'begleiterSetzen'; einstellung: Partial<BegleiterEinstellung> }
+  | { type: 'medienStand' }
+  | { type: 'medienSteuern'; aktion: 'play_pause' | 'weiter' | 'zurueck' }
+  | { type: 'begleiterAktion'; aktion: BegleiterAktion; text?: string }
+  | { type: 'eigeneBefehle'; cwd: string }
+  | { type: 'modellInventar' }
+  | { type: 'modellLoeschen'; name: string }
+  | { type: 'agentSpeichern'; agent: { name: string; description: string; prompt: string; tools?: string[] } }
+  | { type: 'agentLoeschen'; name: string }
+  | { type: 'eigenenSkillLoeschen'; name: string }
+  | { type: 'mcpSpeichern'; text: string }
   | { type: 'pcEinstellungenSetzen'; einstellungen: Record<string, unknown> }
   | { type: 'vorlesenStopp' }
   | { type: 'hardware' }
@@ -187,6 +202,12 @@ export type ServerMsg =
   | { type: 'turnEnd'; key: string; error?: string }
   | { type: 'permissionRequest'; key: string; id: string; toolName: string; input: Record<string, unknown>; original?: string | null }
   | { type: 'permissionCancelled'; id: string }
+  | { type: 'modusGeaendert'; key: string; mode: PermissionMode }
+  | { type: 'begleiterAktion'; aktion: BegleiterAktion; text?: string }
+  | { type: 'eigeneBefehle'; cwd: string; befehle: { cmd: string; desc: string }[] }
+  | { type: 'medien'; stand: { titel?: string; kuenstler?: string; app?: string; spielt: boolean } | null }
+  | { type: 'modellInventar'; modelle: { name: string; gb: number; airis: boolean }[]; freiGB: number; meldung?: string }
+  | { type: 'erweiterungen'; agenten: { name: string; description: string; prompt: string; tools?: string[]; quelle?: string }[]; eingebaut: string[]; skills: { name: string; beschreibung: string }[]; mcp: string; mcpAktiv: string[]; plugins: string[]; pfade: { agenten: string; skills: string; mcp: string; plugins: string }; meldung?: string }
   | { type: 'status'; status: StatusInfo }
   | { type: 'error'; message: string }
   | { type: 'files'; cwd: string; files: string[] }

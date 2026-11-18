@@ -1,5 +1,6 @@
 // Ein Zug (User-Nachricht → Agent-Antwort) als query() mit resume. Rechte-Abfragen gehen an die UI.
-import { query, type Query, type PermissionResult } from '@anthropic-ai/claude-agent-sdk';
+import { createSdkMcpServer, query, tool, type Query, type PermissionResult } from '@anthropic-ai/claude-agent-sdk';
+import { z } from 'zod';
 import { readFileSync, existsSync, realpathSync } from 'node:fs';
 import { resolve, dirname, join, basename } from 'node:path';
 import { randomUUID } from 'node:crypto';
@@ -19,7 +20,7 @@ import { pcRisiko, istPcAktion, type PcArgs } from './pcLogik.js';
 import { befehlGefaehrlich, imProjekt } from './dauerlaufLogik.js';
 import { pruefstandWerkzeugSperre } from './pruefstandLogik.js';
 import { AGENTEN_ORDNER, EIGENE_SKILLS_ORDNER, eigeneAgenten, eigeneMcp, eigenePlugins, MCP_DATEI, projektSkills } from './agenten.js';
-import { agentenUebersicht } from './agentenLogik.js';
+import { agentenUebersicht, fragenNormalisieren } from './agentenLogik.js';
 
 /** Rechte im Dauerlauf mit Befehlen (niemand kann Rückfragen beantworten). */
 /** Risiko einer PC-Aktion aus den Werkzeug-Argumenten. */
@@ -94,6 +95,7 @@ const UNTERAGENTEN = {
 
 /** Wo der Agent neue Skills, Agenten und MCP-Server anlegt (wie Claude Code: skill-creator, /agents, .mcp.json). */
 const erweiterbar = () => [
+  'To ask the user a question with choice buttons, call mcp__nutzer__rueckfrage (do not guess when the decision is really theirs).',
   'You can extend yourself like Claude Code:',
   `- New skill: write ${EIGENE_SKILLS_ORDNER}/<name>/SKILL.md (YAML front matter "name" + "description" starting with "Use when …", then instructions). Project-only skills: <project>/.claude/skills/<name>/SKILL.md. Load the skill "skill_erstellen" for the format.`,
   `- New sub-agent: write ${AGENTEN_ORDNER}/<name>.md (front matter name, description, optional tools, model: inherit; body = its system prompt). Project-only: <project>/.claude/agents/<name>.md. It is available from the next message on (Agent tool, subagent_type = name).`,
@@ -133,6 +135,19 @@ export class SessionManager {
     const mitAgent = mitUnteragenten || eigene.length > 0 || sk.werkzeuge.has('Agent');
     // Prüfstand: abgeschottet – keine Plugins, keine eigenen MCP-Server
     const offen = opts.unbeaufsichtigt !== 'pruefstand';
+    // Rückfrage mit Auswahlknöpfen (wie Claudes AskUserQuestion, aber nachsichtig: lokale Modelle schicken die Fragen oft als Text)
+    const rueckfrage = opts.unbeaufsichtigt ? undefined : createSdkMcpServer({
+      name: 'nutzer', version: '1.0.0',
+      tools: [tool('rueckfrage', 'Stellt dem Nutzer 1–4 Fragen mit Auswahlknöpfen und wartet auf seine Antwort. Benutzen, wenn eine Entscheidung wirklich beim Nutzer liegt (Sprache, Design, Variante). Jede Frage: question, header (kurz), options (2–4, je label + description), multiSelect.',
+        { fragen: z.any().describe('Liste der Fragen: [{"question": "…?", "header": "…", "options": [{"label": "…", "description": "…"}], "multiSelect": false}]') },
+        async (a) => {
+          const fragen = fragenNormalisieren((a as { fragen?: unknown }).fragen ?? a);
+          if (!fragen.length) return { content: [{ type: 'text' as const, text: 'Keine gültige Frage erkannt – gib fragen als Liste mit question und options an.' }] };
+          const r = await this.ask(key, opts.cwd, 'AskUserQuestion', { questions: fragen }, abort.signal);
+          const antworten = r.behavior === 'allow' ? (r.updatedInput as { answers?: Record<string, string> })?.answers : undefined;
+          return { content: [{ type: 'text' as const, text: antworten ? `Antworten des Nutzers:\n${Object.entries(antworten).map(([f, x]) => `- ${f} → ${x}`).join('\n')}` : (r.behavior === 'deny' ? r.message : 'Keine Antwort.') }] };
+        })],
+    });
     const q = query({
       prompt: opts.text + skillHinweis(opts.text, sk.skills) + (eigene.length ? `
 
@@ -144,15 +159,15 @@ export class SessionManager {
         resume: opts.resume,
         permissionMode: opts.mode,
         // Prüfstand: nichts automatisch erlauben – jede Nutzung läuft durch pruefstandErlaubt (Pfadgrenze auch fürs Lesen)
-        allowedTools: opts.unbeaufsichtigt === 'pruefstand' ? [] : [...READ_ONLY, ...LESEND],
+        allowedTools: opts.unbeaufsichtigt === 'pruefstand' ? [] : [...READ_ONLY, ...LESEND, ...(rueckfrage ? ['mcp__nutzer__rueckfrage'] : [])],
         // Werkzeuge wie in Claude Code: dazu Notebooks, Webseiten holen, Hintergrund-Befehle beenden
-        tools: [...TOOLS, 'NotebookEdit', 'WebFetch', 'TaskStop', 'Skill', ...(mitAgent ? ['Agent'] : [])],
+        tools: [...TOOLS, 'NotebookEdit', 'WebFetch', 'TaskStop', 'Skill', 'ExitPlanMode', ...(mitAgent ? ['Agent'] : [])],
         ...(mitUnteragenten ? { agents: UNTERAGENTEN as unknown as Record<string, { description: string; prompt: string; tools?: string[]; model?: 'inherit' }> } : {}),
         // alle Skills (mitgelieferte, eigene, Projekt- und Plugin-Skills); im Dauerlauf mit Ast-Auswahl nur die gewählten
         skills: opts.nurAeste?.length ? [...sk.skills, ...projektSkills(opts.cwd)] : 'all',
         ...(offen && eigenePlugins().length ? { plugins: eigenePlugins() } : {}),
         strictMcpConfig: true,
-        mcpServers: { ...(offen ? eigeneMcp() : {}), airis: airisTools(() => opts.cwd, sk.werkzeuge), ...opts.mcp } as Record<string, any>,
+        mcpServers: { ...(offen ? eigeneMcp() : {}), airis: airisTools(() => opts.cwd, sk.werkzeuge), ...(rueckfrage ? { nutzer: rueckfrage } : {}), ...opts.mcp } as Record<string, any>,
         settingSources: ['user', 'project'],
         includePartialMessages: true,
         abortController: abort,
@@ -216,7 +231,7 @@ export class SessionManager {
     });
   }
 
-  answer(id: string, decision: 'allow' | 'allowSession' | 'deny', message?: string) {
+  answer(id: string, decision: 'allow' | 'allowSession' | 'deny', message?: string, antworten?: Record<string, string>, modus?: PermissionMode) {
     const p = this.pending.get(id);
     if (!p) return;
     this.pending.delete(id);
@@ -226,7 +241,14 @@ export class SessionManager {
       // Dateiänderungen gehören zusammen: wer Edit freigibt, will auch Write/MultiEdit nicht einzeln bestätigen
       for (const t of EDIT_TOOLS.has(p.toolName) ? EDIT_TOOLS : [p.toolName]) this.allowed.get(p.key)!.add(t);
     }
-    p.resolve({ behavior: 'allow', updatedInput: p.input });
+    // Rückfrage (AskUserQuestion): Antworten wie in Claude Code als „answers“ zurückgeben
+    p.resolve({ behavior: 'allow', updatedInput: antworten ? { ...p.input, answers: antworten } : p.input });
+    // Plan freigegeben (ExitPlanMode): Plan-Modus verlassen – wie in Claude Code wahlweise mit automatischen Edits
+    if (p.toolName === 'ExitPlanMode') {
+      const neu = modus && modus !== 'plan' ? modus : 'default';
+      void this.setMode(p.key, neu);
+      this.send({ type: 'modusGeaendert', key: p.key, mode: neu });
+    }
   }
 
   async interrupt(key: string) {

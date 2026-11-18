@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { bildMotorWahl, bildMerken, bildWaehlen, bildUebersicht, type ChatBild, will3dBauen } from '../../../agent-host/src/bildLogik';
+import { bildMotorWahl, bildMerken, bildWaehlen, bildUebersicht, type ChatBild, will3dBauen, ohneFremdschrift } from '../../../agent-host/src/bildLogik';
 import type { BildMotor } from '../../../agent-host/src/katalog';
 
 const da = (...m: BildMotor[]) => new Set<BildMotor>(m);
@@ -83,4 +83,16 @@ describe('will3dBauen', () => {
     for (const t of ['Was ist ein 3D-Modell?', 'Erkläre mir Blender', 'Schreib mir three.js Code für einen Würfel', 'Erzeuge ein Bild von einem Haus'])
       expect(will3dBauen(t), t).toBe(false);
   });
+});
+
+describe('ohneFremdschrift (Qwen-Zeichensalat)', () => {
+  it('kurze CJK-Einsprengsel in deutschem Text fallen weg', () => {
+    expect(ohneFremdschrift('Spiele plattformüberg精准 entwickeln.', 'Was ist Vulkan?')).toBe('Spiele plattformüberg entwickeln.');
+    expect(ohneFremdschrift('Kleiner Fehler! Das是因为 ich …', 'Bau ein Haus')).toBe('Kleiner Fehler! Das ich …');
+  });
+  it('gewolltes Chinesisch bleibt', () => {
+    expect(ohneFremdschrift('你好 heißt Hallo.', 'Was heißt 你好?')).toBe('你好 heißt Hallo.');
+    expect(ohneFremdschrift('这是一段很长的中文文本，用来测试过滤器是否会保留它。', 'Schreib auf Chinesisch')).toBe('这是一段很长的中文文本，用来测试过滤器是否会保留它。');
+  });
+  it('ohne CJK unverändert', () => { expect(ohneFremdschrift('Alles gut.', 'x')).toBe('Alles gut.'); });
 });

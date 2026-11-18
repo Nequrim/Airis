@@ -1,5 +1,9 @@
 // HTTP (liefert die gebaute UI aus) + WebSocket (Agent-Protokoll) auf 127.0.0.1.
 import { gueltigeStufe } from './kontextLogik.js';
+import { erinnerungenStarten } from './erinnerungen.js';
+import { medienStand, medienSteuern } from './medien.js';
+import { AGENTEN_ORDNER, eigeneBefehle, agentLoeschen, agentSpeichern, eigeneAgenten, eigeneMcp, eigenePlugins, eigeneSkillsListe, EIGENE_SKILLS_ORDNER, MCP_DATEI, mcpSpeichern, mcpText, PLUGIN_ORDNER, skillLoeschen } from './agenten.js';
+import { agentDateiText, parseAgentDatei } from './agentenLogik.js';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { readFileSync, writeFileSync, existsSync, statSync, readdirSync, createReadStream, copyFileSync, mkdirSync, type Dirent } from 'node:fs';
 import { execFile } from 'node:child_process';
@@ -7,9 +11,9 @@ import { basename } from 'node:path';
 import { chatListe, chatVerlauf, chatSenden, chatStopp, chatUmbenennen, chatLoeschen } from './chat.js';
 import { fakten, vergiss, vergissAlles } from './gedaechtnis.js';
 import { bilderListe, bildSerie, videoSerie, bildLoeschen, warteschlange, galerieEvents, artefakteListe } from './galerie.js';
-import { einstellungen, setzeErwachsen, setzeKontext, einstellungsEvents, modelle18Stand, stelle18Bereit, ladeModell, ollamaPull, pullAbbrechen, pullStaende, ladeAlles18, alles18Stand } from './einstellungen.js';
+import { einstellungen, setzeErwachsen, setzeKontext, einstellungsEvents, modelle18Stand, stelle18Bereit, ladeModell, ollamaPull, pullAbbrechen, pullStaende, ladeAlles18, alles18Stand, begleiterAktion, setzeBegleiter } from './einstellungen.js';
 import { AUTO, waehleMitFehlend } from './modellwahl.js';
-import type { Aufwand } from './protocol.js';
+import type { Aufwand, BegleiterAktion } from './protocol.js';
 import { lorasListe, loraHinzufuegen, loraAendern, loraLoeschen, loraEvents } from './loras.js';
 import { skillBaum, skillAnleitung, skillEvents } from './skilltree.js';
 import { installiere as werkzeugInstallieren, werkzeugStaende, werkzeugEvents, werkzeugAbbrechen } from './werkzeuge.js';
@@ -36,7 +40,7 @@ import { randomBytes } from 'node:crypto';
 import { WebSocketServer, type WebSocket } from 'ws';
 import { listSessions, getSessionMessages, renameSession, deleteSession } from '@anthropic-ai/claude-agent-sdk';
 import { SessionManager } from './session.js';
-import { listModels, ollamaSicherstellen, variantenPruefen, status, warmup, getProjects, setProjects, pickFolder, pickFile } from './system.js';
+import { listModels, modellInventar, modellLoeschen, ollamaSicherstellen, variantenPruefen, status, warmup, getProjects, setProjects, pickFolder, pickFile } from './system.js';
 import type { ClientMsg, ServerMsg } from './protocol.js';
 import { liveEvents } from './blender.js';
 import { oeffneDatei, zeigeImOrdner } from './plattform.js';
@@ -214,6 +218,7 @@ loraEvents.on('aenderung', () => { clearTimeout(loraTimer); loraTimer = setTimeo
 let pullTimer: NodeJS.Timeout | undefined;
 const einstellungenMelden = () => { clearTimeout(pullTimer); pullTimer = setTimeout(() => void einstellungsNachricht().then(broadcast), 200); };
 einstellungsEvents.on('aenderung', einstellungenMelden);
+einstellungsEvents.on('begleiter', (aktion: BegleiterAktion, text?: string) => broadcast({ type: 'begleiterAktion', aktion, ...(text ? { text } : {}) }));
 einstellungsEvents.on('pull', () => broadcast({ type: 'einstellungen', einstellungen: einstellungen(), modelle18: {}, pulls: pullStaende(), alles18: alles18Stand() }));
 einstellungsEvents.on('modelle', () => { variantenPruefen(); einstellungenMelden(); void listModels().then((models) => broadcast({ type: 'models', models })); });
 const baumNachricht = (): ServerMsg => ({ type: 'skillBaum', ...skillBaum(), werkzeuge: werkzeugStaende() });
@@ -238,6 +243,16 @@ const hardwareNachricht = (): ServerMsg => {
 hardwareEvents.on('aenderung', () => broadcast(hardwareNachricht()));
 einrichtungEvents.on('aenderung', () => broadcast({ type: 'einrichtung', stand: einrichtungStand() }));
 hardwareStarten();
+erinnerungenStarten();
+const EINGEBAUTE_AGENTEN = ['erkunder', 'tester', 'pruefer', 'planer', 'rechercheur'];
+const mitgelieferteSkills = () => new Set(skillBaum().skills.map((x) => x.id));
+function erweiterungenNachricht(meldung?: string): ServerMsg {
+  return {
+    type: 'erweiterungen', agenten: eigeneAgenten(), eingebaut: EINGEBAUTE_AGENTEN, skills: eigeneSkillsListe(mitgelieferteSkills()),
+    mcp: mcpText(), mcpAktiv: Object.keys(eigeneMcp()), plugins: eigenePlugins().map((p) => p.path),
+    pfade: { agenten: AGENTEN_ORDNER, skills: EIGENE_SKILLS_ORDNER, mcp: MCP_DATEI, plugins: PLUGIN_ORDNER }, ...(meldung ? { meldung } : {}),
+  };
+}
 if (process.env.AIRIS_KLON !== '1') void ollamaSicherstellen();   // Windows: Ollama mitstarten, falls dessen Autostart aus ist
 planerStarten(async (a) => {
   const erw = einstellungen().erwachsen;
@@ -362,6 +377,31 @@ wss.on('connection', (ws) => {
           return;
         }
         case 'pcEinstellungen': return reply({ type: 'pcEinstellungen', einstellungen: pcEinstellungenAnzeige() });
+        // Agenten & Erweiterungen (wie Claudes /agents und /mcp)
+        case 'erweiterungen': return reply(erweiterungenNachricht());
+        case 'begleiterSetzen': setzeBegleiter(m.einstellung); return;
+        case 'medienStand': return reply({ type: 'medien', stand: await medienStand() });
+        case 'medienSteuern': await medienSteuern(m.aktion); await new Promise((r) => setTimeout(r, 400)); return broadcast({ type: 'medien', stand: await medienStand() });
+        case 'begleiterAktion': begleiterAktion(m.aktion, m.text); return;
+        case 'eigeneBefehle': return reply({ type: 'eigeneBefehle', cwd: m.cwd, befehle: eigeneBefehle(m.cwd) });
+        case 'modellInventar': return reply({ type: 'modellInventar', modelle: await modellInventar(), freiGB: (await scanne()).freiGB });
+        case 'modellLoeschen': {
+          let meldung: string;
+          try { await modellLoeschen(m.name); meldung = `„${m.name}“ gelöscht.`; } catch (e) { meldung = (e as Error).message; }
+          return reply({ type: 'modellInventar', modelle: await modellInventar(), freiGB: (await scanne()).freiGB, meldung });
+        }
+        case 'agentSpeichern': {
+          const a = parseAgentDatei(agentDateiText({ ...m.agent, model: 'inherit' }));
+          if (!a) return reply(erweiterungenNachricht('Name, Beschreibung und Anweisung sind nötig.'));
+          if (EINGEBAUTE_AGENTEN.includes(a.name)) return reply(erweiterungenNachricht(`„${a.name}“ ist ein eingebauter Agent – bitte anderen Namen wählen.`));
+          agentSpeichern(a); return reply(erweiterungenNachricht(`Agent „${a.name}“ gespeichert.`));
+        }
+        case 'agentLoeschen': agentLoeschen(m.name); return reply(erweiterungenNachricht(`Agent „${m.name}“ gelöscht.`));
+        case 'eigenenSkillLoeschen': skillLoeschen(m.name, mitgelieferteSkills()); return reply(erweiterungenNachricht(`Skill „${m.name}“ gelöscht.`));
+        case 'mcpSpeichern': {
+          try { const ok = mcpSpeichern(m.text); return reply(erweiterungenNachricht(ok.length ? `Gespeichert – aktiv ab der nächsten Nachricht: ${ok.join(', ')}` : 'Gespeichert – aber kein gültiger Server darin (command oder http-URL nötig).')); }
+          catch (e) { return reply(erweiterungenNachricht(`Nicht gespeichert: ${(e as Error).message}`)); }
+        }
         case 'pcEinstellungenSetzen': {
           const e = m.einstellungen as Partial<PcEinstellungen>;
           // Token „••••“ heißt: unverändert lassen
@@ -430,7 +470,7 @@ wss.on('connection', (ws) => {
         }
         case 'interrupt': return sessions.interrupt(m.key);
         case 'setMode': return sessions.setMode(m.key, m.mode);
-        case 'permissionResponse': return sessions.answer(m.id, m.decision, m.message);
+        case 'permissionResponse': return sessions.answer(m.id, m.decision, m.message, m.antworten, m.modus);
         case 'status': return reply({ type: 'status', status: await status() });
         case 'warmup': await warmup(m.model); return reply({ type: 'status', status: await status() });
         case 'renameSession': await renameSession(m.sessionId, m.title.slice(0, 120), { dir: m.cwd }); return reply(await sitzungen(m.cwd));

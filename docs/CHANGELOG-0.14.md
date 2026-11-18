@@ -17,6 +17,42 @@ Abgeglichen mit den Optionen des Claude Agent SDK (`sdk.d.ts`: AgentDefinition, 
 - Wächter: „Erstelle einen Agenten/Skill“ ohne Werkzeugaufruf → nachhaken, sonst ehrlich antworten (`willErstellen`).
 - Code: `agentenLogik.ts` (rein, `ui/src/lib/agenten.test.ts`), `agenten.ts`.
 
+## 0.15.0 – was zu Claude Code noch fehlte
+- **Plan-Modus komplett:** Werkzeug `ExitPlanMode` → Karte „📋 Plan zur Freigabe“ (`components/Rueckfrage.tsx`): „Umsetzen – Änderungen automatisch“, „Umsetzen – jede Änderung fragen“ oder „Weiter planen …“. Danach wechselt der Modus (`modusGeaendert`). Geprüft: Plan → Freigabe → Modus acceptEdits → `subtrahiere()` eingebaut und getestet (76 s).
+- **Rückfragen mit Auswahlknöpfen** (`AskUserQuestion`, wie Claude): Karte „❓ Der Agent hat eine Frage“ mit Optionen, Mehrfachwahl, freier Antwort oder „Selbst entscheiden lassen“; Antworten gehen als `answers` zurück. In unbeaufsichtigten Läufen nicht angeboten.
+- **Einstellungen → 🤖 Agenten & Erweiterungen** (wie `/agents`, `/mcp`): eigene Agenten anlegen/bearbeiten/löschen, eigene Skills sehen/löschen (mitgelieferte nie), `mcp.json` bearbeiten (wird geprüft, meldet aktive Server), Plugins anzeigen. Geprüft in der Oberfläche: Agent angelegt (Datei korrekt) und wieder gelöscht.
+- **Eigene Slash-Befehle** wie Claudes `.claude/commands/<name>.md` (Projekt und `~/.airis/claude/commands`) erscheinen im Code-Fenster unter „/“.
+- **Einstellungen → 💾 Speicherplatz:** freier Platz, Ollama-Modelle mit Größe; Modelle, die AIRIS nicht braucht, lassen sich mit Rückfrage löschen (AIRIS-eigene sind geschützt, `istAirisModell`). Warnung in der Seitenleiste unter 5 GB frei.
+- Bild Hoch ohne Qwen-Paket sagt jetzt „Qwen-Image 2.1 nicht geladen“ statt still Z-Image zu nehmen.
+- Kurze chinesische Einsprengsel in deutschen Antworten werden entfernt (`ohneFremdschrift`, gewolltes Chinesisch bleibt).
+
+### Desktop-Figur und Capri-Funktionen (0.15.0)
+Vorbild: [Capri](https://github.com/lachydotmcg/capri-desktop) von Lachy (PolyForm Noncommercial 1.0.0, Nennung Pflicht – steht in Einstellungen → Über AIRIS und → Desktop-Figur). **Kein Code und keine Grafik von Capri übernommen** – eigene Umsetzung in Tauri/React; Figur = Bild des Nutzers (Wolfs-Mädchen, `ui/public/figur/`).
+- **Fenster** (`src-tauri/src/main.rs`): zweites Webview „begleiter“ (`?ansicht=begleiter`), transparent, rahmenlos, immer oben, nicht in der Taskleiste, startet unsichtbar. Eigene Capability nur für dieses Fenster und die lokale Seite (show/hide/Position/Größe/Ziehen/Durchklicken). Befehl `aktives_fenster` (Windows, user32 per FFI) liefert das Vordergrundfenster zum Draufsetzen.
+- **Figur** (`ui/src/begleiter/`): `AirisModell` – Ebenen aus dem Nutzerbild (Hintergrund entfernt, Schwanz einzeln, `airis.json` mit Augen/Mund/Drehpunkt), Atmen, Blinzeln, Mund beim Sprechen, Schwanzwedeln, Hüpfen, Tanzen, Winken, Zappeln beim Ziehen, Fallen, Schlafen (zZ), Denken, Ausrufezeichen, Glitch. Blautöne werden live in die Akzentfarbe des Themes umgefärbt (`farbe.ts`, Gold/Haut/Weiß bleiben). Alternativ Pixel-Eiswolf (`WolfFigur`).
+- **Verhalten** (`Begleiter.tsx`, Logik in `begleiterLogik.ts`): ziehen → loslassen → setzt sich auf das aktive Fenster (fährt mit, fällt, wenn es verschwindet) oder fällt auf den unteren Bildschirmrand; läuft ab und zu ein paar Schritte; schläft nach 3 min; Kopf tätscheln (Herzen); Sprechblase im Theme; 💬 schreiben (eigener Chat „begleiter“), Antwort optional laut (lokale Stimme).
+- **Reaktionen wie Capris Husk Mode**, aber auf AIRIS' eigenen Code-Agenten: zeigt, was er tut („Bearbeite X“), sagt Bescheid bei Freigabe/Rückfrage/Plan, freut sich, wenn er fertig ist, glitcht bei Fehlern; Bild-KI: „Ich male …“ / „Dein Bild ist fertig!“.
+- **Chat:** Werkzeug `desktop_figur` (zeigen, verstecken, winken, tanzen, schlafen, aufwachen, freuen, glitch, sagen); Wächter `willFigur` – vorher nahm das 9B-Modell bei „Zeig dich auf meinem Desktop und tanz“ die PC-Steuerung (Bildschirmfoto, Tippen) und malte Bilder; jetzt 1,7 s, `desktop_figur → tanzen`. Jede Aktion außer „verstecken“ holt die Figur auf den Desktop.
+- **Erinnerungen und Timer** (Capri: „remind me … / set a timer“): Werkzeug `erinnerung` (minuten, uhrzeit, datum; liste/löschen), `~/.airis/erinnerungen.json`, übersteht Neustarts; zur Zeit erscheint die Figur und sagt den Text.
+- **Einstellungen → 🐺 Desktop-Figur:** an/aus, Modell (AIRIS / Pixel-Eiswolf), Theme-Farben, laut sprechen, Durchklicken (Hologramm), Größe, Test-Knöpfe.
+- **Wünsche des Nutzers (18.11. abends):** Modell 1:1 wie im Bild in **Original-Blau** (Theme-Färbung jetzt Standard aus), lebendiges Verhalten bleibt.
+- **Datei auf die Figur ziehen** (Capri): Tauri-Ereignis `onDragDropEvent` (Rechte `core:event:allow-listen/unlisten` nur fürs Figur-Fenster). Bilder → Bildbeschreibung, Dokumente → `datei_lesen` + Zusammenfassung in der Sprechblase. `datei_lesen` liest jetzt auch **PDF, Word, Excel, PowerPoint** (`textAus.ts`, eingebettetes Python; neues Paket `pypdf` in `scripts/python.mjs`). Geprüft: Prüfbericht-DOCX gelesen.
+- **Mini-Spiele** (Capri: Play-Menü): 🎮 an der Figur → Fenster wächst nach links, Brett daneben: Tic-Tac-Toe (perfekt), Vier gewinnt (Alpha-Beta, Tiefe 5), Schere-Stein-Papier (kontert deine Lieblingshand), Schach (Regeln `chess.js` BSD-2, eigene Alpha-Beta Tiefe 2 – schlagbar). Sie kommentiert und freut sich/glitcht. Spielstand Du : AIRIS. Logik `begleiter/spieleLogik.ts`, Tests `spiele.test.ts`. Geprüft in der Vorschau: Tic-Tac-Toe, Schach (e4 → g5).
+- **Musik-Mini-Player** (Capri): Figur steht auf einer Leiste mit Titel/Künstler und ⏮ ⏯ ⏭, wippt, wenn Musik läuft. Windows: System-Mediensteuerung per PowerShell/WinRT (`medien.ts`), Linux: `playerctl`. Abfrage alle 5 s nur bei sichtbarer Figur. Chat-Werkzeug `musik` (status, play_pause, weiter, zurück). Geprüft: Spotify „FaSHioN – CORTIS“ (pausiert) erkannt; Knöpfe nicht live getestet (hätten Musik gestartet).
+- Fenster-Fix: unsichtbar angelegtes Figur-Fenster kam unter Windows minimiert zurück (−32000/−32000) → `unminimize()` vor `show()`. Im echten Build geprüft: Figur steht transparent über der Taskleiste, lässt sich ziehen und fällt.
+
+| Capri | AIRIS 0.15 |
+|---|---|
+| Sitzt auf Fenstern, ziehen/werfen, schlafen, glitchen, Kopf tätscheln, Hologramm | ✅ Desktop-Figur |
+| Antwortet (tippen, „Hey Capri“), spricht laut | ✅ Sprechblase + Chat, „Hey AIRIS“, lokale Stimme |
+| Code/Husk Mode (reagiert auf Claude Code) | ✅ reagiert auf AIRIS' Code-Agenten |
+| Erledigt Dinge (Apps, Musik, Fenster) | ✅ PC-Steuerung (seit 0.12) |
+| Merkt sich dich | ✅ Gedächtnis |
+| Erinnerungen, Timer | ✅ neu |
+| Mods/Skins/Farbsets, Code-Mods | ◑ Theme-Farben, Skills, eigene Agenten, MCP-Server, Plugins |
+| Datei auf sie ziehen und lesen lassen | ◑ im Chat (Anhang), nicht auf die Figur |
+| Discord-/Zoom-Anrufe beitreten, Spiele mitspielen/kommentieren, Clips, Watch-along, auf den Bildschirm malen, Klone/Chaos, Mini-Player, Mini-Spiele (Schach …), Fernsteuerung per Handy, VR, Android | ❌ nicht übernommen (jeweils eigene große Projekte) |
+
 ## Weitere Neuerungen aus den Härtetests
 - **Zu lange Nachrichten** (300 000 Zeichen): Mitte wird ausgelassen, Anfang und Ende (Frage) bleiben, Hinweis in der Antwort (`kuerzeFuerKontext`). Vorher schnitt Ollama still ab und die Frage ging verloren.
 - **Video/Hochskalieren erst ab 12 GB RAM** (`videoRamFehler`, Übersteuern mit `AIRIS_VIDEO_TROTZDEM=1`): Auf Pop!_OS (8 GB) fror der Rechner bei Videos zweimal ein; der OOM-Killer beendete Desktop (cosmic-panel, Xwayland …), Ollama und Open WebUI.

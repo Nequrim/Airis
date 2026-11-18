@@ -5,7 +5,7 @@ import { EventEmitter } from 'node:events';
 import { DATA_DIR, OLLAMA } from './env.js';
 import { stelleVarianteSicher, setzeKontextModus, variantenNeuBemessen } from './system.js';
 import { MODELLE_18, modell18Fuer, type Modell18 } from './modelle18.js';
-import type { Alles18Stand, Aufwand, Einstellungen, PullStand } from './protocol.js';
+import type { Alles18Stand, Aufwand, BegleiterAktion, BegleiterEinstellung, Einstellungen, PullStand } from './protocol.js';
 import { installiere, bildStatus } from './bildki.js';
 
 const DATEI = join(DATA_DIR, 'einstellungen.json');
@@ -29,6 +29,20 @@ export async function setzeKontext(modus: 'schnell' | 'maximum') {
     stand = { ...stand, kontextLaeuft: false };
     einstellungsEvents.emit('modelle');
   }
+}
+/** Desktop-Figur an/aus und Optionen. */
+export function setzeBegleiter(teil: Partial<BegleiterEinstellung>) {
+  const alt = stand.begleiter ?? { an: false };
+  stand = { ...stand, begleiter: { ...alt, ...teil, ...(teil.groesse != null ? { groesse: Math.max(0.5, Math.min(3, teil.groesse)) } : {}) } };
+  writeFileSync(DATEI, JSON.stringify({ ...stand, kontextLaeuft: undefined }, null, 2));
+  einstellungsEvents.emit('aenderung');
+}
+/** Aktion für die Desktop-Figur (z. B. vom Chat-Werkzeug desktop_figur) – server.ts leitet sie an die Figur weiter. */
+export function begleiterAktion(aktion: BegleiterAktion, text?: string) {
+  // jede Aktion außer „verstecken“ holt die Figur auf den Desktop (tanzen, winken … ohne sichtbare Figur ergäbe keinen Sinn)
+  if (aktion !== 'verstecken' && !stand.begleiter?.an) setzeBegleiter({ an: true });
+  if (aktion === 'verstecken' && stand.begleiter?.an) setzeBegleiter({ an: false });
+  einstellungsEvents.emit('begleiter', aktion, text);
 }
 export function setzeErwachsen(an: boolean) {
   stand = { ...stand, erwachsen: an, bestaetigt: stand.bestaetigt || an };

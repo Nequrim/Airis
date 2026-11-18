@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { pruefePrompt } from '../../../agent-host/src/schutz';
-import { effektivesModell, modell18Fuer } from '../../../agent-host/src/modelle18';
+import { airisModellNamen, effektivesModell, istAirisModell, modell18Fuer } from '../../../agent-host/src/modelle18';
 
 describe('Schutzfilter (immer aktiv)', () => {
   it.each([
@@ -39,4 +39,14 @@ describe('18+-Modell nur, wenn es in den Grafikspeicher passt (0.13.2)', () => {
   });
   it('32 GB (4× RX 580): 35B auf Hoch', () => { expect(modell18Fuer('hoch', 32).variante).toBe('lc18-35b'); });
   it('6 GB: alles 4B', () => { expect(modell18Fuer('mittel', 6).variante).toBe('lc18-4b'); expect(modell18Fuer('max', 6).variante).toBe('lc18-4b'); });
+});
+
+describe('Modelle aufräumen: was AIRIS selbst braucht', () => {
+  const n = airisModellNamen();
+  it('Katalog und 18+ sind geschützt (mit und ohne :latest)', () => {
+    for (const m of ['qwen3.5:9b', 'lc-qwen3.5-9b:latest', 'qwen3.6:35b-a3b-coding', 'huihui_ai/qwen3.5-abliterated:9b', 'lc18-35b:latest']) expect(istAirisModell(m, n), m).toBe(true);
+  });
+  it('fremde Modelle (Pop!_OS) sind löschbar', () => {
+    for (const m of ['gemma4:12b', 'gemma4:e4b', 'qwen2.5-coder:3b', 'qwen-coder-8k:latest', 'lc-gemma4-12b:latest']) expect(istAirisModell(m, n), m).toBe(false);
+  });
 });

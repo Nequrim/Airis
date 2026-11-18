@@ -69,3 +69,31 @@ export function will3dBauen(text: string): boolean {
   return /(?<!\p{L})(bau|erstell|mach|modellier|erzeug|design|form|skulptier)\w*\b[^.?!]*(3d|3-d|blender|\.blend|\.glb|low.?poly|skulptur)/u.test(t)
     || /(3d|3-d)[- ]?(modell|figur|objekt)[^.?!]*(bau|erstell|mach|modellier|erzeug)/u.test(t);
 }
+
+/**
+ * Qwen-Modelle setzen vereinzelt chinesische Zeichen mitten in deutsche Sätze („plattformüberg精准“, „Das是因为“).
+ * Hat der Nutzer selbst keine CJK-Zeichen geschrieben und ist die Antwort überwiegend lateinisch, fallen kurze
+ * CJK-Einsprengsel (bis 4 Zeichen) weg. Längere chinesische Passagen (gewollt) bleiben unberührt.
+ */
+export function ohneFremdschrift(antwort: string, frage: string): string {
+  const cjk = /[぀-ヿ㐀-䶿一-鿿가-힯]/;
+  if (cjk.test(frage) || !cjk.test(antwort)) return antwort;
+  const latein = (antwort.match(/[A-Za-zÄÖÜäöüß]/g) ?? []).length;
+  const fremd = (antwort.match(/[぀-ヿ㐀-䶿一-鿿가-힯]/g) ?? []).length;
+  if (fremd > Math.max(8, latein * 0.05)) return antwort;
+  return antwort.replace(/(?<![぀-ヿ㐀-䶿一-鿿가-힯])[぀-ヿ㐀-䶿一-鿿가-힯]{1,4}(?![぀-ヿ㐀-䶿一-鿿가-힯])/g, '');
+}
+
+/**
+ * Meint der Nutzer die Desktop-Figur (→ Werkzeug desktop_figur, nicht pc_steuern)? Gemessen: Bei „Zeig dich auf meinem
+ * Desktop und tanz“ nahm das 9B-Modell pc_steuern (Bildschirmfoto, Tippen) und malte ein Bild – die Figur kam nie.
+ */
+export function willFigur(text: string): boolean {
+  const t = text.toLowerCase();
+  if (/^(was|wie|warum|wieso|erklär|erklaer)\b/.test(t.trim())) return false;
+  return /(zeig|komm|tauch|erschein|spring)\w*\b[^.?!]*\b(dich|du)\b[^.?!]*\b(desktop|bildschirm)/.test(t)
+    || /\b(dich|du)\b[^.?!]*\b(auf|zu)\b[^.?!]*\b(desktop|bildschirm)\b/.test(t)
+    || /(komm|spring|tauch|lauf)\w*\b[^.?!]*\b(auf|zu)\b[^.?!]*\b(desktop|bildschirm)\b/.test(t)
+    || /(desktop-?figur|begleiter|deine figur)/.test(t)
+    || /^(tanz|wink|versteck dich|geh schlafen|wach auf)/.test(t.trim());
+}

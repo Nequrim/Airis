@@ -1,6 +1,6 @@
 // 18+-Modus: ungefilterte (abliterated) Qwen-3.5-Modelle, Größe nach Aufwand. Reine Daten/Logik ohne Node-Abhängigkeiten.
 import type { Aufwand } from './protocol.js';
-import { GROSS_AB_GB, katalogVram } from './katalog.js';
+import { ALLE_SPRACHMODELLE, GROSS_AB_GB, katalogVram } from './katalog.js';
 
 export interface Modell18 { tag: string; variante: string; name: string; gb: number }
 
@@ -27,3 +27,13 @@ export function modell18Fuer(aufwand: Aufwand, vramGB = katalogVram()): Modell18
 export function effektivesModell(gewaehlt: string, aufwand: Aufwand, erwachsen: boolean): string {
   return erwachsen ? modell18Fuer(aufwand).variante : gewaehlt;
 }
+
+/** Alle Ollama-Namen, die AIRIS selbst braucht (Katalog + 18+, jeweils Quelle und lc-Variante). */
+export function airisModellNamen(): Set<string> {
+  const s = new Set<string>();
+  for (const m of ALLE_SPRACHMODELLE) { s.add(m.quelle); s.add(m.variante); if (m.teiltMit) s.add(m.teiltMit); }
+  for (const m of Object.values(MODELLE_18)) { s.add(m.tag); s.add(m.variante); }
+  return s;
+}
+/** Gehört ein Modell (mit oder ohne :latest) zu AIRIS? */
+export const istAirisModell = (name: string, namen: Set<string>) => namen.has(name) || namen.has(name.replace(/:latest$/, ''));

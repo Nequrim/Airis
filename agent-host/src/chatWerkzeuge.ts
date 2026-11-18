@@ -3,9 +3,14 @@
 // Lange Aufträge (Anime-Produktion, Training, Videos > 1 min) starten erst nach Klick auf „Starten“ (Bestätigungs-Karte).
 import { readFileSync, readdirSync, statSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { agentSpeichern, EIGENE_SKILLS_ORDNER } from './agenten.js';
+import { begleiterAktion } from './einstellungen.js';
+import { erinnerungAnlegen, erinnerungen, erinnerungLoeschen } from './erinnerungen.js';
+import { erinnerungsZeit, wannText } from './erinnerungenLogik.js';
+import { medienStand, medienSteuern } from './medien.js';
 import { agentDateiText, parseAgentDatei } from './agentenLogik.js';
 import { homedir } from 'node:os';
-import { isAbsolute, join, resolve, dirname, basename } from 'node:path';
+import { isAbsolute, join, resolve, dirname, basename, extname } from 'node:path';
+import { DOKUMENT_ENDUNGEN, textAusDokument } from './textAus.js';
 import { randomUUID } from 'node:crypto';
 import { bildSerie, videoSerie, galerieEvents, BILDER } from './galerie.js';
 import { merke, vergiss } from './gedaechtnis.js';
@@ -99,7 +104,7 @@ export const CHAT_WERKZEUGE = [
   fn('webseite_lesen', 'Lädt eine Webseite und liefert ihren Text.', {
     url: { type: 'string', description: 'Vollständige URL (https://…)' },
   }, ['url']),
-  fn('datei_lesen', 'Liest eine Textdatei vom PC des Nutzers (z. B. Code, Notizen, CSV).', {
+  fn('datei_lesen', 'Liest eine Datei vom PC des Nutzers: Text, Code, CSV – und auch PDF, Word (docx), Excel (xlsx) und PowerPoint (pptx).', {
     pfad: { type: 'string', description: 'Absoluter Pfad oder relativ zum Benutzerordner' },
   }, ['pfad']),
   fn('ordner_auflisten', 'Listet Dateien und Unterordner eines Ordners auf.', {
@@ -150,6 +155,30 @@ const PRUEF_WERKZEUGE = [
   fn('pruefstand_status', 'Zeigt Stand, Befunde und Berichte der letzten Prüfstand-Läufe.', {}, []),
 ];
 
+/** AIRIS als animierte Figur auf dem Desktop (Idee nach Capri) – nur angeboten, wenn es darum geht. */
+const FIGUR_WERKZEUG = fn('desktop_figur', 'Steuert deine animierte Figur (Pixel-Eiswolf) auf dem Desktop des Nutzers: zeigen (auftauchen), verstecken, winken, tanzen, schlafen, aufwachen, freuen, glitch, oder sagen (Sprechblase auf dem Desktop).', {
+  aktion: { type: 'string', description: 'Was die Figur tun soll', enum: ['zeigen', 'verstecken', 'winken', 'tanzen', 'schlafen', 'aufwachen', 'freuen', 'glitch', 'sagen'] },
+  text: { type: 'string', description: 'Nur bei sagen: kurzer Satz für die Sprechblase' },
+}, ['aktion']);
+/** Musik steuern (Idee nach Capri: sie spielt dir Songs vor und zeigt sie im Mini-Player) */
+const MUSIK_WERKZEUG = fn('musik', 'Laufende Musik am PC (Spotify, Browser …): status = was läuft gerade, play_pause, weiter (nächstes Lied), zurueck.', {
+  aktion: { type: 'string', description: 'status, play_pause, weiter oder zurueck', enum: ['status', 'play_pause', 'weiter', 'zurueck'] },
+}, ['aktion']);
+const WILL_MUSIK = /musik|lied|song|spotify|playlist|abspiel|pausier|nächste[ns]? (lied|song|titel)|naechste|was (läuft|laeuft|hör|hoer)/i;
+
+/** Erinnerungen und Timer (Idee nach Capri) */
+const ERINNERUNG_WERKZEUG = fn('erinnerung', 'Legt eine Erinnerung oder einen Timer an: zur Zeit taucht deine Figur auf dem Desktop auf und sagt den Text. Timer: minuten. Termin: uhrzeit (HH:MM) und optional datum (YYYY-MM-DD). aktion=liste zeigt offene Erinnerungen, aktion=loeschen mit id.', {
+  aktion: { type: 'string', description: 'anlegen (Standard), liste oder loeschen', enum: ['anlegen', 'liste', 'loeschen'] },
+  text: { type: 'string', description: 'Woran erinnert werden soll, z. B. "Mama anrufen"' },
+  minuten: { type: 'number', description: 'Timer: in so vielen Minuten' },
+  uhrzeit: { type: 'string', description: 'HH:MM' },
+  datum: { type: 'string', description: 'YYYY-MM-DD (optional)' },
+  id: { type: 'string', description: 'nur bei loeschen' },
+}, []);
+const WILL_ERINNERN = /erinner|timer|wecker|weck mich|in \d+ minuten|um \d{1,2}([:.]\d{2})? ?uhr|termin/i;
+
+const WILL_FIGUR = /desktop|bildschirm|zeig dich|tauch|begleiter|maskottchen|eiswolf|\bwolf|figur|tanz|wink|versteck dich|geh schlafen|wach auf/i;
+
 /** Sich selbst erweitern wie Claude Code (eigene Agenten / Skills) – nur angeboten, wenn es im Gespräch darum geht. */
 const ERWEITERN_WERKZEUGE = [
   fn('agent_erstellen', 'Legt einen eigenen, wiederverwendbaren Agenten an (wie Claudes /agents). Danach im Chat über unteragent (rolle = name) und im Code-Fenster über das Agent-Werkzeug nutzbar.', {
@@ -192,7 +221,10 @@ export function werkzeugeFuer(ctx: Pick<WerkzeugKontext, 'aufwand' | 'tiefe'>, g
   const video = WILL_VIDEO.test(gespraech), anime = WILL_ANIME.test(gespraech);
   const dreiD = WILL_3D.test(gespraech);
   const liste = CHAT_WERKZEUGE.filter((w) => GRUNDWERKZEUGE.has(w.function.name) || (video && VIDEO.has(w.function.name)) || (anime && ANIME.has(w.function.name)) || (dreiD && DREI_D.has(w.function.name)));
-  const mitErweitern = WILL_ERWEITERN.test(gespraech) ? [...liste, ...ERWEITERN_WERKZEUGE] : liste;
+  const mitMusik = WILL_MUSIK.test(gespraech) ? [...liste, MUSIK_WERKZEUG] : liste;
+  const mitErinnern = WILL_ERINNERN.test(gespraech) ? [...mitMusik, ERINNERUNG_WERKZEUG] : mitMusik;
+  const mitFigur = WILL_FIGUR.test(gespraech) ? [...mitErinnern, FIGUR_WERKZEUG] : mitErinnern;
+  const mitErweitern = WILL_ERWEITERN.test(gespraech) ? [...mitFigur, ...ERWEITERN_WERKZEUGE] : mitFigur;
   const mitPruef = WILL_PRUEF.test(gespraech) ? [...mitErweitern, ...PRUEF_WERKZEUGE] : mitErweitern;
   return KATALOG.chat[ctx.aufwand].unteragenten > 0 ? [...mitPruef, UNTERAGENT] : mitPruef;
 }
@@ -313,6 +345,11 @@ export async function fuehreAus(name: string, args: Record<string, any>, ctx: We
         const p = pfadVon(String(args.pfad ?? ''));
         const st = statSync(p);
         if (st.isDirectory()) throw new Error('Das ist ein Ordner – nutze ordner_auflisten.');
+        // PDF, Word, Excel, PowerPoint: Text über das eingebettete Python
+        if (DOKUMENT_ENDUNGEN.has(extname(p).toLowerCase())) {
+          if (st.size > 60_000_000) throw new Error('Dokument ist zu groß (> 60 MB).');
+          return { ok: true, info: `Dokument: ${basename(p)}`, text: await textAusDokument(p) };
+        }
         if (st.size > 5_000_000) throw new Error('Datei ist zu groß (> 5 MB).');
         const inhalt = readFileSync(p, 'utf8');
         if (/\u0000/.test(inhalt.slice(0, 2000))) throw new Error('Keine Textdatei.');
@@ -440,6 +477,34 @@ ${r.ok ? 'Der Nutzer sieht das Modell jetzt live. Beschreibe kurz, was zu sehen 
         }
         const r = await pcAusfuehren(aktion, a);
         return { ok: r.ok, info: `🖥️ ${aktion}`, text: r.text, ...(r.bild ? { bild: r.bild } : {}) };
+      }
+      case 'musik': {
+        const a = String(args.aktion ?? 'status');
+        if (a === 'play_pause' || a === 'weiter' || a === 'zurueck') { await medienSteuern(a); await new Promise((r) => setTimeout(r, 500)); }
+        const s = await medienStand();
+        if (!s?.titel) return { ok: true, info: '🎵 Keine Musik erkannt', text: 'Gerade läuft keine Musik, die AIRIS sehen kann (Spotify, Browser oder Mediaplayer starten).' };
+        return { ok: true, info: `🎵 ${s.titel}`, text: `${s.spielt ? 'Läuft' : 'Pausiert'}: „${s.titel}“${s.kuenstler ? ` von ${s.kuenstler}` : ''}${s.app ? ` (${s.app})` : ''}.` };
+      }
+      case 'erinnerung': {
+        const was = String(args.aktion ?? 'anlegen');
+        if (was === 'liste') {
+          const l = erinnerungen();
+          return { ok: true, info: `⏰ ${l.length} Erinnerung(en)`, text: l.length ? l.map((e) => `- [${e.id}] ${wannText(e.zeit)}: ${e.text}`).join('\n') : 'Keine offenen Erinnerungen.' };
+        }
+        if (was === 'loeschen') { erinnerungLoeschen(String(args.id ?? '')); return { ok: true, info: '⏰ Erinnerung gelöscht', text: 'Gelöscht.' }; }
+        const text = String(args.text ?? '').trim();
+        const zeit = erinnerungsZeit(args);
+        if (!text || !zeit) return { ok: false, info: 'Zeit oder Text fehlt', text: 'Gib text und entweder minuten oder uhrzeit (HH:MM, optional datum YYYY-MM-DD) an – die Zeit muss in der Zukunft liegen.' };
+        const e = erinnerungAnlegen(text, zeit);
+        return { ok: true, info: `⏰ Erinnerung ${wannText(e.zeit)}`, text: `Erinnerung gespeichert (${wannText(e.zeit)}): „${e.text}“. Zur Zeit taucht die Figur auf dem Desktop auf und sagt es.` };
+      }
+      case 'desktop_figur': {
+        const erlaubt = ['zeigen', 'verstecken', 'winken', 'tanzen', 'schlafen', 'aufwachen', 'freuen', 'glitch', 'sagen'] as const;
+        const aktion = erlaubt.find((a) => a === String(args.aktion ?? '').toLowerCase());
+        if (!aktion) return { ok: false, info: 'Unbekannte Aktion', text: `Erlaubt: ${erlaubt.join(', ')}` };
+        begleiterAktion(aktion, args.text ? String(args.text).slice(0, 300) : undefined);
+        const was = { zeigen: 'erscheint auf dem Desktop', verstecken: 'ist versteckt', winken: 'winkt', tanzen: 'tanzt', schlafen: 'schläft', aufwachen: 'ist wach', freuen: 'freut sich', glitch: 'glitcht', sagen: 'sagt etwas' }[aktion];
+        return { ok: true, info: `🐺 Figur ${was}`, text: `Erledigt: Deine Figur ${was}. (Der Nutzer kann sie in Einstellungen → Desktop-Figur anpassen.)` };
       }
       case 'agent_erstellen': {
         const a = parseAgentDatei(agentDateiText({

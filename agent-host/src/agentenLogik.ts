@@ -92,3 +92,28 @@ export function willErstellen(text: string): 'agent_erstellen' | 'skill_erstelle
   if ((machen.test(t) && /\bskill/.test(t)) || /merk dir,? wie/.test(t)) return 'skill_erstellen';
   return undefined;
 }
+
+export interface Rueckfrage { question: string; header: string; multiSelect: boolean; options: { label: string; description: string }[] }
+
+/**
+ * Fragen für die Rückfrage-Karte aus dem, was ein lokales Modell liefert: Liste, JSON-Text (Qwen schickt `questions`
+ * als String – Claudes AskUserQuestion lehnte das 6× ab), einzelnes Objekt oder nur Text; Optionen auch als Strings.
+ */
+export function fragenNormalisieren(x: unknown): Rueckfrage[] {
+  let roh: unknown = x;
+  for (let i = 0; i < 2 && typeof roh === 'string'; i++) { try { roh = JSON.parse(roh as string); } catch { break; } }
+  if (typeof roh === 'string') roh = [{ question: roh }];
+  if (roh && typeof roh === 'object' && !Array.isArray(roh)) roh = 'questions' in (roh as object) ? fragenNormalisieren((roh as { questions: unknown }).questions) : [roh];
+  if (!Array.isArray(roh)) return [];
+  return roh.slice(0, 4).map((f): Rueckfrage | null => {
+    if (typeof f === 'string') return { question: f, header: '', multiSelect: false, options: [] };
+    if (!f || typeof f !== 'object') return null;
+    const o = f as Record<string, unknown>;
+    const frage = String(o.question ?? o.frage ?? o.text ?? '').trim();
+    if (!frage) return null;
+    const optionen = (Array.isArray(o.options ?? o.optionen) ? (o.options ?? o.optionen) as unknown[] : []).slice(0, 6)
+      .map((p) => (typeof p === 'string' ? { label: p, description: '' } : p && typeof p === 'object' ? { label: String((p as Record<string, unknown>).label ?? (p as Record<string, unknown>).name ?? ''), description: String((p as Record<string, unknown>).description ?? '') } : null))
+      .filter((p): p is { label: string; description: string } => !!p && !!p.label.trim());
+    return { question: frage, header: String(o.header ?? '').slice(0, 20), multiSelect: o.multiSelect === true || o.multiSelect === 'true', options: optionen };
+  }).filter((f): f is Rueckfrage => !!f);
+}

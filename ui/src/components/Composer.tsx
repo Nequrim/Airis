@@ -144,6 +144,8 @@ export function Composer(props: {
   // nur Code:
   mode?: PermissionMode; onMode?: (m: PermissionMode) => void;
   onFileQuery?: (q: string) => void; files?: string[];
+  /** eigene Slash-Befehle (.claude/commands) */
+  extraBefehle?: { cmd: string; desc: string }[];
   /** kleine Info rechts unter dem Feld (Kontext, tok/s) */
   info?: ReactNode;
   /** Schnitt-Modus: keine Ordnerwahl, kein Einfügen aus der Galerie */
@@ -155,7 +157,7 @@ export function Composer(props: {
   const [dateiAuswahl, setDateiAuswahl] = useState(0);
   const ref = useRef<HTMLTextAreaElement>(null);
   const code = props.modus === 'code';
-  const suggestions = code && text.startsWith('/') && !text.includes(' ') ? SLASH.filter((s) => s.cmd.startsWith(text)) : [];
+  const suggestions = code && text.startsWith('/') && !text.includes(' ') ? [...SLASH, ...(props.extraBefehle ?? []).filter((e) => !SLASH.some((s) => s.cmd === e.cmd))].filter((s) => s.cmd.startsWith(text)) : [];
   const mode = MODES.find((m) => m.id === (props.mode ?? 'default'))!;
   const at = code ? /(?:^|\s)@([^\s@]*)$/.exec(text) : null;
   const dateien = at && props.files ? props.files.slice(0, 8) : [];

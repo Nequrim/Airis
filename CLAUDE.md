@@ -19,7 +19,7 @@ Lokaler KI-Arbeitsplatz (Tauri-Desktop-App) mit Ollama-Modellen. Zielplattform i
 cd agent-host && npm ci && npx tsc --noEmit -p .
 cd ui && npm ci && npx tsc --noEmit -p . && npx vitest run
 ```
-Stand 18.11.2026 (0.14.0) auf dem Windows-PC: beide Typprüfungen grün, 268/268 Tests grün.
+Stand 18.11.2026 (0.15.0) auf dem Windows-PC: beide Typprüfungen grün, 305/305 Tests grün.
 - Updates: `update.ts` + `updateLogik.ts` wählen das neueste Release MIT Paket + `.sig` für das System (laufende Builds blockieren nicht).
 Für die App: `cd ui && npx vite build`, dann das Backend `cd agent-host && npx tsx src/server.ts` (die UI kommt aus `ui/dist`).
 

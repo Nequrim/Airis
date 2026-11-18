@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { agentDateiText, agentenUebersicht, agentenZusammenfuehren, agentFuerRolle, mcpAusJson, parseAgentDatei, willErstellen } from '../../../agent-host/src/agentenLogik';
+import { agentDateiText, agentenUebersicht, agentenZusammenfuehren, agentFuerRolle, fragenNormalisieren, mcpAusJson, parseAgentDatei, willErstellen } from '../../../agent-host/src/agentenLogik';
 
 const DATEI = `---
 name: uebersetzer
@@ -86,5 +86,21 @@ describe('YAML-Liste im Kopf (so schreibt es Qwen)', () => {
   it('tools als Liste', () => {
     const a = parseAgentDatei('---\nname: dateizaehler\ndescription: Zählt .py-Dateien\ntools:\n  - Read\n  - Glob\nmetadata:\n  type: user\n---\n\nZähle.');
     expect(a).toMatchObject({ name: 'dateizaehler', tools: ['Read', 'Glob'] });
+  });
+});
+
+describe('fragenNormalisieren (Rückfrage lokaler Modelle)', () => {
+  it('questions als JSON-Text (so schickt es Qwen)', () => {
+    const f = fragenNormalisieren('[{"header": "Sprache", "multiSelect": false, "options": [{"label": "Deutsch", "description": "Hallo"}, {"label": "Englisch", "description": "Hello"}], "question": "In welcher Sprache?"}]');
+    expect(f).toEqual([{ question: 'In welcher Sprache?', header: 'Sprache', multiSelect: false, options: [{ label: 'Deutsch', description: 'Hallo' }, { label: 'Englisch', description: 'Hello' }] }]);
+  });
+  it('Objekt mit questions, Optionen als Strings, deutsche Feldnamen, nur Text', () => {
+    expect(fragenNormalisieren({ questions: [{ frage: 'Farbe?', optionen: ['Rot', 'Blau'] }] })[0]).toMatchObject({ question: 'Farbe?', options: [{ label: 'Rot' }, { label: 'Blau' }] });
+    expect(fragenNormalisieren('Welcher Name?')).toEqual([{ question: 'Welcher Name?', header: '', multiSelect: false, options: [] }]);
+  });
+  it('höchstens 4 Fragen, Unsinn wird verworfen', () => {
+    expect(fragenNormalisieren(Array.from({ length: 6 }, (_, i) => ({ question: `F${i}?` })))).toHaveLength(4);
+    expect(fragenNormalisieren([null, 5, { question: '' }])).toEqual([]);
+    expect(fragenNormalisieren(undefined)).toEqual([]);
   });
 });

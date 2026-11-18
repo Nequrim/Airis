@@ -11,6 +11,9 @@ import { UpdatesBereich } from './Updates';
 import { BildKiBereich } from './BildKi';
 import { ErwachsenBereich } from './Erwachsen';
 import { GedaechtnisBereich } from './Gedaechtnis';
+import { ErweiterungenBereich } from './Erweiterungen';
+import { SpeicherplatzBereich } from './Speicherplatz';
+import { DesktopFigurBereich } from './DesktopFigur';
 import { SelbsttestBereich } from './Selbsttest';
 import { AuftraegeBereich } from './Auftraege';
 import { PruefstandBereich } from './Pruefstand';
@@ -27,9 +30,12 @@ const ABSCHNITTE: Abschnitt[] = [
   { id: 'pruefstand', titel: 'Prüfstand', icon: '🧪', inhalt: <PruefstandBereich /> },
   { id: 'auftraege', titel: 'Geplante Aufträge', icon: '⏰', inhalt: <AuftraegeBereich /> },
   { id: 'gedaechtnis', titel: 'Gedächtnis', icon: '🧠', inhalt: <GedaechtnisBereich /> },
+  { id: 'erweiterungen', titel: 'Agenten & Erweiterungen', icon: '🤖', inhalt: <ErweiterungenBereich /> },
+  { id: 'figur', titel: 'Desktop-Figur', icon: '🐺', inhalt: <DesktopFigurBereich /> },
   { id: 'kontext', titel: 'Kontext & Tempo', icon: '⚡', inhalt: <KontextBereich /> },
   { id: 'bildki', titel: 'Bild-KI', icon: '🖼️', inhalt: <BildKiBereich /> },
   { id: 'downloads', titel: 'Modelle & Downloads', icon: '⬇️', inhalt: <DownloadsBereich /> },
+  { id: 'speicher', titel: 'Speicherplatz', icon: '💾', inhalt: <SpeicherplatzBereich /> },
   { id: 'katalog', titel: 'Modelle je Fenster', icon: '🧭', inhalt: <KatalogBereich /> },
   { id: 'hardware', titel: 'Hardware & GPUs', icon: '🖥️', inhalt: <HardwareBereich /> },
   { id: 'pc', titel: 'PC-Steuerung', icon: '🕹️', inhalt: <PcSteuerungBereich /> },
@@ -38,7 +44,8 @@ const ABSCHNITTE: Abschnitt[] = [
   { id: 'info', titel: 'Über AIRIS', icon: 'ℹ️', inhalt: <div className="text-sm space-y-1">
     <p>Coding-Agent: Claude Code (Agent SDK) mit lokalen Modellen über Ollama – komplett offline.</p>
     <p>AIRIS-KID: lernende KI mit eigenem Gehirn, Avatar, Kamera und Regeln.</p>
-    <p>Skills: 45 Fachgebiete (Blender-3D, Videoschnitt, Dokumente, Spiele …) sind immer aktiv – die KI nutzt sie in Chat und Code automatisch.</p>
+    <p>Skills: 47 Fachgebiete (Blender-3D, Videoschnitt, Dokumente, Spiele …) sind immer aktiv – die KI nutzt sie in Chat und Code automatisch. Eigene Agenten, Skills und MCP-Server wie bei Claude Code: Einstellungen → Agenten & Erweiterungen.</p>
+    <p>Desktop-Figur: Idee nach Capri (github.com/lachydotmcg/capri-desktop, © Lachy, PolyForm Noncommercial) – eigene Umsetzung und eigene Figur.</p>
     <p>Anime, Videoschnitt, Training und Vorlesen laufen über den Chat – einfach sagen, was du möchtest.</p>
     <p className="klein">Tastenkürzel: Strg+1–3 Chat/Code/Bilder · Strg+4 KID · Strg+5 Vorschau · Strg+K Befehle · Strg+F Suchen · Shift+Tab Rechte-Modus · Esc stoppen</p>
   </div> },

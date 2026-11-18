@@ -3,7 +3,7 @@ import { execFile, execFileSync, spawn } from 'node:child_process';
 import { WIN, LINUX, linuxDialog } from './plattform.js';
 import { cpuAnteil, gpuGesamt, nurGewaehlte, nvidiaLast, sysfsLast } from './hardwareLogik.js';
 import { drmKarten, gpuEinstellung, hardware, hardwareBereit } from './hardware.js';
-import { MODELLE_18 } from './modelle18.js';
+import { airisModellNamen, istAirisModell, MODELLE_18 } from './modelle18.js';
 import { ALLE_SPRACHMODELLE, SPRACHMODELLE } from './katalog.js';
 import { bemesseKontext, gemerkterKontext, kleinereStufe, kontextSchluessel, KONTEXT_GROSSE_MODELLE, liegtPraktischAufGpu, modellMasseAus, type KontextMerker, type KontextModus } from './kontextLogik.js';
 import { readFileSync, writeFileSync, existsSync, readdirSync } from 'node:fs';
@@ -347,4 +347,19 @@ export async function nurDiesesModell(model: string) {
     await Promise.all(models.filter((m) => m.name.replace(/:latest$/, '') !== ziel)
       .map((m) => fetch(`${OLLAMA}/api/generate`, { method: 'POST', body: JSON.stringify({ model: m.name, keep_alive: 0 }) })));
   } catch { /* Ollama nicht erreichbar – der Lauf meldet das selbst */ }
+}
+
+/** Alle Ollama-Modelle mit Größe und ob AIRIS sie braucht (Einstellungen → Speicherplatz). */
+export async function modellInventar(): Promise<{ name: string; gb: number; airis: boolean }[]> {
+  const namen = airisModellNamen();
+  return (await tags()).map((m) => ({ name: m.name, gb: +(m.size / 1e9).toFixed(1), airis: istAirisModell(m.name, namen) }))
+    .sort((a, b) => Number(a.airis) - Number(b.airis) || b.gb - a.gb);
+}
+
+/** Ein Modell löschen – nur Modelle, die AIRIS NICHT braucht (die eigenen bleiben geschützt). */
+export async function modellLoeschen(name: string): Promise<void> {
+  if (istAirisModell(name, airisModellNamen())) throw new Error(`„${name}“ braucht AIRIS selbst – es wird nicht gelöscht.`);
+  const r = await fetch(`${OLLAMA}/api/delete`, { method: 'DELETE', body: JSON.stringify({ model: name }) });
+  if (!r.ok) throw new Error(`Ollama konnte „${name}“ nicht löschen (${r.status}).`);
+  ctxCache.delete(name); capCache.delete(name);
 }

@@ -40,3 +40,17 @@ export function ausSrt(srt: string): Segment[] {
   return srt.replace(/\r/g, '').split(/\n\n+/).map((b) => b.trim().split('\n')).filter((z) => z.length >= 2 && z[1].includes('-->'))
     .map((z) => { const [a, e] = z[1].split('-->'); return { start: t(a), ende: t(e), text: z.slice(2).join('\n') }; });
 }
+
+/**
+ * Setup/Deinstallation statt Programm? Die Windows-Registry nennt für viele Programme als Symbol das Installationsprogramm
+ * (Python: „…\Package Cache\{…}\python-3.15.2-amd64.exe“). AIRIS startete so bei „python“ das Python-Setup – nie wieder.
+ */
+export function istInstallerPfad(pfad: string): boolean {
+  const p = pfad.replace(/\\/g, '/').toLowerCase();
+  const name = p.split('/').pop() ?? '';
+  return /\/package cache\/|\/installer\/|\/\$uninstall|\/windows\/installer\//.test(p)
+    || /^(unins\d*|uninstall|uninst|setup|install|installer|update|updater)[^/]*\.exe$/.test(name)
+    || /(setup|installer|uninstall)[^/]*\.exe$/.test(name)
+    || /^(python|node|git|java)-[\d.]+(-amd64|-x64|-win32|-arm64)?\.(exe|msi)$/.test(name)
+    || /\.msi$/.test(name) || name === 'msiexec.exe';
+}

@@ -150,6 +150,9 @@ async function nachStufe(a: Auftrag, prompt: string, ziel: string, lo?: string):
   const referenzen = a.bearbeiten ? [a.bearbeiten, ...(a.referenzen ?? [])] : a.referenzen;
   let datei = await bildMit(motor, { prompt, breite: a.breite, hoehe: a.hoehe, seed: a.seed, datei: ziel, loraOrdner: motor === 'zimage' ? lo : undefined, erwachsen: a.erwachsen, schritte, startbild: a.bearbeiten ? undefined : a.startbild, staerke: a.staerke, referenzen, lightning: motor === 'qwenimage' && a.lightning });
   let name = BILD_NAMEN[motor];
+  // gewünschtes Modell der Stufe fehlt (z. B. Qwen-Image auf Hoch nicht geladen) → sagen statt still ersetzen
+  const gewuenscht = a.anime ? st.animeBild : st.bild;
+  if (gewuenscht !== motor && !a.bearbeiten && !a.referenzen?.length) name += ` (${BILD_NAMEN[gewuenscht]} nicht geladen – Einstellungen → Modelle & Downloads)`;
   if (st.hochskalieren) {
     try { const hq = await hochskalieren(datei, ziel.replace(/.png$/, '_hq.png'), 2); datei = hq; name += ' + SeedVR2 ×2'; }
     catch (e) { name += /memory|speicher/i.test(String((e as Error).message)) ? ' (SeedVR2 übersprungen: zu wenig Grafikspeicher)' : ' (SeedVR2 nicht verfügbar)'; }

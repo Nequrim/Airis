@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { alsSrt, ausSrt, ffmpegArgumente, zerlegeArgumente } from '../../../agent-host/src/befehlLogik';
+import { alsSrt, ausSrt, ffmpegArgumente, zerlegeArgumente, istInstallerPfad } from '../../../agent-host/src/befehlLogik';
 
 describe('Argumente zerlegen', () => {
   it('beachtet Anführungszeichen', () => {
@@ -26,5 +26,16 @@ describe('SRT', () => {
     const srt = alsSrt(seg);
     expect(srt).toContain('00:01:01,250 --> 01:02:05,004');
     expect(ausSrt(srt)).toEqual(seg);
+  });
+});
+
+describe('istInstallerPfad (nie Setups starten)', () => {
+  it('Setups und Deinstallationen', () => {
+    for (const p of ['C:/Users/a/AppData/Local/Package Cache/{530cc87a}/python-3.15.2-amd64.exe', 'C:/Program Files/X/unins000.exe', 'C:/Downloads/Firefox Setup 130.exe', 'C:/x/uninstall.exe', 'D:/node-22.1.0-x64.msi', 'C:/Windows/System32/msiexec.exe'])
+      expect(istInstallerPfad(p), p).toBe(true);
+  });
+  it('echte Programme', () => {
+    for (const p of ['C:/Users/a/AppData/Local/Programs/Python/Python312/python.exe', 'C:/Program Files/Blender Foundation/Blender 4.2/blender.exe', '/usr/bin/python3', 'C:/Program Files/Git/cmd/git.exe'])
+      expect(istInstallerPfad(p), p).toBe(false);
   });
 });

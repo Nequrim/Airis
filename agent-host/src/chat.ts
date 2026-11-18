@@ -14,7 +14,7 @@ import { quellenZusatz } from './quellen.js';
 import type { Aufwand, ChatInfo, ChatKarte, ChatNachricht, ServerMsg } from './protocol.js';
 import { ERWACHSEN_SYSTEM } from './schutz.js';
 import { platzFuerSprachmodell } from './vorlesen.js';
-import { bildMerken, bildUebersicht, will3dBauen, willBearbeiten, type ChatBild } from './bildLogik.js';
+import { bildMerken, bildUebersicht, ohneFremdschrift, will3dBauen, willBearbeiten, willFigur, type ChatBild } from './bildLogik.js';
 import { willPcAktion } from './pcLogik.js';
 import { kuerzeFuerKontext, verstaendlicherFehler } from './kontextLogik.js';
 import { eigeneAgenten } from './agenten.js';
@@ -265,6 +265,7 @@ export async function chatSenden(
   // Kleine Modelle behaupten manchmal „erledigt“, ohne das Werkzeug aufzurufen → einmal nachhaken, dann selbst ausführen
   const sollWerkzeug = !mitWerkzeugen ? undefined
     : willBearbeiten(letzteFrage, !!c.bilder?.length) ? 'bild_bearbeiten'
+    : willFigur(letzteFrage) ? 'desktop_figur'
     : willPcAktion(letzteFrage) ? 'pc_steuern'
     : will3dBauen(letzteFrage) && werkzeugeFuer(ctx, gespraech).some((w) => w.function.name === 'modell_3d') ? 'modell_3d'
     : willErstellen(letzteFrage);
@@ -277,7 +278,8 @@ export async function chatSenden(
         body: JSON.stringify({
           model: o.modell, messages: nachrichten, stream: true, keep_alive: '30m',
           ...(kann.includes('thinking') ? { think: denken } : {}),
-          ...(mitWerkzeugen ? { tools: werkzeugeFuer(ctx, gespraech) } : {}),
+          // eindeutiger Figur-Wunsch: PC-Steuerung und Bild-Werkzeuge ausblenden (sonst machte das 9B-Modell Bildschirmfotos und malte)
+          ...(mitWerkzeugen ? { tools: werkzeugeFuer(ctx, gespraech).filter((w) => sollWerkzeug !== 'desktop_figur' || !/^(pc_steuern|bild_erzeugen|bild_bearbeiten)$/.test(w.function.name)) } : {}),
           ...(num_ctx ? { options: { num_ctx } } : {}),
         }),
       });
@@ -318,7 +320,10 @@ export async function chatSenden(
             nachrichten.push({ role: 'assistant', content: text }, { role: 'user', content: `(System: Du hast ${sollWerkzeug} NICHT aufgerufen – nichts ist passiert. Rufe JETZT ${sollWerkzeug} auf und behaupte nichts ohne Werkzeug.)` });
             continue;
           }
-          if (sollWerkzeug === 'bild_bearbeiten') {
+          if (sollWerkzeug === 'desktop_figur') {
+            // Notfalls selbst: Figur zeigen (und tanzen/winken/verstecken, wenn das gewünscht war)
+            aufrufe.push({ name: 'desktop_figur', arguments: { aktion: /tanz/i.test(letzteFrage) ? 'tanzen' : /wink/i.test(letzteFrage) ? 'winken' : /versteck/i.test(letzteFrage) ? 'verstecken' : 'zeigen' } });
+          } else if (sollWerkzeug === 'bild_bearbeiten') {
             // Notfalls selbst: Anweisung = Nutzertext (Qwen3-VL versteht Deutsch)
             aufrufe.push({ name: 'bild_bearbeiten', arguments: { anweisung: letzteFrage } });
           } else {
@@ -374,7 +379,7 @@ export async function chatSenden(
     if (!abort.signal.aborted) antwort.fehler = verstaendlicherFehler(e, o.modell);
   } finally {
     laufend.delete(o.id);
-    antwort.text = ohneFremdbilder(antwort.text);
+    antwort.text = ohneFremdschrift(ohneFremdbilder(antwort.text), letzteFrage);
     antwort.sekunden = +((Date.now() - start) / 1000).toFixed(1);
     if (!antwort.denken) delete antwort.denken;
     if (antwort.text || antwort.denken || antwort.fehler || antwort.bilder || antwort.karten) c.nachrichten.push(antwort);

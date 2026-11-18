@@ -41,6 +41,8 @@ interface AppKontext {
   alles18?: Alles18Stand; loras: LoraInfo[]; loraFehler: string;
   /** Grafikspeicher (GB), nach dem der Modell-Katalog gewählt ist */
   katalogStand: number;
+  /** freier Speicherplatz (GB) laut letztem Hardware-Scan */
+  freiGB: number | null;
   /** Skill-Tree */
   skills: SkillAnsicht[]; aeste: { id: string; name: string; icon: string }[]; eigeneSkills: string[]; werkzeuge?: Record<Werkzeug, WerkzeugStand>;
 }
@@ -76,6 +78,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [skills, setSkills] = useState<SkillAnsicht[]>([]);
   /** Grafikspeicher, nach dem der Modell-Katalog gewählt ist (Änderung zeichnet Composer/Katalog neu). */
   const [katalogStand, setKatalogStand] = useState(0);
+  const [freiGB, setFreiGB] = useState<number | null>(null);
   const [aeste, setAeste] = useState<{ id: string; name: string; icon: string }[]>([]);
   const [eigeneSkills, setEigeneSkills] = useState<string[]>([]);
   const [werkzeuge, setWerkzeuge] = useState<Record<Werkzeug, WerkzeugStand>>();
@@ -109,7 +112,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
         case 'bildStatus': setBildStatus(m.status); break;
         case 'artefakte': setArtefakte(m.liste); break;
         case 'loras': setLoras(m.loras); setLoraFehler(''); break;
-        case 'hardware': if (m.katalogVram) { setzeVram(m.katalogVram); setKatalogStand(m.katalogVram); } break;
+        case 'hardware': if (m.katalogVram) { setzeVram(m.katalogVram); setKatalogStand(m.katalogVram); } if (m.hardware) setFreiGB(m.hardware.freiGB); break;
+        case 'modellInventar': setFreiGB(m.freiGB); break;
         case 'skillBaum': setSkills(m.skills); setAeste(m.aeste); setEigeneSkills(m.eigene); setWerkzeuge(m.werkzeuge); break;
         case 'loraFehler': setLoraFehler(m.fehler); break;
         case 'einstellungen': setEinst(m.einstellungen); setPulls(m.pulls); if (m.alles18) setAlles18(m.alles18); if (Object.keys(m.modelle18).length) setModelle18(m.modelle18); break;
@@ -155,7 +159,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     chats, chatAktiv, setChatAktiv, bilder: sichtbareBilder, bildStatus, artefakte, einfuegen, schickeAn, maxTps, meldeTps, titel,
     einst, erwachsen: einst.erwachsen, bestaetigt: einst.bestaetigt, setzeErwachsen, modelle18, pulls,
     versteckt: bilder.length - sichtbareBilder.length,
-    alles18, loras, loraFehler, skills, aeste, eigeneSkills, werkzeuge, katalogStand,
+    alles18, loras, loraFehler, skills, aeste, eigeneSkills, werkzeuge, katalogStand, freiGB,
   };
   return <Ctx.Provider value={wert}>{children}</Ctx.Provider>;
 }

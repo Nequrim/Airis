@@ -160,6 +160,10 @@ export function Seitenleiste({ onSuche }: { onSuche: () => void }) {
           {app.verbunden && aufCpu.length > 0 && (
             <div className="text-[11px] text-warn truncate" title={gpuTipp}>{Math.max(...aufCpu.map((m) => m.cpuProzent ?? 0))} % auf CPU – langsamer</div>
           )}
+          {app.verbunden && app.freiGB != null && app.freiGB < 5 && (
+            <button className="block text-[11px] text-warn truncate hover:underline text-left" title="Einstellungen → Speicherplatz: nicht gebrauchte Modelle löschen"
+              onClick={() => app.setBereich('einstellungen')}>⚠ Nur {app.freiGB} GB frei – Platte fast voll</button>
+          )}
         </div>
         <SprachsteuerungKnopf />
         <button className="rundknopf hover:bg-hover text-muted hover:text-fg" title="Einstellungen" onClick={() => app.setBereich('einstellungen')}><IZahnrad /></button>

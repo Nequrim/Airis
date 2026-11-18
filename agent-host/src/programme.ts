@@ -3,6 +3,16 @@ import { spawn, execFileSync } from 'node:child_process';
 import { existsSync, readdirSync, writeFileSync, mkdirSync, readFileSync } from 'node:fs';
 import { join, resolve, dirname, basename } from 'node:path';
 import { godotExe } from './werkzeuge.js';
+import { istInstallerPfad } from './befehlLogik.js';
+
+/** Programm im Suchpfad (PATH) – ohne Windows-App-Aliasse (die öffnen nur den Microsoft Store). */
+function imSuchpfad(name: string): string | null {
+  if (!/^[\w.+-]+$/.test(name)) return null;
+  try {
+    const out = execFileSync(process.platform === 'win32' ? 'where' : 'which', [name], { encoding: 'utf8', windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] });
+    return out.split(/\r?\n/).map((z) => z.trim()).find((z) => z && !/WindowsApps/i.test(z) && !istInstallerPfad(z)) ?? null;
+  } catch { return null; }
+}
 
 export interface Programm { name: string; version?: string; exe: string; art: string }
 
@@ -13,12 +23,23 @@ const ohneAnsi = (s: string) => s.replace(/\x1b\[[0-9;]*m/g, '');
 export function starte(exe: string, args: string[], cwd: string, ms = 10 * 60_000): Promise<{ ok: boolean; text: string }> {
   return new Promise((res) => {
     let out = '';
-    const p = spawn(exe, args, { cwd, windowsHide: true });
-    const t = setTimeout(() => { out += `\n[Abgebrochen nach ${Math.round(ms / 1000)} s]`; p.kill(); }, ms);
-    p.stdout.on('data', (d) => { out += d; if (out.length > 400_000) out = out.slice(-200_000); });
-    p.stderr.on('data', (d) => { out += d; });
-    p.on('error', (e) => { clearTimeout(t); res({ ok: false, text: `Start fehlgeschlagen: ${e.message}` }); });
-    p.on('close', (code) => { clearTimeout(t); res({ ok: code === 0, text: kuerze(ohneAnsi(out).trim() || `(keine Ausgabe, Exitcode ${code})`) + (code ? `\nExitcode ${code}` : '') }); });
+    // Eingabe zu (sonst warten manche Programme ewig auf die Tastatur); beim Zeitlimit den ganzen Prozessbaum beenden
+    const p = spawn(exe, args, { cwd, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+    let fertig = false;
+    const ende = (r: { ok: boolean; text: string }) => { if (!fertig) { fertig = true; clearTimeout(t); res(r); } };
+    const ergebnis = (code: number | null) => ({ ok: code === 0, text: kuerze(ohneAnsi(out).trim() || `(keine Ausgabe, Exitcode ${code})`) + (code ? `\nExitcode ${code}` : '') });
+    const t = setTimeout(() => {
+      out += `\n[Abgebrochen nach ${Math.round(ms / 1000)} s]`;
+      if (process.platform === 'win32' && p.pid) { try { execFileSync('taskkill', ['/PID', String(p.pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' }); } catch { p.kill(); } } else p.kill('SIGKILL');
+      // Enkelprozesse können die Ausgabe offen halten – nicht ewig auf „close“ warten
+      setTimeout(() => ende({ ok: false, text: kuerze(ohneAnsi(out).trim()) }), 3000);
+    }, ms);
+    p.stdout!.on('data', (d) => { out += d; if (out.length > 400_000) out = out.slice(-200_000); });
+    p.stderr!.on('data', (d) => { out += d; });
+    p.on('error', (e) => ende({ ok: false, text: `Start fehlgeschlagen: ${e.message}` }));
+    p.on('close', (code) => ende(ergebnis(code)));
+    // Prozess beendet, aber ein Kind hält die Ausgabe offen → nach 2 s trotzdem melden
+    p.on('exit', (code) => setTimeout(() => ende(ergebnis(code)), 2000));
   });
 }
 
@@ -189,10 +210,13 @@ export async function unrealAusfuehren(a: { uproject: string; skript_datei: stri
 export async function programmAusfuehren(a: { programm: string; argumente: string[]; sekunden?: number }, cwd: string) {
   let exe = a.programm;
   if (!/[\\/]/.test(exe) || !existsSync(exe)) {
-    const p = programmeFinden(a.programm).find((x) => (process.platform === 'win32' ? /\.exe$/i.test(x.exe) : !x.exe.endsWith('/')) && existsSync(x.exe));
+    // Befehle wie python, node, git: zuerst im PATH suchen (die Registry nennt oft nur das Setup)
+    const imPfad = imSuchpfad(a.programm);
+    const p = imPfad ? { exe: imPfad } : programmeFinden(a.programm).find((x) => (process.platform === 'win32' ? /\.exe$/i.test(x.exe) : !x.exe.endsWith('/')) && existsSync(x.exe) && !istInstallerPfad(x.exe));
     if (!p) return { ok: false, text: `Programm „${a.programm}“ nicht gefunden. Erst mit programme_suchen den Pfad ermitteln.` };
     exe = p.exe;
   }
+  if (istInstallerPfad(exe)) return { ok: false, text: `„${basename(exe)}“ ist ein Installations- oder Deinstallationsprogramm – das startet AIRIS nicht selbst.` };
   const r = await starte(exe, a.argumente, cwd, Math.min(Math.max(a.sekunden ?? 300, 5), 3600) * 1000);
   return { ok: r.ok, text: `${basename(exe)} ${a.argumente.join(' ')}\n${r.text}` };
 }

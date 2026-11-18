@@ -19,6 +19,47 @@ const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
 struct Sidecar(Mutex<Option<Child>>);
 
+// ---------- Desktop-Figur: aktives Fenster (zum Draufsetzen, Idee nach Capri) ----------
+#[cfg(windows)]
+mod fenster {
+    #[repr(C)]
+    pub struct Rect { pub left: i32, pub top: i32, pub right: i32, pub bottom: i32 }
+    #[link(name = "user32")]
+    extern "system" {
+        pub fn GetForegroundWindow() -> isize;
+        pub fn GetWindowRect(hwnd: isize, rect: *mut Rect) -> i32;
+        pub fn IsZoomed(hwnd: isize) -> i32;
+        pub fn IsIconic(hwnd: isize) -> i32;
+        pub fn GetClassNameW(hwnd: isize, name: *mut u16, max: i32) -> i32;
+    }
+}
+
+/// Rechteck des Fensters im Vordergrund [links, oben, rechts, unten] in Bildschirm-Pixeln – None für Desktop,
+/// Taskleiste, maximierte/minimierte Fenster oder unter Linux/macOS (dort sitzt die Figur unten am Bildschirm).
+#[tauri::command]
+fn aktives_fenster() -> Option<[i32; 4]> {
+    #[cfg(windows)]
+    unsafe {
+        let h = fenster::GetForegroundWindow();
+        if h == 0 || fenster::IsZoomed(h) != 0 || fenster::IsIconic(h) != 0 {
+            return None;
+        }
+        let mut name = [0u16; 64];
+        let n = fenster::GetClassNameW(h, name.as_mut_ptr(), 64).max(0) as usize;
+        let klasse = String::from_utf16_lossy(&name[..n]);
+        if ["Progman", "WorkerW", "Shell_TrayWnd", "Shell_SecondaryTrayWnd"].contains(&klasse.as_str()) {
+            return None;
+        }
+        let mut r = fenster::Rect { left: 0, top: 0, right: 0, bottom: 0 };
+        if fenster::GetWindowRect(h, &mut r) == 0 || r.right - r.left < 200 {
+            return None;
+        }
+        return Some([r.left, r.top, r.right, r.bottom]);
+    }
+    #[cfg(not(windows))]
+    None
+}
+
 /// Fester Wunsch-Port (stabiler OBS-Link), sonst ein freier.
 fn free_port() -> u16 {
     if TcpListener::bind("127.0.0.1:47317").is_ok() {
@@ -129,6 +170,7 @@ fn main() {
     }
 
     let app = builder
+        .invoke_handler(tauri::generate_handler![aktives_fenster])
         .setup(move |app| {
             let res: PathBuf = normaler_pfad(app.path().resource_dir()?);
             let data: PathBuf = normaler_pfad(app.path().app_data_dir()?);
@@ -205,6 +247,44 @@ fn main() {
                 .min_inner_size(760.0, 520.0)
                 .center()
                 .build()?;
+
+            // Desktop-Figur: transparentes, rahmenloses Fenster, immer oben, nicht in der Taskleiste. Startet unsichtbar –
+            // die Seite selbst zeigt sich, wenn Einstellungen → Desktop-Figur an ist (oder AIRIS sie im Chat auftauchen lässt).
+            if !fehler {
+                app.add_capability(
+                    tauri::ipc::CapabilityBuilder::new("airis-begleiter")
+                        .remote(format!("http://127.0.0.1:{port}/*"))
+                        .window("begleiter")
+                        .permission("core:window:allow-show")
+                        .permission("core:window:allow-unminimize")
+                        .permission("core:window:allow-hide")
+                        .permission("core:window:allow-set-position")
+                        .permission("core:window:allow-set-size")
+                        .permission("core:window:allow-outer-position")
+                        .permission("core:window:allow-outer-size")
+                        .permission("core:window:allow-current-monitor")
+                        .permission("core:window:allow-scale-factor")
+                        .permission("core:window:allow-start-dragging")
+                        .permission("core:window:allow-set-ignore-cursor-events")
+                        .permission("core:window:allow-set-always-on-top")
+                        // Dateien auf die Figur ziehen (tauri://drag-drop liefert die Pfade)
+                        .permission("core:event:allow-listen")
+                        .permission("core:event:allow-unlisten"),
+                )?;
+                let begleiter = format!("{url}?ansicht=begleiter");
+                WebviewWindowBuilder::new(app, "begleiter", WebviewUrl::External(begleiter.parse().unwrap()))
+                    .title("AIRIS-Figur")
+                    .inner_size(300.0, 480.0)
+                    .decorations(false)
+                    .transparent(true)
+                    .shadow(false)
+                    .resizable(false)
+                    .always_on_top(true)
+                    .skip_taskbar(true)
+                    .focused(false)
+                    .visible(false)
+                    .build()?;
+            }
             Ok(())
         })
         .build(ctx)

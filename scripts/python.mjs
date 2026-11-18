@@ -7,7 +7,7 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 
 const PY_VERSION = '3.12.10';
-const PAKETE = ['numpy', 'pillow', 'python-docx', 'openpyxl', 'python-pptx', 'reportlab', 'matplotlib'];
+const PAKETE = ['numpy', 'pillow', 'python-docx', 'openpyxl', 'python-pptx', 'reportlab', 'matplotlib', 'pypdf'];   // pypdf: Text aus PDFs (Datei auf die Desktop-Figur ziehen)
 
 const cache = join(homedir(), 'airis-cache');
 const py = join(cache, 'python');

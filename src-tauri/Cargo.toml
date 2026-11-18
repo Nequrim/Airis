@@ -1,6 +1,6 @@
 [package]
 name = "airis"
-version = "0.14.0"
+version = "0.15.0"
 description = "AIRIS – lokaler Coding-Agent mit Claude Code und Qwen"
 edition = "2021"
 

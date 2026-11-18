@@ -5,6 +5,7 @@ import { socket } from './lib/socket';
 import { addError, addUser, emptyChat, fromHistory, reduceSdk, type ChatState, type Item } from './lib/chat';
 import { ToolCard } from './components/ToolCard';
 import { PermissionPrompt, anzeigeName, type PermissionReq } from './components/PermissionPrompt';
+import { PlanFreigabe, Rueckfrage, type RueckfrageAntwort } from './components/Rueckfrage';
 import { Composer } from './components/Composer';
 import { AntwortText } from './code/Md';
 import { PeitschenFlaeche, useSlave } from './code/SlaveMode';
@@ -76,9 +77,12 @@ export default function CodeTab() {
   const [perms, setPerms] = useState<PermissionReq[]>([]);
   const [chats, dispatch] = useReducer(chatsReducer, {});
   const [files, setFiles] = useState<string[]>([]);
+  const [befehle, setBefehle] = useState<{ cmd: string; desc: string }[]>([]);
   const [palette, setPalette] = useState(false);
   const [autoModell, setAutoModell] = useState<Record<string, string>>({});
   const project = app.projekt;
+  // eigene Slash-Befehle (.claude/commands) des Projekts und des Nutzers
+  useEffect(() => { if (project) socket.send({ type: 'eigeneBefehle', cwd: project }); else setBefehle([]); }, [project]);
   const active = app.codeAktiv;
   const setActive = app.setCodeAktiv;
   const model = app.modell('code');
@@ -99,6 +103,8 @@ export default function CodeTab() {
       case 'turnEnd': dispatch({ type: 'update', key: m.key, fn: (c) => (m.error ? addError({ ...c, busy: false }, m.error) : { ...c, busy: false }) }); break;
       case 'permissionRequest': setPerms((p) => [...p, { id: m.id, key: m.key, toolName: m.toolName, input: m.input, original: m.original }]); break;
       case 'permissionCancelled': setPerms((p) => p.filter((x) => x.id !== m.id)); break;
+      case 'modusGeaendert': if (m.key === activeRef.current) setMode(m.mode); break;
+      case 'eigeneBefehle': if (m.cwd === projectRef.current) setBefehle(m.befehle); break;
       case 'files': if (m.cwd === projectRef.current) setFiles(m.files); break;
       case 'autoModell': setAutoModell((x) => ({ ...x, [m.key]: m.modell })); break;
       case 'error': if (modusRef.current === 'code') dispatch({ type: 'update', key: activeRef.current, fn: (c) => addError(c, m.message) }); break;
@@ -141,8 +147,8 @@ export default function CodeTab() {
     socket.send({ type: 'send', key: active, cwd: project, text, model, mode, resume: chat.sessionId, effort: app.aufwand('code') });
   }, [project, models, active, model, mode, chat.sessionId, app, setActive]);
 
-  const answer = (req: PermissionReq, d: 'allow' | 'allowSession' | 'deny', msg?: string) => {
-    socket.send({ type: 'permissionResponse', id: req.id, decision: d, message: msg });
+  const answer = (req: PermissionReq, d: 'allow' | 'allowSession' | 'deny', msg?: string, extra?: RueckfrageAntwort) => {
+    socket.send({ type: 'permissionResponse', id: req.id, decision: d, message: msg, ...extra });
     setPerms((p) => p.filter((x) => x.id !== req.id));
   };
 
@@ -200,12 +206,14 @@ export default function CodeTab() {
             <button className="underline" onClick={() => send('/compact')}>Jetzt komprimieren (/compact)</button></div>
         )}
         <DauerlaufLeiste projekt={project ?? null} modell={model} busy={chat.busy} />
-        {perm && <PermissionPrompt key={perm.id} req={perm} onAnswer={(d, msg) => answer(perm, d, msg)} />}
+        {perm && (perm.toolName === 'AskUserQuestion' ? <Rueckfrage key={perm.id} req={perm} onAnswer={(d, msg, x) => answer(perm, d, msg, x)} />
+          : perm.toolName === 'ExitPlanMode' ? <PlanFreigabe key={perm.id} req={perm} onAnswer={(d, msg, x) => answer(perm, d, msg, x)} />
+          : <PermissionPrompt key={perm.id} req={perm} onAnswer={(d, msg) => answer(perm, d, msg)} />)}
         <Composer modus="code" busy={chat.busy} mode={mode} disabled={!project || !model}
           placeholder={project ? 'Beschreibe eine Aufgabe oder stelle eine Frage  ( / Befehle · @ Datei · Strg+K )' : 'Erst unten einen Projektordner wählen …'}
           onMode={(m) => { setMode(m); socket.send({ type: 'setMode', key: active, mode: m }); }}
           onSend={(t) => send(t)} onStop={() => socket.send({ type: 'interrupt', key: active })} info={infoZeile}
-          files={files} onFileQuery={(q) => project && socket.send({ type: 'files', cwd: project, query: q })} />
+          files={files} onFileQuery={(q) => project && socket.send({ type: 'files', cwd: project, query: q })} extraBefehle={befehle} />
       </div>
       {palette && <Palette eintraege={paletteEintraege} zu={() => setPalette(false)} />}
     </div>
