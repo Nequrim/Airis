@@ -1,6 +1,7 @@
 // Modell-Profile der lebendigen Figur: welches Bild, welche beweglichen Teile (Umriss + Drehpunkt + Kanäle), wie das
 // Gesicht gezeichnet wird. Alle Koordinaten in Bildpixeln des jeweiligen Bildes, gemessen an den Pixeln.
 import type { Kanal, Pose } from './rigLogik';
+import type { NetzProfil } from './netz';
 import { TEILE as KLASSISCH_TEILE, KOERPER_DREHPUNKT as KLASSISCH_HUEFTE, type Punkt } from './rigTeile';
 
 export interface ProfilTeil {
@@ -36,6 +37,10 @@ export interface Profil {
   /** Punkt zwischen den Augen – für den Blick zur Maus */
   kopfMitte: Punkt;
   gesicht: (ctx: CanvasRenderingContext2D, pose: Pose, meta: GesichtsMeta | null, zeit: number) => void;
+  /** Ganze Figur als verformbares Netz (WebGL); ohne: starre Teile auf dem Canvas */
+  netz?: NetzProfil;
+  /** Pixel-Art: ohne Glättung skalieren */
+  pixelig?: boolean;
 }
 
 export interface GesichtsMeta { augen: [number, number, number, number][]; mund: [number, number, number, number]; schwanzDrehpunkt: [number, number]; haut: string }
@@ -43,7 +48,7 @@ export interface GesichtsMeta { augen: [number, number, number, number][]; mund:
 // ---------- Klassisch (Pixel-Wolfsmädchen) ----------
 
 export const KLASSISCH: Profil = {
-  id: 'klassisch', bild: '/figur/airis-basis.png', breite: 309, hoehe: 725, massstab: 1,
+  id: 'klassisch', bild: '/figur/airis-basis.png', breite: 309, hoehe: 725, massstab: 1, pixelig: true,
   huefte: KLASSISCH_HUEFTE, rand: { links: 120, rechts: 120, oben: 70, unten: 24 }, kopfMitte: [155, 180],
   extra: { bild: '/figur/airis-schwanz.png', drehpunkt: [0.8083 * 309, 0.6669 * 725], rot: 'schwanz.rot' },
   teile: [
@@ -79,7 +84,9 @@ export const KLASSISCH: Profil = {
   },
 };
 
-// ---------- Cyber (Haupt-Avatar ab 0.17, aus ui/public/figur/cyber/voll.png, 612×812) ----------
+// ---------- Cyber (Haupt-Avatar ab 0.17) ----------
+// Bildeinheiten 612×812. voll.png ist seit dem Nachtrag das vom Nutzer geschnittene Bild in 896×1189 (Faktor 1,464,
+// gleiche Pose und gleicher Ausschnitt) – es wird nur als schärfere Textur auf dieselben Einheiten gelegt.
 
 /** Auge (gemessen): gelbe Mandelform um x 239–262, y 244–263. */
 const AUGE: Punkt[] = [[239, 263], [243, 256], [251, 249], [261, 244], [263, 247], [259, 256], [251, 262], [243, 264]];
@@ -129,6 +136,29 @@ function cyberGesicht(ctx: CanvasRenderingContext2D, pose: Pose, _meta: Gesichts
   }
 }
 
+/** Netz des Cyber-Avatars – Drehpunkte, Regionen und Achsen an den Pixeln gemessen (Bildeinheiten 612×812). */
+const CYBER_NETZ: NetzProfil = {
+  zelle: 8,
+  drehpunkte: {
+    figur: [306, 812], huefte: [255, 560], brust: [248, 482], kopf: [250, 298],
+    haarL: [250, 250], haarR: [250, 250], haarOben: [250, 250],
+    oberarm: [172, 338], unterarm: [142, 458], beinL: [195, 568], beinR: [290, 568],
+    schweif0: [330, 532], schweif1: [395, 553], schweif2: [462, 540], schweif3: [532, 525],
+  },
+  kopf: [[0, 0], [612, 0], [612, 345], [342, 332], [302, 300], [250, 293], [188, 300], [140, 324], [0, 348]],
+  beinL: [[120, 565], [240, 565], [240, 812], [110, 812]],
+  beinR: [[240, 565], [318, 565], [372, 640], [380, 812], [240, 812]],
+  kopfMitte: [250, 250], haar: [70, 235], taille: [470, 545], weich: 12,
+  arm: {
+    umriss: [[176, 318], [198, 332], [186, 352], [166, 378], [161, 400], [156, 440], [152, 470], [160, 500], [166, 530], [150, 548], [92, 548], [86, 500], [98, 455], [116, 415], [128, 375], [134, 345], [152, 326]],
+    achse: [[172, 338], [142, 458], [122, 540]], behalten: 362,
+  },
+  schweif: {
+    umriss: [[322, 505], [340, 468], [400, 452], [480, 418], [612, 418], [612, 630], [420, 630], [372, 616], [350, 592], [328, 562]],
+    achse: [[330, 532], [395, 553], [462, 540], [532, 525], [608, 545]], behaltenX: 368,
+  },
+};
+
 export const CYBER: Profil = {
   id: 'cyber', bild: '/figur/cyber/voll.png', breite: 612, hoehe: 812, massstab: 1.2,
   huefte: [255, 560], rand: { links: 150, rechts: 60, oben: 60, unten: 20 }, kopfMitte: [250, 255],
@@ -143,6 +173,7 @@ export const CYBER: Profil = {
     { name: 'armL', umriss: [[142, 332], [186, 324], [189, 360], [183, 400], [178, 440], [171, 480], [166, 548], [92, 548], [94, 470], [118, 400], [132, 350]], drehpunkt: [172, 338], rot: 'armL.rot', eltern: 'koerper', ebene: 'vorne' },
   ],
   gesicht: cyberGesicht,
+  netz: CYBER_NETZ,
 };
 
 export const PROFILE = { cyber: CYBER, klassisch: KLASSISCH } as const;

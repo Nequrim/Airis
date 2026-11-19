@@ -4,6 +4,7 @@
 // Schnittstellen zu anderen Teilen der Oberfläche (Fenster-Ereignisse, damit nichts fest verdrahtet ist):
 //   • 'airis:sprachbefehl'  detail: SprachbefehlDetail – ChatTab sendet den Text und trägt seine Chat-Id ein (useSprachbefehl).
 //   • 'airis:bestaetigen'   detail: BestaetigenDetail  – die neueste offene Bestätigungs-Karte klickt „Ja“ (useSprachBestaetigung).
+import { hoerTon, tonKlingt } from './hoerTon';
 import { useEffect, useRef } from 'react';
 import { socket } from './socket';
 import { abonniere as vorleseAbo, autoVorlesen, vorlesen, type VorleseStand } from './vorlesen';
@@ -106,6 +107,8 @@ export interface Rueckmeldung {
   ausfuehren?: (text: string) => boolean;
   /** Optional: „Hey AIRIS“ allein gehört – die Figur reagiert („Ja?“). */
   weckwort?: () => void;
+  /** Optional: Äußerung OHNE Weckwort anbieten (z. B. „Stopp“, während eine Aufgabe läuft). true = angenommen. */
+  ohneWeckwort?: (text: string) => boolean;
 }
 
 const VORLAUF_MS = 400;          // so viel Ton vor dem Sprechbeginn behalten („AIRIS“ nicht abschneiden)
@@ -124,13 +127,15 @@ let weckwortBis = 0;
  * „gross“ (large-v3-turbo) erkennt danach den Befehl genau. Alte Backends ohne /api/hoeren: Diktat.
  */
 let letzteSicherheit: number | undefined;
+/** Hat schon das große Modell erkannt (Backend mit GPU erkennt immer groß)? Dann kein zweiter Durchgang. */
+let letzteGenau = false;
 async function erkennen(wav: ArrayBuffer, stufe: 'klein' | 'gross' = 'gross'): Promise<string> {
-  letzteSicherheit = undefined;
+  letzteSicherheit = undefined; letzteGenau = false;
   const h = await fetch(`/api/hoeren?stufe=${stufe}`, { method: 'POST', body: new Blob([wav], { type: 'audio/wav' }), headers: { 'x-airis-token': window.AIRIS_TOKEN ?? '' } }).catch(() => null);
   if (h && h.status !== 404) {
-    const j = await h.json() as { text?: string; fehler?: string; sicher?: number };
+    const j = await h.json() as { text?: string; fehler?: string; sicher?: number; genau?: boolean };
     if (j.fehler) throw new Error(j.fehler);
-    letzteSicherheit = j.sicher;
+    letzteSicherheit = j.sicher; letzteGenau = !!j.genau;
     return (j.text ?? '').trim();
   }
   const antwort = await fetch('/api/diktat?sprache=de', { method: 'POST', body: new Blob([wav], { type: 'audio/wav' }), headers: { 'x-airis-token': window.AIRIS_TOKEN ?? '' } });
@@ -149,13 +154,16 @@ export function verarbeite(text: string, r: Rueckmeldung | null = rueck): 'besta
   let befehl = befehlAus(text);
   if (!befehl && Date.now() < weckwortBis && !istNurWeckwort(text)) befehl = text.trim();
   if (befehl) {
+    // „Hey AIRIS, …“ in einem Satz: kurz bestätigen, dass sie es gehört hat (nach „Hey AIRIS“ allein klang der Ton schon)
+    if (Date.now() >= weckwortBis) hoerTon();
     weckwortBis = 0;
     if (r?.ausfuehren) { r.befehl(befehl, r.ausfuehren(befehl)); return 'befehl'; }
     const id = befehlSenden(befehl);
     r?.befehl(befehl, !!id);
     return 'befehl';
   }
-  if (istNurWeckwort(text)) { weckwortBis = Date.now() + WECKWORT_FENSTER_MS; setze({ zustand: 'wartetAufBefehl' }); r?.weckwort?.(); return 'weckwort'; }
+  if (istNurWeckwort(text)) { weckwortBis = Date.now() + WECKWORT_FENSTER_MS; setze({ zustand: 'wartetAufBefehl' }); hoerTon(); r?.weckwort?.(); return 'weckwort'; }
+  if (r?.ohneWeckwort?.(text.trim())) return 'befehl';
   return 'nichts';
 }
 
@@ -183,7 +191,7 @@ export async function starteZuhoeren(r: Rueckmeldung) {
 
   proz.onaudioprocess = (e) => {
     // Während AIRIS spricht oder erkennt: nicht zuhören (sonst hört sie sich selbst).
-    if (aiSpricht || beschaeftigt) { if (vad.laeuft) vad.zuruecksetzen(); aufnahme = null; vorlauf.length = 0; return; }
+    if (aiSpricht || beschaeftigt || tonKlingt()) { if (vad.laeuft) vad.zuruecksetzen(); aufnahme = null; vorlauf.length = 0; return; }
     const block = new Float32Array(e.inputBuffer.getChannelData(0));
     const ereignis = vad.schritt(rms(block), blockMs);
     if (ereignis === 'ruhe') {
@@ -205,7 +213,7 @@ export async function starteZuhoeren(r: Rueckmeldung) {
       let text = await erkennen(wav, imFenster ? 'gross' : 'klein');
       // Weckwort mit Befehl: war das kleine Modell unsicher, den Befehl vom großen genau erkennen lassen
       // (gemessen: klein ≈ 1,4 s, groß ≈ 5 s auf der CPU – darum nur bei Bedarf)
-      if (!imFenster && befehlAus(text) && unsicher(letzteSicherheit)) {
+      if (!imFenster && !letzteGenau && befehlAus(text) && unsicher(letzteSicherheit)) {
         const genau = await erkennen(wav, 'gross').catch(() => '');
         if (befehlAus(genau)) text = genau;
       }

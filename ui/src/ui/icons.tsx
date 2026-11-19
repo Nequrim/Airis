@@ -51,3 +51,11 @@ export const IUpload = svg(<path d="M12 16V4M7 8.5 12 4l5 4.5M5 19.5h14" />);
 export const IMikro = svg(<><rect x="9" y="3.5" width="6" height="11" rx="3" /><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5v3M9 20.5h6" /></>);
 export const ILautsprecher = svg(<><path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z" /><path d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11" /></>);
 export const IWuerfel = svg(<><path d="m12 3 8 4.5v9L12 21l-8-4.5v-9L12 3Z" /><path d="m4 7.5 8 4.5 8-4.5M12 12v9" /></>);
+// Desktop-Figur (seit 0.17-Nachtrag)
+export const INote = svg(<><path d="M9 18.5V6l10-2v12.5" /><circle cx="6.5" cy="18.5" r="2.5" /><circle cx="16.5" cy="16.5" r="2.5" /></>);
+export const IGamepad = svg(<><path d="M7 7.5h10a4.5 4.5 0 0 1 4.4 5.4l-.8 4a2.5 2.5 0 0 1-4.3 1.1L14 15.5h-4l-2.3 2.5a2.5 2.5 0 0 1-4.3-1.1l-.8-4A4.5 4.5 0 0 1 7 7.5Z" /><path d="M8 10.5v3M6.5 12h3" /><circle cx="15.5" cy="11" r=".8" fill="currentColor" /><circle cx="17.5" cy="13" r=".8" fill="currentColor" /></>);
+export const IZurueck = svg(<><path d="M18 6v12l-9-6 9-6Z" fill="currentColor" /><path d="M6 6v12" /></>);
+export const IWeiter = svg(<><path d="M6 6v12l9-6-9-6Z" fill="currentColor" /><path d="M18 6v12" /></>);
+export const IAbspielen = svg(<path d="M8 5.5v13l10.5-6.5L8 5.5Z" fill="currentColor" />);
+export const IPause = svg(<><rect x="7" y="5.5" width="3.5" height="13" rx="1" fill="currentColor" stroke="none" /><rect x="13.5" y="5.5" width="3.5" height="13" rx="1" fill="currentColor" stroke="none" /></>);
+export const IWellen = svg(<path d="M4 12h1.5M7.5 9v6M11 6v12M14.5 8.5v7M18 10.5v3M20.5 12H20" />);

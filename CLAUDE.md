@@ -13,7 +13,7 @@ Lokaler KI-Arbeitsplatz (Tauri-Desktop-App) mit Ollama-Modellen. Zielplattform i
 - `bench/`: Modell-Benchmarks. `scripts/`: stage, build, release, Python-Einbettung.
 - `agent-host/src/pruefstand*.ts`: Prüfstand (seit 0.12). AIRIS kopiert sich 1:1, startet die Kopie abgeschottet (`AIRIS_KLON=1`, unter Linux in bubblewrap) und lässt sie von einem Test-Agenten testen; Bericht als DOCX/PDF. Details: `docs/CHANGELOG-0.12.md`.
 - `vm/diener.ps1`: Gast-Programm für AIRIS' eigenen PC (Windows Sandbox/Hyper-V), gesteuert von `agent-host/src/vm.ts`.
-- „Hey AIRIS“-Aufgaben: `agent-host/src/aufgabe.ts` (+ `aufgabeLogik.ts`: Rechte, Reflexion), Zuhören `hoeren.ts`. Code-Harness: `codeHarness.ts` (Prüfung vor „fertig“, Schleifenschutz, Edit-Hilfe; Forschung in `docs/CODE-AGENT-FORSCHUNG.md`). Figur-Rig: `ui/src/begleiter/rig/`, eigene Bewegungen `agent-host/src/figur.ts`.
+- „Hey AIRIS“-Aufgaben: `agent-host/src/aufgabe.ts` (+ `aufgabeLogik.ts`: Rechte, Reflexion), Zuhören `hoeren.ts`. Code-Harness: `codeHarness.ts` (Prüfung vor „fertig“, Schleifenschutz, Edit-Hilfe; Forschung in `docs/CODE-AGENT-FORSCHUNG.md`). Figur-Rig: `ui/src/begleiter/rig/` (Cyber-Avatar als verformbares WebGL-Netz: `netz.ts` + `NetzZeichner.ts`; Freistellen `scripts/figur-freistellen.py`), eigene Bewegungen `agent-host/src/figur.ts`.
 - `docs/CHANGELOG-0.17.md`: Hey-AIRIS-Agent, Code-Harness, lebendige Figur, AIRIS-PC – **letzter veröffentlichter Stand**, mit Haupt-Avatar „AIRIS Cyber“ (`ui/public/figur/cyber`, Zerlegung `scripts/figur-zerlegen.py`). `docs/CHANGELOG-0.16.md`: Fernzugriff (mit 0.17.0 veröffentlicht). `docs/CHANGELOG-0.14.md` (enthält auch 0.15.0): Stand davor (Agenten/Skills wie Claude Code, Mehr-GPU-Bild-KI, Härtetests, offene Punkte). **Zuerst lesen.** Davor: `CHANGELOG-0.13.md`, `CHANGELOG-0.12.md`, `TESTBERICHT-0.11.md`.
 - Dateien der App landen in `~/AIRIS/…` (Dokumente, 3D, KID) – nie in „Documents“: Windows' überwachter Ordnerzugriff blockiert sonst node/python mit einer Sicherheitsmeldung.
 
@@ -22,7 +22,7 @@ Lokaler KI-Arbeitsplatz (Tauri-Desktop-App) mit Ollama-Modellen. Zielplattform i
 cd agent-host && npm ci && npx tsc --noEmit -p .
 cd ui && npm ci && npx tsc --noEmit -p . && npx vitest run
 ```
-Stand 19.11.2026 (0.17.0) auf dem Windows-PC: beide Typprüfungen grün, 395/395 vitest grün, stream: 38/38 cargo test grün.
+Stand 19.11.2026 (0.17.0 + Nachtrag Figur-Netz) auf dem Windows-PC: beide Typprüfungen grün, 418/418 vitest grün, stream: 38/38 cargo test grün.
 - Agent-Benchmark mit/ohne Harness: `cd agent-host && npx tsx ../bench/harness.mts --models=qwen3.5 --runs=3 [--tasks=h]` (braucht `AIRIS_CLAUDE_EXE` mit kurzem Pfad, z. B. `~/airis-target/claude-dev/claude.exe`).
 - Updates: `update.ts` + `updateLogik.ts` wählen das neueste Release MIT Paket + `.sig` für das System (laufende Builds blockieren nicht).
 Für die App: `cd ui && npx vite build`, dann das Backend `cd agent-host && npx tsx src/server.ts` (die UI kommt aus `ui/dist`).

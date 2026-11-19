@@ -1,4 +1,5 @@
 // Schalter für die Sprachsteuerung („AIRIS, …“) in der Statusleiste. Pulsiert, solange das Mikrofon zuhört.
+import { setzeHoerTon } from '../lib/hoerTon';
 import { useEffect, useState } from 'react';
 import { useApp } from '../shell/app';
 import { useUi } from '../lib/ui';
@@ -26,6 +27,7 @@ export function SprachsteuerungKnopf() {
     if (m.type !== 'einstellungen') return;
     const b = m.einstellungen.begleiter;
     const hoert = !!b?.an && b.hoeren !== false;
+    setzeHoerTon(b?.hoerTon !== false);
     setFigurHoert(hoert);
     if (hoert) stoppeZuhoeren();
   }), []);

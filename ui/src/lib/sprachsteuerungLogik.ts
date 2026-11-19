@@ -12,9 +12,11 @@ function glaetten(text: string): string {
 }
 
 // Weckwort: „AIRIS“ samt typischer Verhörer der Spracherkennung (Iris, Airis, Eiris, Ai Ris, Ayris, Aires …)
-const NAME = String.raw`(?:a\s?i\s?ris|airis|ayris|eiris|eyris|iris|ires|airys|aires|ai\s?ris)`;
+// Gemessen mit large-v3-turbo/small (19.11.2026) dazu: Eris, Aris, Ares und zusammengezogen „Heiais“/„Heiris“
+const NAME = String.raw`(?:a\s?i\s?ris|airis|ayris|eiris|eyris|iris|ires|airys|aires|ai\s?ris|eris|aris|ares)`;
+const ZUSAMMEN = String.raw`(?:heiais|heiris|heairis|heyairis|heyiris)`;
 const ANREDE = String.raw`(?:(?:hey|hei|hej|hi|he|hallo|halo|ok|okay|oh)\s+)?`;
-const WECKWORT = new RegExp(String.raw`^${ANREDE}${NAME}(?:\s+|$)`, 'u');
+const WECKWORT = new RegExp(String.raw`^(?:${ANREDE}${NAME}|${ZUSAMMEN})(?:\s+|$)`, 'u');
 
 /**
  * Liefert den Befehl hinter dem Weckwort („AIRIS, öffne …“ → „öffne …“) oder null.
@@ -86,7 +88,8 @@ export interface VadOptionen {
   /** Am Anfang nur das Grundrauschen lernen (ms). */
   einlernenMs: number;
 }
-export const VAD_STANDARD: VadOptionen = { stilleMs: 800, maxMs: 15_000, minSpracheMs: 250, minSchwelle: 0.012, faktor: 3, einlernenMs: 500 };
+// stilleMs: so lange Stille beendet eine Äußerung – 650 ms statt 800 ms (direkt spürbar schneller, Satzpausen bleiben drin)
+export const VAD_STANDARD: VadOptionen = { stilleMs: 650, maxMs: 15_000, minSpracheMs: 250, minSchwelle: 0.012, faktor: 3, einlernenMs: 500 };
 
 export type VadEreignis = 'ruhe' | 'start' | 'spricht' | 'ende' | 'verworfen';
 

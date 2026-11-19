@@ -10,6 +10,8 @@ import { PROFILE, type GesichtsMeta, type Profil, type ProfilTeil } from './prof
 import { DAUER as ERSCHEINEN_DAUER, fragmentBei, materialisierenBei, verschwindenZeit, zielpunkt, type FragmentQuelle, type Rahmen } from './erscheinen';
 import { redePlan } from './sprachGesten';
 import type { Punkt } from './rigTeile';
+import { knochenIndex, lagenAusPose, neueFedern, weltMatrizen, type Affin } from './netz';
+import { NetzZeichner } from './NetzZeichner';
 
 export interface RigProps {
   profil?: 'cyber' | 'klassisch';
@@ -51,6 +53,7 @@ const lade = (src: string) => new Promise<HTMLImageElement>((ok, f) => { const i
 export function RigFigur(p: RigProps) {
   const profil: Profil = PROFILE[p.profil ?? 'cyber'];
   const leinwand = useRef<HTMLCanvasElement>(null);
+  const glLeinwand = useRef<HTMLCanvasElement>(null);
   const props = useRef(p);
   props.current = p;
   const zustand = useRef({
@@ -58,8 +61,9 @@ export function RigFigur(p: RigProps) {
     blinzeln: naechstesBlinzeln(0, Math.random()), blick: null as { x: number; y: number } | null, blickZeit: 0,
     letzteBewegung: 0, letztesErfinden: -1e9, letzteFigurY: 0, warWeg: false,
     auftritt: null as { start: number; richtung: 1 | -1 } | null,
+    federn: neueFedern(),
   });
-  const bilder = useRef<{ basis?: HTMLImageElement; extra?: HTMLImageElement; meta?: GesichtsMeta | null; fragmente?: Fragmente | null }>({});
+  const bilder = useRef<{ basis?: HTMLImageElement; extra?: HTMLImageElement; meta?: GesichtsMeta | null; fragmente?: Fragmente | null; netz?: NetzZeichner | null }>({});
 
   // Bilder laden (bei Profilwechsel neu)
   useEffect(() => {
@@ -76,10 +80,18 @@ export function RigFigur(p: RigProps) {
           const bilderF = await Promise.all(daten.teile.map((t) => lade(`/figur/cyber/teile/${t.datei}`)));
           fragmente = { daten, bilder: bilderF, ziele: daten.teile.map((t) => zielpunkt(t, daten.zerlegt, daten.voll)) };
         }
-        if (!weg) bilder.current = { basis, extra, meta, fragmente };
+        // Ganze Figur als Netz (WebGL2); ohne WebGL2 oder bei einem Fehler: starre Teile auf dem Canvas
+        let netz: NetzZeichner | null = null;
+        if (profil.netz && glLeinwand.current) {
+          try { netz = NetzZeichner.erstellen(glLeinwand.current, basis, profil.netz, profil.breite, profil.hoehe); }
+          catch (e) { console.warn('Figur-Netz:', e); }
+        }
+        if (weg) { netz?.freigeben(); return; }
+        bilder.current = { basis, extra, meta, fragmente, netz };
+        (window as unknown as { __figurNetz?: unknown }).__figurNetz = netz?.groesse() ?? null;
       } catch { /* Bilder fehlen – Figur bleibt leer */ }
     })();
-    return () => { weg = true; };
+    return () => { weg = true; bilder.current.netz?.freigeben(); };
   }, [profil]);
 
   const starte = (name: string, jetzt: number, dauerhaft = false, clip?: Clip): Schicht | null => {
@@ -151,7 +163,8 @@ export function RigFigur(p: RigProps) {
       const c = leinwand.current, b = bilder.current;
       const pr = props.current, profil = PROFILE[pr.profil ?? 'cyber'];
       if (!c || !b.basis || (profil.extra && !b.extra)) return;
-      const jetzt = performance.now() / 1000;
+      const messStart = performance.now();
+      const jetzt = messStart / 1000;
       const dt = Math.min(0.1, jetzt - vorher); vorher = jetzt;
       const z = zustand.current;
 
@@ -201,7 +214,15 @@ export function RigFigur(p: RigProps) {
           z.auftritt = z.auftritt.richtung === -1 ? z.auftritt : null;
         } else auftrittT = z.auftritt.richtung === 1 ? t : verschwindenZeit(t);
       }
-      zeichne(c, pr.hoehe, profil, b.basis, b.extra, b.meta ?? null, endPose, pr.stimmung === 'glitch', jetzt, auftrittT, b.fragmente ?? null);
+      let netz: { zeichner: NetzZeichner; matrizen: Affin[] } | null = null;
+      if (profil.netz && b.netz) {
+        const lagen = lagenAusPose(pose, z.federn, z.schwanz.wert, jetzt, dt, !!still);
+        netz = { zeichner: b.netz, matrizen: weltMatrizen(profil.netz, lagen) };
+      }
+      zeichne(c, pr.hoehe, profil, b.basis, b.extra, b.meta ?? null, endPose, pr.stimmung === 'glitch', jetzt, auftrittT, b.fragmente ?? null, netz);
+      // Rechenzeit je Bild (ms, gleitend) – zum Messen in der Vorschau
+      const w = window as unknown as { __figurMs?: number };
+      w.__figurMs = (w.__figurMs ?? 0) * 0.95 + (performance.now() - messStart) * 0.05;
     };
     rafId = requestAnimationFrame(schritt);
     return () => cancelAnimationFrame(rafId);
@@ -209,11 +230,17 @@ export function RigFigur(p: RigProps) {
 
   const gesamtH = profil.hoehe + profil.rand.oben + profil.rand.unten, gesamtB = profil.breite + profil.rand.links + profil.rand.rechts;
   const skala = (p.hoehe * profil.massstab) / profil.hoehe;
-  return <canvas ref={leinwand} className="airis-rig" style={{ width: gesamtB * skala, height: gesamtH * skala, marginLeft: -profil.rand.links * skala, marginRight: -profil.rand.rechts * skala, marginTop: -profil.rand.oben * skala, imageRendering: 'pixelated', display: 'block', pointerEvents: 'none' }} />;
+  const voll = { position: 'absolute', inset: 0, width: '100%', height: '100%', display: 'block', imageRendering: profil.pixelig ? 'pixelated' : 'auto' } as const;
+  return (
+    <div className="airis-rig" style={{ position: 'relative', width: gesamtB * skala, height: gesamtH * skala, marginLeft: -profil.rand.links * skala, marginRight: -profil.rand.rechts * skala, marginTop: -profil.rand.oben * skala, pointerEvents: 'none' }}>
+      {profil.netz && <canvas key={profil.id} ref={glLeinwand} style={voll} />}
+      <canvas ref={leinwand} style={voll} />
+    </div>
+  );
 }
 
 function zeichne(c: HTMLCanvasElement, hoehe: number, profil: Profil, basis: HTMLImageElement, extra: HTMLImageElement | undefined, meta: GesichtsMeta | null,
-  pose: Pose, glitch: boolean, jetzt: number, auftrittT: number | null, fragmente: Fragmente | null) {
+  pose: Pose, glitch: boolean, jetzt: number, auftrittT: number | null, fragmente: Fragmente | null, netz: { zeichner: NetzZeichner; matrizen: Affin[] } | null = null) {
   const dpr = window.devicePixelRatio || 1;
   const skala = ((hoehe * profil.massstab) / profil.hoehe) * dpr;
   const { rand } = profil;
@@ -223,11 +250,21 @@ function zeichne(c: HTMLCanvasElement, hoehe: number, profil: Profil, basis: HTM
   if (!ctx) return;
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.clearRect(0, 0, B, H);
-  ctx.imageSmoothingEnabled = false;
-  const ursprung = () => ctx.setTransform(skala, 0, 0, skala, (rand.links + pose['figur.x'] + (glitch ? (Math.random() - 0.5) * 8 : 0)) * skala, (rand.oben + pose['figur.y']) * skala);
+  ctx.imageSmoothingEnabled = !profil.pixelig;
+  ctx.imageSmoothingQuality = 'high';
+  const jitter = glitch ? (Math.random() - 0.5) * 8 : 0;
+  const ursprung = () => ctx.setTransform(skala, 0, 0, skala, (rand.links + pose['figur.x'] + jitter) * skala, (rand.oben + pose['figur.y']) * skala);
   ursprung();
 
   const mat = auftrittT === null ? null : materialisierenBei(auftrittT);
+  const wischY = mat ? (profil.hoehe + rand.oben) * mat.wisch - rand.oben : Infinity;
+  if (netz) {
+    netz.zeichner.zeichne({
+      matrizen: netz.matrizen, b: B, h: H, skala, ox: rand.links + jitter, oy: rand.oben,
+      alpha: mat ? mat.alpha : 1, wisch: wischY, versatz: mat && mat.versatz > 0.3 ? mat.versatz : 0,
+      farbDrehung: glitch ? Math.sin(jetzt * 30) * Math.PI / 2 : 0,
+    });
+  }
   if (mat && mat.alpha <= 0.001) {
     if (fragmente && auftrittT! > 0) zeichneFragmente(ctx, fragmente, auftrittT!);
     return;
@@ -240,15 +277,23 @@ function zeichne(c: HTMLCanvasElement, hoehe: number, profil: Profil, basis: HTM
     ctx.beginPath(); ctx.rect(-rand.links, -rand.oben, profil.breite + rand.links + rand.rechts, (profil.hoehe + rand.oben) * mat.wisch); ctx.clip();
     ctx.globalAlpha = mat.alpha;
   }
-  zeichneFigur(ctx, profil, basis, extra, meta, pose, jetzt);
+  if (netz) {
+    // Gesicht (Augen, Lider, Mund) folgt dem Kopf-Knochen des Netzes
+    const k = netz.matrizen[knochenIndex('kopf')];
+    ctx.setTransform(skala, 0, 0, skala, (rand.links + jitter) * skala, rand.oben * skala);
+    if (mat) { ctx.beginPath(); ctx.rect(-rand.links, -rand.oben, profil.breite + rand.links + rand.rechts, wischY + rand.oben); ctx.clip(); }
+    ctx.transform(k[0], k[1], k[2], k[3], k[4], k[5]);
+    profil.gesicht(ctx, pose, meta, jetzt);
+  } else zeichneFigur(ctx, profil, basis, extra, meta, pose, jetzt);
   ctx.restore();
+  ursprung();
 
   if (mat && mat.versatz > 0.3) {
-    // RGB-Versatz: zwei verschobene, eingefärbte Kopien (nur während des Materialisierens)
-    for (const [dx, farbe] of [[-mat.versatz, 'rgba(255,0,90,0.35)'], [mat.versatz, 'rgba(0,240,255,0.35)']] as [number, string][]) {
+    // RGB-Versatz: zwei verschobene, eingefärbte Kopien (nur während des Materialisierens; beim Netz im Shader)
+    if (!netz) for (const [dx, farbe] of [[-mat.versatz, 'rgba(255,0,90,0.35)'], [mat.versatz, 'rgba(0,240,255,0.35)']] as [number, string][]) {
       ctx.save(); ctx.translate(dx, 0); ctx.globalAlpha = 0.35; ctx.globalCompositeOperation = 'lighter';
       ctx.beginPath(); ctx.rect(-rand.links, -rand.oben, profil.breite + rand.links + rand.rechts, (profil.hoehe + rand.oben) * mat.wisch); ctx.clip();
-      ctx.drawImage(basis, 0, 0);
+      ctx.drawImage(basis, 0, 0, profil.breite, profil.hoehe);
       ctx.globalCompositeOperation = 'source-atop'; ctx.fillStyle = farbe; ctx.fillRect(0, 0, profil.breite, profil.hoehe);
       ctx.restore();
     }
@@ -294,7 +339,7 @@ function zeichneFigur(ctx: CanvasRenderingContext2D, profil: Profil, basis: HTML
     if (t) pfad(ctx, t.umriss);
     else { ctx.rect(0, 0, profil.breite, profil.hoehe); for (const x of profil.teile) pfad(ctx, x.umriss); }
     ctx.clip(t ? 'nonzero' : 'evenodd');
-    ctx.drawImage(basis, 0, 0);
+    ctx.drawImage(basis, 0, 0, profil.breite, profil.hoehe);
     ctx.restore();
   };
   const bewegt = (t: ProfilTeil) => {

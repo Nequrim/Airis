@@ -15,6 +15,8 @@ import { AirisModell, MODELL_CSS } from './AirisModell';
 import { Spiele } from './Spiele';
 import { abonniereHoeren, starteZuhoeren, stoppeZuhoeren, useSprachBestaetigung, type HoerStand } from '../lib/sprachsteuerung';
 import { istHandlung } from '../../../agent-host/src/aufgabeLogik';
+import { setzeHoerTon } from '../lib/hoerTon';
+import { IAbspielen, IChat, IGamepad, IMikro, INote, IPause, IStopp, IWeiter, IWellen, IX, IZurueck } from '../ui/icons';
 
 /** „Hey AIRIS, stopp“ & Co. */
 const STOPP = /^(stopp?|halt|abbrechen|brich (das )?ab|hör auf|hoer auf|lass es)\b/i;
@@ -52,6 +54,8 @@ export function Begleiter() {
   const [hoer, setHoer] = useState<HoerStand>({ zustand: 'aus' });
   const [karte, setKarte] = useState<{ id: string; text: string } | null>(null);
   const [aufgabeLaeuft, setAufgabeLaeuft] = useState(false);
+  const aufgabeRef = useRef(false);
+  aufgabeRef.current = aufgabeLaeuft;
   const [aktion, setAktion] = useState<{ name: string; nr: number } | null>(null);
   const [eigene, setEigene] = useState<Record<string, Clip>>({});
   const [rede, setRede] = useState<{ text: string; nr: number } | null>(null);
@@ -140,6 +144,13 @@ export function Begleiter() {
       weckwort: () => { stimmungRef.current('freut', 1500); sagRef.current('Ja?', 6000); },
       befehl: () => {},
       meldung: (t, fehler) => { if (fehler) sagRef.current(`Mikrofon: ${t}`, 6000); },
+      // „Stopp!“/„Halt!“ ohne „Hey AIRIS“ zählt, solange eine Aufgabe läuft (in kurzen Sätzen verschluckt Whisper das
+      // Weckwort manchmal – gemessen bei „Hey AIRIS, stopp.“)
+      ohneWeckwort: (text) => {
+        if (!aufgabeRef.current || !STOPP.test(text.replace(/^[^\p{L}]+/u, ''))) return false;
+        socket.send({ type: 'aufgabeStoppen' }); stimmungRef.current('ruhe'); sagRef.current('Okay, ich höre auf.', 4000, true);
+        return true;
+      },
       ausfuehren: (text) => {
         if (STOPP.test(text.trim())) { socket.send({ type: 'aufgabeStoppen' }); stimmungRef.current('ruhe'); sagRef.current('Okay, ich höre auf.', 4000, true); return true; }
         r.current.antwort = '';
@@ -162,7 +173,7 @@ export function Begleiter() {
   // ---------- Ereignisse von AIRIS ----------
   useEffect(() => socket.on((m: ServerMsg) => {
     switch (m.type) {
-      case 'einstellungen': setConf(m.einstellungen.begleiter ?? { an: false }); break;
+      case 'einstellungen': setConf(m.einstellungen.begleiter ?? { an: false }); setzeHoerTon(m.einstellungen.begleiter?.hoerTon !== false); break;
       case 'medien': setMedien(m.stand); break;
       case 'figurAnimationen': setEigene(m.clips); break;
       case 'begleiterAktion': {
@@ -388,9 +399,21 @@ export function Begleiter() {
         @keyframes herz { from { opacity: 1; transform: translateY(0) scale(.8) } to { opacity: 0; transform: translateY(-50px) scale(1.3) } }
         .begleiter .musik .airis-modell.wolf-ruhe, .begleiter .musik .wolf-ruhe { animation: musik-wippen .85s ease-in-out infinite; transform-origin: 50% 100%; }
         @keyframes musik-wippen { 0%,100% { transform: rotate(-2.5deg) translateY(0) } 50% { transform: rotate(2.5deg) translateY(-2%) } }
-        .begleiter .fknopf { width: 30px; height: 30px; border-radius: 9px; display: flex; align-items: center; justify-content: center; font-size: 15px; background: var(--color-panel); border: 1.5px solid var(--color-accent); box-shadow: 0 2px 8px #0005; cursor: pointer; }
-        .begleiter .fknopf:hover { background: var(--color-hover); }
-        .begleiter .player { background: var(--color-panel); border: 1.5px solid var(--color-accent); color: var(--color-fg); box-shadow: 0 4px 14px #0006; }
+        .begleiter .fknopf { width: 32px; height: 32px; border-radius: 999px; display: flex; align-items: center; justify-content: center; gap: 5px; font-size: 12px; color: var(--color-fg);
+          background: color-mix(in srgb, var(--color-panel) 82%, transparent); backdrop-filter: blur(8px); border: 1px solid color-mix(in srgb, var(--color-accent) 75%, transparent);
+          box-shadow: 0 3px 10px #0006, inset 0 1px 0 #ffffff14; cursor: pointer; transition: transform .12s, box-shadow .15s, border-color .15s, color .15s; }
+        .begleiter .fknopf:hover { color: var(--color-accent); border-color: var(--color-accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-accent) 22%, transparent), 0 3px 12px #0007; transform: translateY(-1px); }
+        .begleiter .fknopf:active { transform: scale(.94); }
+        .begleiter .hoer { display: flex; align-items: center; justify-content: center; width: 30px; height: 30px; border-radius: 999px; color: var(--color-accent);
+          background: color-mix(in srgb, var(--color-panel) 70%, transparent); backdrop-filter: blur(8px); border: 1px solid color-mix(in srgb, var(--color-accent) 45%, transparent); transition: opacity .2s; }
+        .begleiter .hoer.ruhig { opacity: .55; }
+        .begleiter .hoer.aktiv { opacity: 1; animation: hoer-ring 1.3s ease-out infinite; }
+        .begleiter .hoer.stumm { opacity: .3; }
+        @keyframes hoer-ring { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--color-accent) 55%, transparent) } 100% { box-shadow: 0 0 0 10px transparent } }
+        .begleiter .punkte span { width: 4px; height: 4px; border-radius: 9px; background: currentColor; display: inline-block; margin: 0 1px; animation: punkt 1s ease-in-out infinite; }
+        .begleiter .punkte span:nth-child(2) { animation-delay: .15s } .begleiter .punkte span:nth-child(3) { animation-delay: .3s }
+        @keyframes punkt { 0%,100% { opacity: .3; transform: translateY(0) } 50% { opacity: 1; transform: translateY(-2px) } }
+        .begleiter .player { background: color-mix(in srgb, var(--color-panel) 78%, transparent); backdrop-filter: blur(8px); border: 1px solid color-mix(in srgb, var(--color-accent) 55%, transparent); color: var(--color-fg); box-shadow: 0 4px 14px #0006; }
       `}</style>
       {spiele && <div className="mb-6 mr-2"><Spiele kommentar={(t, st) => { if (st) setStimmung(st, 2500); sag(t, 5000); }} schliessen={() => void spieleUmschalten(false)} /></div>}
       <div style={{ width: BREITE * groesse, display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
@@ -416,13 +439,13 @@ export function Begleiter() {
       )}
       <div className={`relative ${medien?.spielt ? 'musik' : ''}`} onPointerDown={runter} onPointerMove={(e) => void bewegt(e)} onPointerUp={hoch} style={{ cursor: 'grab', touchAction: 'none' }}>
         {hoer.zustand !== 'aus' && (
-          <span className="absolute left-1 top-[14%] text-[15px] select-none" style={{ opacity: hoer.zustand === 'spricht' ? 0.35 : 0.9 }}
+          <span className={`hoer absolute left-1 top-[14%] select-none ${hoer.zustand === 'nimmt' || hoer.zustand === 'wartetAufBefehl' ? 'aktiv' : hoer.zustand === 'spricht' ? 'stumm' : hoer.zustand === 'erkennt' ? '' : 'ruhig'}`}
             title={hoer.zustand === 'wartetAufBefehl' ? 'Ja? Sag deinen Befehl' : hoer.zustand === 'nimmt' ? 'Ich höre …' : hoer.zustand === 'erkennt' ? 'Ich verstehe …' : 'Ich höre auf „Hey AIRIS“'}>
-            {hoer.zustand === 'nimmt' || hoer.zustand === 'wartetAufBefehl' ? '🎙️' : hoer.zustand === 'erkennt' ? '💭' : '👂'}
+            {hoer.zustand === 'nimmt' || hoer.zustand === 'wartetAufBefehl' ? <IMikro groesse={16} /> : hoer.zustand === 'erkennt' ? <span className="punkte"><span /><span /><span /></span> : <IWellen groesse={16} />}
           </span>
         )}
         {aufgabeLaeuft && (
-          <button className="fknopf absolute left-0 bottom-[8%] !w-auto px-2 text-[11px]" title="Aufgabe abbrechen (oder „Hey AIRIS, stopp“)" onPointerDown={(e) => e.stopPropagation()} onClick={() => socket.send({ type: 'aufgabeStoppen' })}>■ Stopp</button>
+          <button className="fknopf absolute left-0 bottom-[8%] !w-auto px-2 text-[11px]" title="Aufgabe abbrechen (oder „Hey AIRIS, stopp“)" onPointerDown={(e) => e.stopPropagation()} onClick={() => socket.send({ type: 'aufgabeStoppen' })}><IStopp groesse={13} /> Stopp</button>
         )}
         {herzen.map((h, i) => <span key={h} className="herz text-lg" style={{ left: `${40 + i * 12}%`, top: -10 }}>♥</span>)}
         {(conf.modell ?? 'cyber') === 'cyber'
@@ -435,19 +458,19 @@ export function Begleiter() {
             : <AirisModell stimmung={stimmung} hoehe={Math.round(270 * groesse)} mundOffen={mund} themeFarben={conf.themeFarben === true} />)
           : <WolfFigur stimmung={stimmung} pixel={pixel} mundOffen={mund} />}
         <div className={`leiste absolute right-0 top-[18%] flex flex-col gap-1 ${tippt ? 'an' : ''}`} onPointerDown={(e) => e.stopPropagation()}>
-          <button className="fknopf" title="Mit AIRIS schreiben" onClick={() => { setTippt(true); aktiv(); }}>💬</button>
-          <button className="fknopf" title="Tanzen" onClick={() => setStimmung('tanzt', 5000)}>🎵</button>
-          <button className="fknopf" title="Mini-Spiele: Tic-Tac-Toe, Vier gewinnt, Schere-Stein-Papier, Schach" onClick={() => void spieleUmschalten(!spiele)}>🎮</button>
-          <button className="fknopf" title="Ausblenden (Einstellungen → Desktop-Figur)" onClick={() => socket.send({ type: 'begleiterSetzen', einstellung: { an: false } })}>✕</button>
+          <button className="fknopf" title="Mit AIRIS schreiben" onClick={() => { setTippt(true); aktiv(); }}><IChat groesse={16} /></button>
+          <button className="fknopf" title="Tanzen" onClick={() => setStimmung('tanzt', 5000)}><INote groesse={16} /></button>
+          <button className="fknopf" title="Mini-Spiele: Tic-Tac-Toe, Vier gewinnt, Schere-Stein-Papier, Schach" onClick={() => void spieleUmschalten(!spiele)}><IGamepad groesse={17} /></button>
+          <button className="fknopf" title="Ausblenden (Einstellungen → Desktop-Figur)" onClick={() => socket.send({ type: 'begleiterSetzen', einstellung: { an: false } })}><IX groesse={15} /></button>
         </div>
       </div>
       {player && (
         <div className="player flex items-center gap-1.5 rounded-xl px-2.5 mt-1 text-[12px]" style={{ height: PLAYER_H - 6, width: Math.min(270, BREITE * groesse - 10) }} title={medien?.app}>
-          <span className="text-accent">♪</span>
+          <INote groesse={14} className="text-accent shrink-0" />
           <span className="flex-1 truncate">{medien!.titel}{medien!.kuenstler ? ` – ${medien!.kuenstler}` : ''}</span>
-          <button className="opacity-80 hover:opacity-100" title="Zurück" onClick={() => socket.send({ type: 'medienSteuern', aktion: 'zurueck' })}>⏮</button>
-          <button className="opacity-80 hover:opacity-100" title={medien!.spielt ? 'Pause' : 'Abspielen'} onClick={() => socket.send({ type: 'medienSteuern', aktion: 'play_pause' })}>{medien!.spielt ? '⏸' : '▶'}</button>
-          <button className="opacity-80 hover:opacity-100" title="Weiter" onClick={() => socket.send({ type: 'medienSteuern', aktion: 'weiter' })}>⏭</button>
+          <button className="opacity-75 hover:opacity-100 hover:text-accent transition-colors" title="Zurück" onClick={() => socket.send({ type: 'medienSteuern', aktion: 'zurueck' })}><IZurueck groesse={14} /></button>
+          <button className="opacity-75 hover:opacity-100 hover:text-accent transition-colors" title={medien!.spielt ? 'Pause' : 'Abspielen'} onClick={() => socket.send({ type: 'medienSteuern', aktion: 'play_pause' })}>{medien!.spielt ? <IPause groesse={15} /> : <IAbspielen groesse={15} />}</button>
+          <button className="opacity-75 hover:opacity-100 hover:text-accent transition-colors" title="Weiter" onClick={() => socket.send({ type: 'medienSteuern', aktion: 'weiter' })}><IWeiter groesse={14} /></button>
         </div>
       )}
       </div>

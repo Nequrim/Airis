@@ -138,3 +138,76 @@ Recherche und Messung stehen in **`docs/CODE-AGENT-FORSCHUNG.md`**. Kurz:
 - Sandbox/VM live (siehe oben). Linux-Gegenstück (QEMU/KVM) ist noch nicht gebaut.
 - Code-Harness mit den großen Modellen (30B/35B) gemessen; bisher nur 9B.
 - Die Figur im echten Desktop-Fenster: Fensterrand und Größe bei gehobenen Armen. Das Canvas ist breiter als die Figur und kann am Fensterrand abgeschnitten werden.
+
+## Nachgereicht nach 0.17.0 (Wunsch des Nutzers am 19.11.2026, noch nicht veröffentlicht)
+
+Rückmeldung des Nutzers zur installierten 0.17.0:
+- Die Kanten der Figur sind zackig.
+- Es bewegen sich Einzelteile statt einer ganzen Figur.
+- Die Symbole sollen schöner werden, und beim Zuhören soll ein Ton kommen.
+
+Dazu kam ein neues, selbst geschnittenes Bild.
+
+**Freistellen (`scripts/figur-freistellen.py`)**
+- Quelle: `ui/public/figur/cyber/quelle-geschnitten.jpg`, 896×1189. Es ist ein JPG mit eingebranntem Schachbrett.
+- Hintergrund: neutrale Grautöne vom Rand aus. Eingeschlossene Lücken zählen nur, wenn **beide** Schachbrett-Töne darin vorkommen; so bleiben weißes Fell und helle Klingen erhalten.
+- Kanten per Matting im Randband: α = ⟨C−B, F−B⟩/|F−B|², danach eine leichte Glättung. Ergebnis: weiche Kanten, kein Grausaum.
+- Das neue `voll.png` ist das gleiche Motiv in 1,464-facher Auflösung (das Auge liegt auf 2 px genau gleich). Es wird als schärfere Textur auf die bisherigen Bildeinheiten (612×812) gelegt; Pose, Gesicht und Erscheinen bleiben gleich.
+- `--teile` macht auch die Fragmente der Erscheinungs-Animation weich (Weiß-Saum entfernt).
+
+**Ganze Figur als verformbares Netz (`rig/netz.ts`, `rig/NetzZeichner.ts`, WebGL2)**
+- Statt starrer Polygon-Ausschnitte gibt es ein Dreiecksgitter (8er-Zellen, ≈ 8 800 Dreiecke) in drei Ebenen: Schweif hinten, Körper, hängender Arm vorne.
+  - Unter Arm und Schweif bleibt der Körper an der Schulter bzw. Wurzel erhalten, deshalb entstehen keine Löcher.
+- 15 Knochen: Figur, Hüfte, Brust, Kopf, 3 Haarbüschel, Ober-/Unterarm, 2 Beine, Schweif-Kette aus 4 Gliedern.
+  - Die Gewichte sind weich (Scheiben-Abtastung an den Regionsgrenzen). Hals, Schulter, Ellbogen und Hüfte biegen sich, statt zu brechen.
+- Nachschwingen über Federn:
+  - Haare hängen der Kopfdrehung hinterher und wehen leicht;
+  - der Unterarm folgt verzögert, sodass Winken eine echte Handbewegung ist;
+  - durch den Schweif läuft eine Welle.
+- Ganzkörper-Kopplung: Hüfte und Brust teilen sich die Drehung, der Kopf gleicht aus, beim Armheben lehnt sich die Brust weg, und Atmen weitet die Brust.
+- Textur mit Mipmaps und vormultipliziertem Alpha, dadurch glatt in jeder Größe.
+  - Erscheinen (Wisch, RGB-Versatz) und Glitch (Farbdrehung) laufen im Shader.
+  - Das Gesicht wird mit der Kopf-Matrix darüber gezeichnet.
+- Ohne WebGL2 wird wie bisher auf dem Canvas gezeichnet, jetzt aber mit Glättung. „AIRIS klassisch“ bleibt Pixel-Art (`pixelig`).
+- Gemessen: etwa 0,3 ms Rechenzeit je Bild im Browser.
+
+**Symbole und Hörton**
+- Die Emojis an der Figur sind ersetzt durch Linien-Symbole (`ui/src/ui/icons.tsx`: Note, Gamepad, Zurück/Weiter/Abspielen/Pause, Wellen) in runden Glas-Knöpfen.
+- Hör-Anzeige:
+  - Wellen (gedimmt) = wartet auf „Hey AIRIS“;
+  - Mikro mit pulsierendem Ring = hört den Befehl;
+  - laufende Punkte = erkennt.
+- Hörton (`ui/src/lib/hoerTon.ts`, WebAudio): zwei weiche, aufsteigende Töne (A5 → E6, ≈ 0,25 s).
+  - Er kommt nach „Hey AIRIS“ und bei „Hey AIRIS, …“ in einem Satz.
+  - Während des Tons ignoriert die Erkennung das Mikrofon.
+  - Einstellung „Kurzer Ton, wenn sie zuhört“ (`hoerTon`, Standard an).
+
+**Tests:** 410/410 vitest (neu: `figurNetz.test.ts` mit Matrizen, Hierarchie, Federn, Gitter, Gewichte und Hörton), beide Typprüfungen grün. In der Vorschau geprüft: Ruhe, Winken, Tanzen, Erscheinen, Sprechen, Glitch und „klassisch“.
+
+### Sprachsteuerung schneller und genauer (Wunsch: „zu lange und ungenau“)
+
+**Gemessen an der installierten 0.17.0:**
+- Die Erkennung lief auf der **CPU**: klein (small) ≈ 1,2–1,5 s, groß (large-v3-turbo) ≈ 5 s je Äußerung.
+- War das kleine Modell unsicher, kam der große Durchgang dazu (zusammen über 6 s), nach „Hey AIRIS“ allein immer groß (≈ 5 s).
+- Der Anfangs-Hinweis „Hey AIRIS.“ ließ Whisper genau diese Wörter am Satzanfang weglassen, besonders bei abruptem Aufnahmebeginn. Ehrlich: Der erste Test („Öffne den Taschenrechner.“ ohne Weckwort) übertrieb das, weil die Test-WAVs ohne Vorlauf begannen. Mit Vorlauf wie in der App traf es vor allem kurze Sätze („Hey AIRIS, stopp.“ → „Stopp!“).
+
+**Umgesetzt** (`agent-host/src/hoeren.ts`, `hoerenLogik.ts`, `ui/src/lib/sprachsteuerung*.ts`):
+- **GPU:**
+  - faster-whisper läuft auf der NVIDIA-Karte mit cuBLAS 12 aus Ollama (`lib/ollama/cuda_v12`, nichts nachzuinstallieren, kein cuDNN nötig).
+  - Immer large-v3-turbo (int8_float16, ≈ 1 GB Grafikspeicher); die Oberfläche spart sich dann den zweiten Durchgang (`genau`).
+  - Fehlt die DLL oder ist der Grafikspeicher voll, beendet sich der Dienst mit Code 3. AIRIS erkennt die laufende Äußerung dann auf der CPU und bleibt für die Sitzung dort; getestet mit einer kaputten DLL.
+- **Vorwärmen:** Hört die Figur zu, lädt der Server das Modell schon beim Start bzw. beim Einschalten (≈ 7 s). Das erste „Hey AIRIS“ wartet so nicht aufs Laden.
+- **Hotword „Hey AIRIS“** statt Anfangs-Hinweis, dazu 0,3 s Stille vor und 0,2 s nach der Aufnahme.
+- **Weckwort-Verhörer** aus echten Ausgaben ergänzt: Eris, Aris, Ares, „Heiais“/„Heiris“. „Hey, guys!“ zählt bewusst nicht.
+- **Sprechende:** Eine Äußerung endet jetzt nach 650 ms Stille statt 800 ms.
+- **„Stopp!“/„Halt!“ ohne Weckwort**, solange eine Aufgabe läuft (Figur; `ohneWeckwort` in der Rückmeldung).
+
+**Gemessen danach** (11 Sätze, Sprachausgabe-WAVs):
+- **GPU: Ø 0,18 s je Äußerung** (vorher 1,2–5 s, mit zweitem Durchgang über 6 s).
+- Alle Weckwort-Sätze wurden erkannt; normale Sätze lösten nichts aus.
+- CPU-Rückfall: Ø 1,7 s, ebenfalls alle Weckwort-Sätze erkannt.
+- Nicht erkannt wird „AIRIS, wie spät ist es?“: Die Windows-Stimme spricht „AIRIS“ als „Er ist“. Das wird bewusst nicht als Weckwort gezählt, sonst würde jedes „Er ist …“ auslösen.
+
+**Tests:** 418/418 vitest (neu: `hoeren.test.ts`), beide Typprüfungen grün.
+
+**Nicht getestet:** mit echtem Mikrofon und echter Stimme im Figurenfenster, und gleichzeitig mit einem großen Ollama-Modell, das den Grafikspeicher füllt (dann greift der CPU-Rückfall).

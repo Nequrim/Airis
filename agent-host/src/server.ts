@@ -7,7 +7,7 @@ import { agentDateiText, parseAgentDatei } from './agentenLogik.js';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { readFileSync, writeFileSync, existsSync, statSync, readdirSync, createReadStream, copyFileSync, mkdirSync, mkdtempSync, rmSync, type Dirent } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { hoeren } from './hoeren.js';
+import { hoeren, hoerenVorwaermen } from './hoeren.js';
 import { execFile } from 'node:child_process';
 import { basename } from 'node:path';
 import { chatListe, chatVerlauf, chatSenden, chatStopp, chatUmbenennen, chatLoeschen } from './chat.js';
@@ -141,7 +141,7 @@ const http = createServer(async (req, res) => {
         try {
           const datei = join(dir, 'a.wav'); writeFileSync(datei, wav);
           const r = await hoeren(wav, datei, url.searchParams.get('stufe') === 'gross' ? 'gross' : 'klein');
-          return json(res, r.ok ? 200 : 400, r.ok ? { text: r.text, sicher: r.sicher } : { fehler: r.text });
+          return json(res, r.ok ? 200 : 400, r.ok ? { text: r.text, sicher: r.sicher, genau: r.genau } : { fehler: r.text });
         } finally { rmSync(dir, { recursive: true, force: true }); }
       }
       if (p === '/api/datei') {
@@ -236,6 +236,10 @@ loraEvents.on('aenderung', () => { clearTimeout(loraTimer); loraTimer = setTimeo
 let pullTimer: NodeJS.Timeout | undefined;
 const einstellungenMelden = () => { clearTimeout(pullTimer); pullTimer = setTimeout(() => void einstellungsNachricht().then(broadcast), 200); };
 einstellungsEvents.on('aenderung', einstellungenMelden);
+// Hört die Figur auf „Hey AIRIS“, die Spracherkennung schon laden
+const hoerenFallsNoetig = () => { const b = einstellungen().begleiter; if (b?.an && b.hoeren !== false) hoerenVorwaermen(); };
+einstellungsEvents.on('aenderung', hoerenFallsNoetig);
+setTimeout(hoerenFallsNoetig, 3000);
 einstellungsEvents.on('begleiter', (aktion: BegleiterAktion, text?: string) => broadcast({ type: 'begleiterAktion', aktion, ...(text ? { text } : {}) }));
 einstellungsEvents.on('pull', () => broadcast({ type: 'einstellungen', einstellungen: einstellungen(), modelle18: {}, pulls: pullStaende(), alles18: alles18Stand() }));
 einstellungsEvents.on('modelle', () => { variantenPruefen(); einstellungenMelden(); void listModels().then((models) => broadcast({ type: 'models', models })); });
