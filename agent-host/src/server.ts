@@ -24,6 +24,8 @@ import { diktat } from './video.js';
 import { selbsttest } from './selbsttest.js';
 import { auftraege, auftragSpeichern, auftragLoeschen, auftragAusfuehren, planerStarten, auftragEvents } from './auftraege.js';
 import { scanne, hardware, gpuEinstellung, setzeGpuEinstellung, plan, hardwareEvents, hardwareStarten } from './hardware.js';
+import { offloadWaechter, setzeVerbundEinstellung, verbundStand } from './gpuVerbund.js';
+import { benchEvents, benchStand, benchStarten, benchStoppen, benchUebernehmen } from './gpuBenchmark.js';
 import { modellVorschlag, vramFuerKatalog } from './hardwareLogik.js';
 import { videoStarten } from './chatWerkzeuge.js';
 import { chatKarteSetzen } from './chat.js';
@@ -267,6 +269,7 @@ const hardwareNachricht = (): ServerMsg => {
   return { type: 'hardware', hardware: hw, einstellung: gpuEinstellung(), plan: plan(), vorschlag: hw ? modellVorschlag(hw, gpuEinstellung()) : undefined, katalogVram: vram };
 };
 hardwareEvents.on('aenderung', () => broadcast(hardwareNachricht()));
+benchEvents.on('aenderung', (stand) => broadcast({ type: 'gpuBenchmark', stand }));
 einrichtungEvents.on('aenderung', () => broadcast({ type: 'einrichtung', stand: einrichtungStand() }));
 hardwareStarten();
 erinnerungenStarten();
@@ -478,6 +481,14 @@ wss.on('connection', (ws) => {
         case 'hardware': return reply(hardwareNachricht());
         case 'hardwareScannen': await scanne(); return broadcast(hardwareNachricht());
         case 'gpuEinstellung': await setzeGpuEinstellung(m.einstellung); return broadcast(hardwareNachricht());
+        case 'gpuVerbund': return reply({ type: 'gpuVerbund', verbund: await verbundStand() });
+        case 'gpuVerbundEinstellung': setzeVerbundEinstellung(m.einstellung); return broadcast({ type: 'gpuVerbund', verbund: await verbundStand() });
+        case 'gpuBenchmark': {
+          if (m.aktion === 'start') void benchStarten(m.modell || undefined);
+          else if (m.aktion === 'stopp') benchStoppen();
+          else if (m.aktion === 'uebernehmen') { const text = benchUebernehmen(); reply({ type: 'gpuVerbund', verbund: await verbundStand() }); return reply({ type: 'gpuBenchmark', stand: { ...benchStand(), text } }); }
+          return reply({ type: 'gpuBenchmark', stand: benchStand() });
+        }
         case 'einrichtung': return reply({ type: 'einrichtung', stand: einrichtungStand() });
         case 'einrichtungSchritt': void einrichtungSchritt(m.schritt, m.optionen); return;
         case 'einstellungen': return reply(await einstellungsNachricht());
@@ -537,7 +548,7 @@ wss.on('connection', (ws) => {
         case 'interrupt': return sessions.interrupt(m.key);
         case 'setMode': return sessions.setMode(m.key, m.mode);
         case 'permissionResponse': return sessions.answer(m.id, m.decision, m.message, m.antworten, m.modus);
-        case 'status': return reply({ type: 'status', status: await status() });
+        case 'status': { const st = await status(); void offloadWaechter(st).catch(() => {}); return reply({ type: 'status', status: st }); }
         case 'warmup': await warmup(m.model); return reply({ type: 'status', status: await status() });
         case 'renameSession': await renameSession(m.sessionId, m.title.slice(0, 120), { dir: m.cwd }); return reply(await sitzungen(m.cwd));
         case 'deleteSession': await deleteSession(m.sessionId, { dir: m.cwd }); return reply(await sitzungen(m.cwd));

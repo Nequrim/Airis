@@ -121,7 +121,7 @@ export const herstellerVon = (karten: number[]) => (letzterScan?.gpus ?? []).fil
 // ---------- Helfer-Ollamas („Verteilen“) ----------
 const helfer = new Map<number, ChildProcess>();
 /** Wo das Haupt-Ollama seine Modelle hat (die Helfer nutzen dieselben Dateien, kein zweiter Download). */
-function modellOrdner(): string {
+export function modellOrdner(): string {
   if (process.env.OLLAMA_MODELS) return process.env.OLLAMA_MODELS;
   for (const d of ['/usr/share/ollama/.ollama/models', '/var/lib/ollama/.ollama/models', join(homedir(), '.ollama', 'models')]) if (existsSync(d)) return d;
   return join(homedir(), '.ollama', 'models');

@@ -1,5 +1,6 @@
 // App-Einstellungen mit Inhaltsverzeichnis links (Klick springt hin, der sichtbare Abschnitt ist markiert).
 import { DownloadsBereich } from '../einrichtung/DownloadListe';
+import { GpuVerbundBereich } from '../einrichtung/GpuVerbund';
 import { HardwareBereich } from '../einrichtung/Hardware';
 import { LorasBereich } from './Loras';
 import { KatalogBereich } from './Katalog';
@@ -40,6 +41,7 @@ const ABSCHNITTE: Abschnitt[] = [
   { id: 'speicher', titel: 'Speicherplatz', icon: '💾', inhalt: <SpeicherplatzBereich /> },
   { id: 'katalog', titel: 'Modelle je Fenster', icon: '🧭', inhalt: <KatalogBereich /> },
   { id: 'hardware', titel: 'Hardware & GPUs', icon: '🖥️', inhalt: <HardwareBereich /> },
+  { id: 'gpuverbund', titel: 'GPU-Verbund', icon: '🧮', inhalt: <GpuVerbundBereich /> },
   { id: 'pc', titel: 'PC-Steuerung', icon: '🕹️', inhalt: <PcSteuerungBereich /> },
   { id: 'fern', titel: 'Fernzugriff', icon: '🖥️', inhalt: <FernzugriffBereich /> },
   { id: 'airispc', titel: 'AIRIS-PC', icon: '🧪', inhalt: <AirisPcBereich /> },

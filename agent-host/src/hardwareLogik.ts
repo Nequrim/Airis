@@ -1,5 +1,6 @@
 // Hardware-Logik (rein, testbar): GPU-Auswahl, Arbeitsweise mehrerer GPUs, Modell-Vorschlag nach Hardware.
 import { SPRACHMODELLE, CODE_KLEIN, GROSS_AB_GB, KLEIN_AB_GB, type Sprachmodell } from './katalog.js';
+import type { VerbundEinstellung } from './gpuVerbundLogik.js';
 import type { GpuLast, StatusInfo } from './protocol.js';
 import { istOnboard } from './einrichtungLogik.js';
 
@@ -126,6 +127,8 @@ export interface SysfsLastRoh {
   /** mem_info_vram_used / mem_info_vram_total in Bytes */ used?: string | null; total?: string | null;
   /** power/runtime_status – „suspended“: Karte schläft, dann gar nicht auslesen (Lesen würde sie wecken) */ laufzeit?: string | null;
   /** VRAM laut Hardware-Scan, falls sysfs nichts liefert */ vramMiB?: number;
+  /** GPU-Verbund: hwmon temp1_input (m°C), power1_input/power1_cap (µW), current_link_speed/_width, PCI-Adresse */
+  temp?: string | null; leistung?: string | null; grenze?: string | null; linkTempo?: string | null; linkBreite?: string | null; bdf?: string;
 }
 
 const MiB = 1048576;
@@ -133,8 +136,19 @@ const MiB = 1048576;
 export function sysfsLast(r: SysfsLastRoh): GpuLast {
   const total = r.total != null ? Math.round(zahl(r.total) / MiB) : 0;
   const basis = { index: r.index, name: r.name, totalMiB: total || r.vramMiB || 0 };
-  if (r.laufzeit?.trim() === 'suspended') return { ...basis, util: 0, usedMiB: 0 };
-  return { ...basis, util: Math.max(0, Math.min(100, zahl(r.busy))), usedMiB: r.used != null ? Math.round(zahl(r.used) / MiB) : 0 };
+  if (r.laufzeit?.trim() === 'suspended') return { ...basis, util: 0, usedMiB: 0, ...sysfsExtra(r) };
+  return { ...basis, util: Math.max(0, Math.min(100, zahl(r.busy))), usedMiB: r.used != null ? Math.round(zahl(r.used) / MiB) : 0, ...sysfsExtra(r) };
+}
+
+/** Temperatur, Leistung, Stromgrenze, PCIe-Link – nur Felder, die die Karte wirklich liefert. */
+function sysfsExtra(r: SysfsLastRoh): Partial<GpuLast> {
+  const x: Partial<GpuLast> = {};
+  if (r.temp?.trim()) x.tempC = Math.round(zahl(r.temp) / 1000);
+  if (r.leistung?.trim()) x.watt = Math.round(zahl(r.leistung) / 1e6);
+  if (r.grenze?.trim()) x.grenzeW = Math.round(zahl(r.grenze) / 1e6);
+  if (r.linkTempo?.trim()) x.link = `${r.linkTempo.trim().replace(/ PCIe$/, '')}${r.linkBreite?.trim() ? ` x${r.linkBreite.trim()}` : ''}`;
+  if (r.bdf) x.bdf = r.bdf;
+  return x;
 }
 
 /** Nur die in AIRIS gewählten Karten (leere Auswahl = alle). */
@@ -170,10 +184,13 @@ export function cpuAnteil(size: number, sizeVram: number): number {
  * „Zusammen“ mit ≥ 2 Karten: Modelle über alle Karten verteilen (SCHED_SPREAD), eine Anfrage zur Zeit (NUM_PARALLEL 1).
  * `_hersteller` bleibt für Aufrufer erhalten, die Werte hängen derzeit nicht davon ab.
  */
-export function ollamaDienstUmgebung(plan: InstanzPlan, modus: GpuModus, _hersteller: Gpu['hersteller'][] = []): Record<string, string> {
-  const env: Record<string, string> = { OLLAMA_VULKAN: '1', OLLAMA_FLASH_ATTENTION: '1', OLLAMA_KV_CACHE_TYPE: 'q8_0' };
+export function ollamaDienstUmgebung(plan: InstanzPlan, modus: GpuModus, _hersteller: Gpu['hersteller'][] = [], verbund?: VerbundEinstellung): Record<string, string> {
+  const env: Record<string, string> = { OLLAMA_VULKAN: '1', OLLAMA_FLASH_ATTENTION: '1', OLLAMA_KV_CACHE_TYPE: verbund?.kvTyp ?? 'q8_0' };
   const n = plan.hauptKarten.length;
-  if (modus === 'zusammen' && n >= 2) Object.assign(env, { OLLAMA_SCHED_SPREAD: '1', OLLAMA_NUM_PARALLEL: '1', OLLAMA_MAX_LOADED_MODELS: '2' });
+  // GPU-Verbund: Werte aus Einstellungen → GPU-Verbund (Benchmark „Beste übernehmen“); ohne Verbund-Einstellung wie bisher
+  if (modus === 'zusammen' && n >= 2) Object.assign(env, verbund
+    ? { OLLAMA_SCHED_SPREAD: verbund.verteilen ? '1' : '0', OLLAMA_NUM_PARALLEL: String(verbund.parallel), OLLAMA_MAX_LOADED_MODELS: String(verbund.maxGeladen) }
+    : { OLLAMA_SCHED_SPREAD: '1', OLLAMA_NUM_PARALLEL: '1', OLLAMA_MAX_LOADED_MODELS: '2' });
   return { ...env, ...(n ? sichtbareKarten(plan.hauptKarten) : {}) };
 }
 

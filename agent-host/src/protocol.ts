@@ -39,6 +39,19 @@ export interface EinrichtungPunkt { id: string; gruppe: 'system' | 'programm' | 
 export interface EinrichtungStand { punkte: EinrichtungPunkt[]; erledigt: boolean; laeuft: boolean }
 export interface Alles18Stand { laeuft: boolean; schritt: number; schritte: number; text: string; fehler: string[] }
 export type { LoraInfo } from './lorasLogik.js';
+export type { OffloadArt, VerbundEinstellung, BenchErgebnis, BenchKonfig, Entscheidung, KartenPlan } from './gpuVerbundLogik.js';
+import type { OffloadArt, VerbundEinstellung, BenchErgebnis, Entscheidung } from './gpuVerbundLogik.js';
+/** GPU-Verbund: Einstellung + Plan je Sprachmodell (passt es komplett in die GPUs, was würde sonst passieren). */
+export interface VerbundStand {
+  einstellung: VerbundEinstellung;
+  /** Summe aller gewählten Karten */ gesamtMiB: number; belegtMiB: number;
+  plaene: { modell: string; kontext: number; geladen: boolean; entscheidung: Entscheidung }[];
+  /** welche Modelle zusammen geladen bleiben können */ belegung: { bleiben: string[]; nichtGleichzeitig: string[] };
+  warnungen: string[];
+  ram: { gesamtGB: number; freiGB: number }; cpuLast: number;
+  /** Tokens/s der letzten Antwort (Chat) */ letzteTokS?: number;
+}
+export interface BenchStand { laeuft: boolean; modell?: string; schritt: number; von: number; text: string; ergebnisse: BenchErgebnis[]; beste?: string; bericht?: string; fehler?: string }
 /** Note der Jury-KI für einen Kandidaten (1–10). */
 export interface TeamNote { kandidat: number; gesamt: number; prompt: number; anatomie: number; stil: number; fehler: number; figur?: number; begruendung: string; schwaechen: string[] }
 export interface TeamKandidat { modell: string; datei?: string; note?: TeamNote; gewinner?: boolean }
@@ -48,7 +61,11 @@ import type { LoraInfo } from './lorasLogik.js';
 export interface Artefakt { pfad: string; projekt: string; werkzeug: string; zeit: number }
 export interface SessionInfo { sessionId: string; title: string; updatedAt: number; cwd?: string }
 /** Auslastung einer Grafikkarte (index = GPU-Nummer wie in Einstellungen → Hardware). */
-export interface GpuLast { index: number; name: string; util: number; usedMiB: number; totalMiB: number }
+export interface GpuLast {
+  index: number; name: string; util: number; usedMiB: number; totalMiB: number;
+  /** GPU-Verbund (Linux/amdgpu, sonst fehlt das Feld): Temperatur, Leistung, Stromgrenze, PCIe-Link, PCI-Adresse */
+  tempC?: number; watt?: number; grenzeW?: number; link?: string; bdf?: string;
+}
 export interface StatusInfo {
   ollama: boolean;
   /** alle (gewählten) Karten zusammen: Speicher summiert, Auslastung gemittelt */
@@ -56,7 +73,7 @@ export interface StatusInfo {
   /** jede Karte einzeln */
   gpus?: GpuLast[];
   /** cpuProzent = Anteil des Modells im Arbeitsspeicher (vom Prozessor gerechnet – langsamer) */
-  loaded: { name: string; sizeVramGB: number; sizeGB: number; ctx: number; cpuProzent?: number }[];
+  loaded: { name: string; sizeVramGB: number; sizeGB: number; ctx: number; cpuProzent?: number; /** GPU-Verbund: gpu | technisch (nur Token-Embeddings im RAM) | offload */ offload?: OffloadArt; cpuMiB?: number }[];
 }
 
 /** Fernzugriff (AIRIS STREAM): eigener Host-Dienst stream/ – Bildschirm per WebRTC an Browser im Heimnetz/Tailscale */
@@ -189,6 +206,9 @@ export type ClientMsg =
   | { type: 'hardware' }
   | { type: 'hardwareScannen' }
   | { type: 'gpuEinstellung'; einstellung: GpuEinstellung }
+  | { type: 'gpuVerbund' }
+  | { type: 'gpuVerbundEinstellung'; einstellung: VerbundEinstellung }
+  | { type: 'gpuBenchmark'; aktion: 'stand' | 'start' | 'stopp' | 'uebernehmen'; modell?: string }
   | { type: 'einrichtung' }
   | { type: 'einrichtungSchritt'; schritt: string; optionen?: Record<string, unknown> }
   | { type: 'selbsttest' }
@@ -265,6 +285,8 @@ export type ServerMsg =
   | { type: 'modellInventar'; modelle: { name: string; gb: number; airis: boolean }[]; freiGB: number; meldung?: string }
   | { type: 'erweiterungen'; agenten: { name: string; description: string; prompt: string; tools?: string[]; quelle?: string }[]; eingebaut: string[]; skills: { name: string; beschreibung: string }[]; mcp: string; mcpAktiv: string[]; plugins: string[]; pfade: { agenten: string; skills: string; mcp: string; plugins: string }; meldung?: string }
   | { type: 'status'; status: StatusInfo }
+  | { type: 'gpuVerbund'; verbund: VerbundStand }
+  | { type: 'gpuBenchmark'; stand: BenchStand }
   | { type: 'error'; message: string }
   | { type: 'files'; cwd: string; files: string[] }
   | { type: 'prozesse'; prozesse: ProzessInfo[] }

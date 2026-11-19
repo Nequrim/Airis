@@ -17,3 +17,4 @@ passwort.txt
 # lokale Ablage entfernter Dateien / Vorschau-Konfiguration
 .alt/
 .claude/
+.DS_Store

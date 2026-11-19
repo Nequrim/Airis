@@ -6,6 +6,7 @@ import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSy
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { DATA_DIR, OLLAMA } from './env.js';
+import { verbundEinstellung } from './gpuVerbund.js';
 import { WIN, LINUX } from './plattform.js';
 import { ladeDatei, bildStatus, installiere as bildInstallieren, bildEvents } from './bildki.js';
 import { installiert as werkzeugDa, installiere as werkzeugInstallieren, werkzeugStaende, werkzeugEvents } from './werkzeuge.js';
@@ -69,7 +70,7 @@ async function alsRoot(skript: string): Promise<void> {
  */
 export function ollamaOverride(): string {
   const p = plan();
-  return overrideText(ollamaDienstUmgebung(p, gpuEinstellung().modus, herstellerVon(p.hauptKarten)));
+  return overrideText(ollamaDienstUmgebung(p, gpuEinstellung().modus, herstellerVon(p.hauptKarten), verbundEinstellung()));
 }
 /** apt nur ohne Upgrades; `apt-get update` nur, wenn `apt-cache policy` ein Paket noch nicht kennt. */
 async function aptSkript(pakete: string[]): Promise<string> {

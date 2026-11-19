@@ -6,10 +6,11 @@ import { drmKarten, gpuEinstellung, hardware, hardwareBereit } from './hardware.
 import { airisModellNamen, istAirisModell, MODELLE_18 } from './modelle18.js';
 import { ALLE_SPRACHMODELLE, SPRACHMODELLE } from './katalog.js';
 import { bemesseKontext, gemerkterKontext, kleinereStufe, kontextSchluessel, KONTEXT_GROSSE_MODELLE, liegtPraktischAufGpu, modellMasseAus, type KontextMerker, type KontextModus } from './kontextLogik.js';
-import { readFileSync, writeFileSync, existsSync, readdirSync } from 'node:fs';
+import { readFileSync, writeFileSync, existsSync, readdirSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
 import { OLLAMA, DATA_DIR } from './env.js';
 import type { GpuLast, ModelInfo, StatusInfo } from './protocol.js';
+import { offloadArt, verbundMasseAus, hostAnteil, type VerbundMasse } from './gpuVerbundLogik.js';
 
 // Ergebnis des Benchmarks auf RTX 4070 Ti / 32 GB (bench/results): 9B = schnell und zuverlässig,
 // 35B-MoE = gründlicher, aber 1–3 min pro Aufgabe. Per AIRIS_RECOMMENDED überschreibbar.
@@ -109,6 +110,32 @@ async function liegtKomplettAufGpu(name: string): Promise<boolean | null> {
     return m ? liegtPraktischAufGpu(m.size, m.size_vram) : null;
   } catch { return null; }
 }
+
+// ---------- GPU-Verbund: Modellmaße und Varianten ----------
+const masseCache = new Map<string, VerbundMasse>();
+/** Maße eines Modells für den Speicherplaner (aus /api/show + Größe aus /api/tags), zwischengespeichert. */
+export async function verbundMasse(name: string): Promise<VerbundMasse | null> {
+  const da = masseCache.get(name) ?? masseCache.get(`${name}:latest`);
+  if (da) return da;
+  const info = (await zeige(name))?.model_info;
+  if (!info) return null;
+  const gewichte = (await tags().catch(() => [])).find((m) => m.name === name || m.name === `${name}:latest`)?.size ?? 0;
+  const m = verbundMasseAus(info, modellMasseAus(info, gewichte));
+  masseCache.set(name, m); masseCache.set(name.includes(':') ? name : `${name}:latest`, m);
+  return m;
+}
+/** Quelle einer AIRIS-Variante (lc-*) oder null. */
+export function varianteQuelle(name: string): string | null {
+  const n = name.replace(/:latest$/, '');
+  return VARIANTS.find((v) => v.name === n)?.from ?? null;
+}
+/** Variante mit neuem Kontext anlegen (GPU-Verbund: verkleinern statt auf die CPU auszuweichen). */
+export async function legeVariante(name: string, ctx: number): Promise<boolean> {
+  const from = varianteQuelle(name);
+  return from ? lege(name.replace(/:latest$/, ''), from, ctx) : false;
+}
+/** Alle installierten Modelle (Name + Größe). */
+export const installierteModelle = () => tags();
 
 async function lege(name: string, from: string, ctx: number) {
   const r = await fetch(`${OLLAMA}/api/create`, {
@@ -257,6 +284,13 @@ function nvidiaAbfrage(): Promise<string> {
   });
 }
 const liesSysfs = (datei: string): string | null => { try { return readFileSync(datei, 'utf8'); } catch { return null; } };
+/** hwmon-Ordner einer Karte (Nummer je Karte verschieden: hwmon2…5). */
+function hwmonOrdner(dev: string): string | null {
+  try { const h = readdirSync(`${dev}/hwmon`).find((x) => x.startsWith('hwmon')); return h ? `${dev}/hwmon/${h}` : null; } catch { return null; }
+}
+function pciAdresse(dev: string): string | undefined {
+  try { return realpathSync(dev).split('/').pop(); } catch { return undefined; }
+}
 
 /**
  * Auslastung aller Grafikkarten: NVIDIA über nvidia-smi (jede Zeile), unter Linux AMD/Intel über sysfs
@@ -271,11 +305,17 @@ export async function gpuStatus(): Promise<{ gpu: StatusInfo['gpu']; gpus: GpuLa
       const laufzeit = liesSysfs(`${dev}/power/runtime_status`);
       const schlaeft = laufzeit?.trim() === 'suspended';   // schlafende Karte nicht wecken (RX 580 ohne Bildschirm)
       const g = scan.find((x) => x.index === index);
+      const hwmon = schlaeft ? null : hwmonOrdner(dev);
       return sysfsLast({
         index, name: g?.name ?? karte, vramMiB: g?.vramMiB, laufzeit,
         busy: schlaeft ? null : liesSysfs(`${dev}/gpu_busy_percent`),
         used: schlaeft ? null : liesSysfs(`${dev}/mem_info_vram_used`),
         total: liesSysfs(`${dev}/mem_info_vram_total`),
+        // GPU-Verbund: Temperatur, Leistung, Grenze, PCIe-Link (alles Dateien – weckt keine Karte)
+        temp: hwmon && liesSysfs(`${hwmon}/temp1_input`), leistung: hwmon && (liesSysfs(`${hwmon}/power1_input`) ?? liesSysfs(`${hwmon}/power1_average`)),
+        grenze: hwmon && liesSysfs(`${hwmon}/power1_cap`),
+        linkTempo: schlaeft ? null : liesSysfs(`${dev}/current_link_speed`), linkBreite: schlaeft ? null : liesSysfs(`${dev}/current_link_width`),
+        bdf: pciAdresse(dev),
       });
     }), gpuEinstellung().karten).sort((a, b) => a.index - b.index);
   }
@@ -289,7 +329,13 @@ export async function status(): Promise<StatusInfo> {
     const { models } = (await r.json()) as { models: { name: string; size: number; size_vram: number; context_length?: number }[] };
     return {
       ollama: true, gpu, gpus,
-      loaded: models.map((m) => ({ name: m.name, sizeGB: +(m.size / 1e9).toFixed(1), sizeVramGB: +(m.size_vram / 1e9).toFixed(1), ctx: m.context_length ?? 0, cpuProzent: liegtPraktischAufGpu(m.size, m.size_vram) ? 0 : cpuAnteil(m.size, m.size_vram) })),   // nur Embeddings auf der CPU: keine Warnung
+      loaded: models.map((m) => {
+        // GPU-Verbund: Token-Embeddings im RAM sind technisch bedingt (keine Warnung), alles darüber ist echtes Offloading
+        const masse = masseCache.get(m.name);
+        if (!masse) void verbundMasse(m.name);
+        const o = offloadArt(m.size, m.size_vram, masse ? hostAnteil(masse) : 0);
+        return { name: m.name, sizeGB: +(m.size / 1e9).toFixed(1), sizeVramGB: +(m.size_vram / 1e9).toFixed(1), ctx: m.context_length ?? 0, cpuProzent: o.art === 'offload' ? cpuAnteil(m.size, m.size_vram) : 0, offload: o.art, cpuMiB: o.cpuMiB };
+      }),
     };
   } catch {
     return { ollama: false, gpu, gpus, loaded: [] };

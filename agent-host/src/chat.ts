@@ -1,5 +1,6 @@
 // Chat-Modus: Gespräch mit Werkzeugen (Bild, Web, Dateien, Gedächtnis), direkt über Ollama /api/chat (Streaming).
 // Verläufe liegen als JSON in ~/.airis/chats/<id>.json.
+import { merkeTokS } from './gpuVerbund.js';
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { homedir, hostname, platform, release, userInfo } from 'node:os';
@@ -307,7 +308,7 @@ export async function chatSenden(
             senden({ type: 'chatDelta', id: o.id, text: t || undefined, denken: th || undefined });
           }
           for (const k of d.message?.tool_calls ?? []) aufrufe.push(k.function);
-          if (d.done && d.eval_count && d.eval_duration) antwort.tps = Math.round(d.eval_count / (d.eval_duration / 1e9));
+          if (d.done && d.eval_count && d.eval_duration) { antwort.tps = Math.round(d.eval_count / (d.eval_duration / 1e9)); merkeTokS(antwort.tps); }
         }
       }
       if (!aufrufe.length) {
