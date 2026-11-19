@@ -1,6 +1,7 @@
 // Modell-Profile der lebendigen Figur: welches Bild, welche beweglichen Teile (Umriss + Drehpunkt + Kanäle), wie das
 // Gesicht gezeichnet wird. Alle Koordinaten in Bildpixeln des jeweiligen Bildes, gemessen an den Pixeln.
 import type { Kanal, Pose } from './rigLogik';
+import type { MundForm } from '../../lib/visemeLogik';
 import type { NetzProfil } from './netz';
 import { TEILE as KLASSISCH_TEILE, KOERPER_DREHPUNKT as KLASSISCH_HUEFTE, type Punkt } from './rigTeile';
 
@@ -36,7 +37,8 @@ export interface Profil {
   massstab: number;
   /** Punkt zwischen den Augen – für den Blick zur Maus */
   kopfMitte: Punkt;
-  gesicht: (ctx: CanvasRenderingContext2D, pose: Pose, meta: GesichtsMeta | null, zeit: number) => void;
+  /** `form` = Mundform aus der Stimme (Visemes, nur Cyber); null/fehlt = Öffnung nur nach Lautstärke */
+  gesicht: (ctx: CanvasRenderingContext2D, pose: Pose, meta: GesichtsMeta | null, zeit: number, form?: MundForm | null) => void;
   /** Ganze Figur als verformbares Netz (WebGL); ohne: starre Teile auf dem Canvas */
   netz?: NetzProfil;
   /** Pixel-Art: ohne Glättung skalieren */
@@ -99,7 +101,7 @@ function pfad(ctx: CanvasRenderingContext2D, p: Punkt[]) {
   ctx.closePath();
 }
 
-function cyberGesicht(ctx: CanvasRenderingContext2D, pose: Pose, _meta: GesichtsMeta | null, zeit: number) {
+function cyberGesicht(ctx: CanvasRenderingContext2D, pose: Pose, _meta: GesichtsMeta | null, zeit: number, form?: MundForm | null) {
   const staunen = pose['staunen'], freude = pose['freude'], wut = pose['wut'], trauer = pose['trauer'];
   ctx.save();
   // Auge neu zeichnen: beim Staunen etwas größer, sonst die Originalform
@@ -125,7 +127,8 @@ function cyberGesicht(ctx: CanvasRenderingContext2D, pose: Pose, _meta: Gesichts
   ctx.restore();
   // Mund auf der hellen Kinnpartie
   const m = pose['mund'];
-  if (m > 0.06) {
+  if (m > 0.06 && form) cyberMund(ctx, m, form);
+  else if (m > 0.06) {
     const w = 6 + m * 5, h = 1 + m * 6;
     ctx.fillStyle = '#1b1530'; ctx.beginPath(); ctx.ellipse(247, 274 + h / 3, w / 2, h / 2, 0.25, 0, Math.PI * 2); ctx.fill();
     if (m > 0.5) { ctx.fillStyle = '#c85a78'; ctx.beginPath(); ctx.ellipse(247, 275 + h * 0.5, w / 3.5, h / 5, 0.25, 0, Math.PI * 2); ctx.fill(); }
@@ -134,6 +137,29 @@ function cyberGesicht(ctx: CanvasRenderingContext2D, pose: Pose, _meta: Gesichts
     if (freude >= trauer) ctx.arc(247, 270, 5, 0.25 * Math.PI, 0.75 * Math.PI); else ctx.arc(247, 280, 5, 1.25 * Math.PI, 1.75 * Math.PI);
     ctx.stroke();
   }
+}
+
+/** Mund mit Form (Visem): Breite, Öffnung, Rundung (gespitzte Lippen), Zähne – weich ineinander übergehend */
+function cyberMund(ctx: CanvasRenderingContext2D, m: number, f: MundForm) {
+  const cx = 247, oben = 274;
+  const offen = m * (0.15 + 0.85 * f.offen);
+  let w = (6 + m * 5) * f.breite * (1 - 0.3 * f.rund);
+  let h = 1 + offen * 6.5;
+  h = Math.max(h, w * 0.85 * f.rund * Math.min(1, m * 1.6));   // runde Vokale: eher ein „o“ als ein Strich
+  if (f.offen < 0.1 || offen < 0.12) {
+    // geschlossen (m, b, p): Lippen gepresst – nur eine Linie
+    ctx.strokeStyle = '#1b1530'; ctx.lineWidth = 1.3; ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(cx - w / 2, oben + 1); ctx.quadraticCurveTo(cx, oben + 1.8, cx + w / 2, oben + 1); ctx.stroke();
+    return;
+  }
+  w = Math.max(w, 3);
+  ctx.save();
+  ctx.fillStyle = '#1b1530'; ctx.beginPath(); ctx.ellipse(cx, oben + h / 3, w / 2, h / 2, 0.25, 0, Math.PI * 2); ctx.fill();
+  ctx.clip();
+  // obere Zähne (e, i, f, s) als heller Streifen, Zunge bei weit offenem Mund
+  if (f.zaehne > 0.2) { ctx.fillStyle = `rgba(244,240,255,${Math.min(1, 0.35 + f.zaehne)})`; ctx.fillRect(cx - w, oben + h / 3 - h / 2 - 1, w * 2, Math.max(1.4, h * 0.42) + 1); }
+  if (offen > 0.45) { ctx.fillStyle = '#c85a78'; ctx.beginPath(); ctx.ellipse(cx, oben + h * 0.62, w / 3.2, h / 4.5, 0.25, 0, Math.PI * 2); ctx.fill(); }
+  ctx.restore();
 }
 
 /** Netz des Cyber-Avatars – Drehpunkte, Regionen und Achsen an den Pixeln gemessen (Bildeinheiten 612×812). */

@@ -5,6 +5,7 @@
 import { useEffect, useRef } from 'react';
 import type { Stimmung } from '../begleiterLogik';
 import { blinzelWert, federSchritt, grundPose, GRENZEN, mische, mundGlaetten, naechstesBlinzeln, type Clip, type Feder, type Pose, type Schicht } from './rigLogik';
+import { formGlaetten, FORMEN, type MundForm } from '../../lib/visemeLogik';
 import { CLIPS, clipFuerStimmung, emotionsClip, GESTEN_CLIP, waehleVerhalten } from './clips';
 import { PROFILE, type GesichtsMeta, type Profil, type ProfilTeil } from './profile';
 import { DAUER as ERSCHEINEN_DAUER, fragmentBei, materialisierenBei, verschwindenZeit, zielpunkt, type FragmentQuelle, type Rahmen } from './erscheinen';
@@ -19,6 +20,8 @@ export interface RigProps {
   hoehe: number;
   /** Sprechpegel 0–1 (aus der Stimme); ohne Wert bewegt sich der Mund im Takt, solange `spricht` */
   sprechPegel?: () => number;
+  /** Mundform aus dem Klang der Stimme (Visemes); null = gerade keine – dann nur Öffnung nach Lautstärke */
+  mundForm?: () => MundForm | null;
   spricht?: boolean;
   musik?: boolean;
   /** Einmalige Bewegung abspielen (neue `nr` = neu starten) */
@@ -61,7 +64,7 @@ export function RigFigur(p: RigProps) {
   const props = useRef(p);
   props.current = p;
   const zustand = useRef({
-    schichten: [] as Schicht[], stimmungsSchicht: null as Schicht | null, mund: 0, schwanz: { wert: 0, tempo: 0 } as Feder,
+    schichten: [] as Schicht[], stimmungsSchicht: null as Schicht | null, mund: 0, form: { ...FORMEN.ruhe } as MundForm, formAn: false, schwanz: { wert: 0, tempo: 0 } as Feder,
     blinzeln: naechstesBlinzeln(0, Math.random()), blick: null as { x: number; y: number } | null, blickZeit: 0,
     letzteBewegung: 0, letztesErfinden: -1e9, letzteFigurY: 0, warWeg: false,
     auftritt: null as { start: number; richtung: 1 | -1 } | null,
@@ -212,6 +215,9 @@ export function RigFigur(p: RigProps) {
       const pegel = pr.sprechPegel?.() ?? 0;
       const ersatz = pr.spricht && pegel === 0 ? (Math.sin(jetzt * 18) > 0 ? 0.6 : 0.1) : 0;
       z.mund = mundGlaetten(z.mund, Math.max(pegel, ersatz), dt);
+      const formZiel = pegel > 0 ? pr.mundForm?.() ?? null : null;
+      z.formAn = !!formZiel || (z.formAn && z.mund > 0.06);
+      z.form = formGlaetten(z.form, formZiel ?? FORMEN.ruhe, dt);
       z.schichten = z.schichten.filter((s) => (s.ende ?? (s.clip.schleife ? Infinity : s.start + s.clip.dauer)) > jetzt);
       const basisPose = grundPose(still ? 0 : jetzt, {
         blick: z.blick && jetzt - z.blickZeit < 2 ? z.blick : null, sprechen: z.mund, schlaeft: pr.stimmung === 'schlaeft', blinzeln, musik: !!pr.musik,
@@ -245,7 +251,7 @@ export function RigFigur(p: RigProps) {
         const lagen = lagenAusPose(pose, z.federn, z.schwanz.wert, jetzt, dt, !!still);
         netz = { zeichner: b.netz, matrizen: weltMatrizen(profil.netz, lagen) };
       }
-      zeichne(c, pr.hoehe, profil, b.basis, b.extra, b.meta ?? null, endPose, pr.stimmung === 'glitch', jetzt, auftrittT, b.fragmente ?? null, netz, z.spiegel);
+      zeichne(c, pr.hoehe, profil, b.basis, b.extra, b.meta ?? null, endPose, pr.stimmung === 'glitch', jetzt, auftrittT, b.fragmente ?? null, netz, z.spiegel, z.formAn ? z.form : null);
       // Rechenzeit je Bild (ms, gleitend) – zum Messen in der Vorschau
       const w = window as unknown as { __figurMs?: number };
       w.__figurMs = (w.__figurMs ?? 0) * 0.95 + (performance.now() - messStart) * 0.05;
@@ -266,7 +272,7 @@ export function RigFigur(p: RigProps) {
 }
 
 function zeichne(c: HTMLCanvasElement, hoehe: number, profil: Profil, basis: HTMLImageElement, extra: HTMLImageElement | undefined, meta: GesichtsMeta | null,
-  pose: Pose, glitch: boolean, jetzt: number, auftrittT: number | null, fragmente: Fragmente | null, netz: { zeichner: NetzZeichner; matrizen: Affin[] } | null = null, spiegel = 1) {
+  pose: Pose, glitch: boolean, jetzt: number, auftrittT: number | null, fragmente: Fragmente | null, netz: { zeichner: NetzZeichner; matrizen: Affin[] } | null = null, spiegel = 1, form: MundForm | null = null) {
   const dpr = window.devicePixelRatio || 1;
   const skala = ((hoehe * profil.massstab) / profil.hoehe) * dpr;
   const { rand } = profil;
@@ -314,7 +320,7 @@ function zeichne(c: HTMLCanvasElement, hoehe: number, profil: Profil, basis: HTM
     spiegeln();
     if (mat) { ctx.beginPath(); ctx.rect(-rand.links, -rand.oben, profil.breite + rand.links + rand.rechts, wischY + rand.oben); ctx.clip(); }
     ctx.transform(k[0], k[1], k[2], k[3], k[4], k[5]);
-    profil.gesicht(ctx, pose, meta, jetzt);
+    profil.gesicht(ctx, pose, meta, jetzt, form);
   } else zeichneFigur(ctx, profil, basis, extra, meta, pose, jetzt);
   ctx.restore();
   ursprung();

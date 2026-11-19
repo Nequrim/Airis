@@ -43,3 +43,46 @@ Vorher war das Mikrofon taub, solange AIRIS sprach (`sprachsteuerung.ts`: jeder 
 **Nicht getestet / Grenzen:**
 - Im echten Figurenfenster mit Mikrofon und Lautsprechern ist es noch nicht ausprobiert. Wie gut die Echo-Unterdrückung von WebView2 bei Lautsprechern arbeitet, zeigt erst der echte Test. Mit Kopfhörer gibt es kein Echo.
 - Zeit bis zum Anhalten: Sprechende + 0,55 s Stille + Erkennung (GPU ≈ 0,2 s, CPU „klein“ ≈ 1 s).
+
+## Paket 2 – Lippensynchron mit Mundformen (Visemes) ✅
+
+Vorher bewegte sich der Mund nur nach der Lautstärke: eine Ellipse, die größer und kleiner wird.
+
+**Jetzt** (`ui/src/lib/visemeLogik.ts`, rein):
+- **Laute aus dem Klang:** Qwen3-TTS liefert keine Phonem-Zeiten. Darum wird die Mundform in Echtzeit aus dem Klang ihrer Stimme gelesen.
+  - Das Spektrum des vorhandenen `AnalyserNode` wird verwendet (jetzt `fftSize` 1024, Glättung 0,3).
+  - Vorbetonung +6 dB/Oktave, dann eine Hüllkurve über ±160 Hz, damit die Obertöne der Grundfrequenz verschwinden.
+  - Aus den zwei stärksten Resonanzen (F1/F2) wird der nächste Vokal bestimmt: **A, E, I, O, U**.
+  - Zischlaute ergeben **F** (Zähne auf der Unterlippe), Summen ergibt **M** (Lippen geschlossen), Stille ergibt **Ruhe**.
+- **Text-Hinweis:** Die Vokale des gerade gesprochenen Satzes gewichten knappe Fälle (`textHinweis`; Doppellaute wie gesprochen: ei→A, ie→I).
+- **Unsichere Erkennung:** Sie bleibt nah an einer neutralen Sprechform (lieber ein „halbes A“ als ein falsches U).
+- **Übergänge:** weich mit einer Zeitkonstante von ≈ 60 ms (`formGlaetten`).
+- **Zeichnen** (`profile.ts` → `cyberMund`), weiter prozedural, keine neuen Bild-Assets:
+  - Breite, Öffnung und Rundung je Form.
+  - A mit Zunge, E/I/F mit oberen Zähnen.
+  - O/U rund, M als geschlossene Linie.
+  - Die Öffnung folgt weiter der Lautstärke.
+- **Rückfall:** Ohne Messung (System-Stimme, klassische Figur) gilt die alte Lautstärke-Ellipse.
+
+**Getestet:**
+- vitest: `viseme.test.ts`, 7 Tests.
+  - Synthetische Vokale mit Obertönen und natürlichem Abfall: A/E/I/O/U bei Frauen- und Männerstimme richtig.
+  - F/M/Ruhe richtig; der Text entscheidet einen O/U-Grenzfall.
+  - Weiche Übergänge; unsichere Erkennung wird abgeschwächt.
+  - Gesamt 451/451, beide Typprüfungen grün.
+- **Ihre echte Stimme** (3 Sätze der 0.6B-Stimme, alle 40 ms ausgewertet):
+
+  | gesprochen | erkannt |
+  |---|---|
+  | „Klar“ | AAAAAAAA |
+  | „Hm“ | überwiegend M |
+  | „auf“ | AAAAAAAU |
+  | „beim“ | AAAI |
+  | „Spaß“ | AA |
+
+  „O“ wird seltener erkannt, als es vorkommt (bei „offen“ meist E/A).
+- Vorschau aller 8 Mundformen am Cyber-Avatar (stark vergrößert, temporäre Seite, danach gelöscht): alle unterscheidbar.
+
+**Grenzen:**
+- Keine echten Phonem-Zeitstempel. Wie sicher die Formen sind, hängt am Klang. O ist die schwächste Klasse.
+- Im echten Figurenfenster mit laufender Stimme noch nicht gesehen: die GPU war während des Tests durch die laufende AIRIS-App belegt.

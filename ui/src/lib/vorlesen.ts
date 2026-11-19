@@ -2,6 +2,7 @@
 // Fällt die Stimm-KI aus, liest die Sprachausgabe des Systems vor.
 import { socket } from './socket';
 import type { ServerMsg } from '../../../agent-host/src/protocol';
+import { formAus, textHinweis, visemAusSpektrum, type MundForm } from './visemeLogik';
 
 export interface VorleseStand { id: string | null; status: string; fehler?: string }
 let stand: VorleseStand = { id: null, status: '' };
@@ -18,13 +19,16 @@ let letzterText = '';
 let mundCtx: AudioContext | null = null;
 let mundAnalyse: AnalyserNode | null = null;
 const mundPuffer = new Float32Array(512);
+let mundSpektrum = new Float32Array(512);
+let hinweisFuer = '', hinweis: Record<string, number> | undefined;
 /** Für die Figur: ab jetzt den Pegel der Stimme mitmessen. */
 export function mundAnalyseAn() {
   if (mundCtx) return;
   try {
     mundCtx = new AudioContext();
     mundAnalyse = mundCtx.createAnalyser();
-    mundAnalyse.fftSize = 512;
+    mundAnalyse.fftSize = 1024;               // ≈ 23 Hz je Bin bei 48 kHz – genug, um Formanten zu trennen
+    mundAnalyse.smoothingTimeConstant = 0.3;  // Mundform soll schnell folgen (Standard 0,8 wäre träge)
     mundAnalyse.connect(mundCtx.destination);
     void mundCtx.resume().catch(() => {});
   } catch { mundCtx = null; mundAnalyse = null; }
@@ -36,6 +40,15 @@ export function mundPegel(): number {
   let s = 0;
   for (let i = 0; i < mundPuffer.length; i++) s += mundPuffer[i] * mundPuffer[i];
   return Math.min(1, Math.sqrt(s / mundPuffer.length) * 5);
+}
+
+/** Mundform (Visem) aus dem Klang der Stimme – null, wenn nichts spielt oder nicht gemessen wird. */
+export function mundForm(): MundForm | null {
+  if (!mundAnalyse || !mundCtx || (!spielt && !stromQuellen.size)) return null;
+  if (mundSpektrum.length !== mundAnalyse.frequencyBinCount) mundSpektrum = new Float32Array(mundAnalyse.frequencyBinCount);
+  mundAnalyse.getFloatFrequencyData(mundSpektrum);
+  if (hinweisFuer !== letzterText) { hinweisFuer = letzterText; hinweis = textHinweis(letzterText); }
+  return formAus(visemAusSpektrum(mundSpektrum, mundCtx.sampleRate, hinweis));
 }
 
 function weiter() {
