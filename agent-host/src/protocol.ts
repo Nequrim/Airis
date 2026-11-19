@@ -150,6 +150,11 @@ export type ClientMsg =
   | { type: 'erweiterungen' }
   | { type: 'begleiterSetzen'; einstellung: Partial<BegleiterEinstellung> }
   | { type: 'aufgabeStarten'; ziel: string; quelle?: 'sprache' | 'text' }
+  /** Desktop-Figur: Äußerung an ihr eigenes Modell (erst reden, dann handeln) bzw. Ergebnis menschlich sagen lassen */
+  | { type: 'figurSprechen'; id: string; text: string }
+  | { type: 'figurErgebnis'; id: string; ziel: string; status: 'erledigt' | 'gescheitert' | 'abgebrochen'; antwort: string }
+  /** Direkt öffnen (Programm/Webseite), ohne Agent – Öffnen ist frei erlaubt */
+  | { type: 'figurOeffnen'; id: string; programm: string }
   | { type: 'aufgabeStoppen'; id?: string }
   | { type: 'aufgabeEntfernen'; id: string }
   | { type: 'aufgaben' }
@@ -237,6 +242,8 @@ export type ServerMsg =
   | { type: 'aufgabe'; aufgabe: Aufgabe }
   | { type: 'aufgaben'; liste: Aufgabe[]; erfahrungen: number }
   | { type: 'aufgabeFehler'; text: string }
+  | { type: 'figurAntwort'; id: string; sagen: string; art: 'reden' | 'handeln' | 'nachschlagen'; ziel: string; programm?: string; gefuehl: string; geste: string; ms: number; modell?: boolean }
+  | { type: 'figurOffen'; id: string; ok: boolean; text: string }
   | { type: 'vm'; stand: VmStand }
   | { type: 'figurAnimationen'; clips: Record<string, import('./figurLogik.js').Clip> }
   | { type: 'fern'; stand: FernStand }
@@ -292,7 +299,7 @@ export type ServerMsg =
   | { type: 'skillXp'; xp: { id: string; name: string; n: number }[]; aufstiege: { id: string; name: string; stufe: number }[]; neuFrei: { id: string; name: string }[] }
   | { type: 'hardware'; hardware: Hardware | null; einstellung: GpuEinstellung; plan: InstanzPlan; vorschlag?: { modelle: Sprachmodell[]; hinweis: string }; katalogVram?: number }
   | { type: 'einrichtung'; stand: EinrichtungStand }
-  | { type: 'vorleseTeil'; id: string; datei?: string; nr: number; von: number; fertig?: boolean; fehler?: string; status?: string }
+  | { type: 'vorleseTeil'; id: string; datei?: string; nr: number; von: number; fertig?: boolean; fehler?: string; status?: string; /** Echtzeit-Stimme: Audio-Stück (int16 mono, base64) */ pcm?: string; sr?: number }
   | { type: 'selbsttest'; ergebnis: Pruefung[] }
   | { type: 'auftraege'; liste: Auftrag[] }
   | { type: 'loraFehler'; fehler: string };

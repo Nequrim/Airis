@@ -8,6 +8,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import { readFileSync, writeFileSync, existsSync, statSync, readdirSync, createReadStream, copyFileSync, mkdirSync, mkdtempSync, rmSync, type Dirent } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { hoeren, hoerenVorwaermen } from './hoeren.js';
+import { figurAntworten, figurEntladen, figurErgebnis, figurVorwaermen } from './figurDialog.js';
 import { execFile } from 'node:child_process';
 import { basename } from 'node:path';
 import { chatListe, chatVerlauf, chatSenden, chatStopp, chatUmbenennen, chatLoeschen } from './chat.js';
@@ -237,7 +238,7 @@ let pullTimer: NodeJS.Timeout | undefined;
 const einstellungenMelden = () => { clearTimeout(pullTimer); pullTimer = setTimeout(() => void einstellungsNachricht().then(broadcast), 200); };
 einstellungsEvents.on('aenderung', einstellungenMelden);
 // Hört die Figur auf „Hey AIRIS“, die Spracherkennung schon laden
-const hoerenFallsNoetig = () => { const b = einstellungen().begleiter; if (b?.an && b.hoeren !== false) hoerenVorwaermen(); };
+const hoerenFallsNoetig = () => { const b = einstellungen().begleiter; if (b?.an && b.hoeren !== false) { hoerenVorwaermen(); void figurVorwaermen(); } };
 einstellungsEvents.on('aenderung', hoerenFallsNoetig);
 setTimeout(hoerenFallsNoetig, 3000);
 einstellungsEvents.on('begleiter', (aktion: BegleiterAktion, text?: string) => broadcast({ type: 'begleiterAktion', aktion, ...(text ? { text } : {}) }));
@@ -298,7 +299,11 @@ sessions.beiAblehnung = aufgabeAbgelehnt;
 figurVerbinden(() => katalogModell('chat', 'mittel'));
 figurEvents.on('liste', () => broadcast({ type: 'figurAnimationen', clips: figurAnimationen() }));
 vmEvents.on('stand', (stand) => broadcast({ type: 'vm', stand }));
-aufgabeEvents.on('stand', (aufgabe) => broadcast({ type: 'aufgabe', aufgabe }));
+aufgabeEvents.on('stand', (aufgabe) => {
+  broadcast({ type: 'aufgabe', aufgabe });
+  // Aufgabe vorbei: Stimme gleich wieder laden (macht Platz im Grafikspeicher), damit sie das Ergebnis bald sagen kann
+  if (aufgabe.status !== 'laeuft') vorlesenVorwaermen();
+});
 aufgabeEvents.on('liste', () => broadcast({ type: 'aufgaben', liste: aufgaben(), erfahrungen: erfahrungAnzahl() }));
 dauerEvents.on('aenderung', () => broadcast({ type: 'dauerlaeufe', liste: dauerlaeufe() }));
 pruefstandVerbinden(async (o) => {
@@ -421,7 +426,10 @@ wss.on('connection', (ws) => {
         case 'medienStand': return reply({ type: 'medien', stand: await medienStand() });
         case 'medienSteuern': await medienSteuern(m.aktion); await new Promise((r) => setTimeout(r, 400)); return broadcast({ type: 'medien', stand: await medienStand() });
         case 'begleiterAktion': begleiterAktion(m.aktion, m.text); return;
-        case 'aufgabeStarten': try { aufgabeStarten(m.ziel, m.quelle ?? 'sprache'); } catch (e) { reply({ type: 'aufgabeFehler', text: String((e as Error).message) }); } return;
+        case 'figurSprechen': void figurAntworten(m.text).then((a) => reply({ type: 'figurAntwort', id: m.id, ...a })); return;
+        case 'figurOeffnen': void pcAusfuehren('programm_starten', { name: m.programm }).then((r) => reply({ type: 'figurOffen', id: m.id, ok: r.ok && /^Gestartet/.test(r.text), text: r.text })).catch((e) => reply({ type: 'figurOffen', id: m.id, ok: false, text: String((e as Error).message) })); return;
+        case 'figurErgebnis': void figurErgebnis(m.ziel, m.status, m.antwort).then((a) => reply({ type: 'figurAntwort', id: m.id, ...a })); return;
+        case 'aufgabeStarten': try { void figurEntladen(); aufgabeStarten(m.ziel, m.quelle ?? 'sprache'); } catch (e) { reply({ type: 'aufgabeFehler', text: String((e as Error).message) }); } return;
         case 'aufgabeStoppen': aufgabeStoppen(m.id); return;
         case 'aufgabeEntfernen': aufgabeEntfernen(m.id); return;
         case 'aufgaben': return reply({ type: 'aufgaben', liste: aufgaben(), erfahrungen: erfahrungAnzahl() });

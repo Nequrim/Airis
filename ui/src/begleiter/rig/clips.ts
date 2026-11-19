@@ -114,6 +114,29 @@ export const CLIPS: Record<string, Clip> = {
     name: 'schulterzucken', dauer: 1.4, beschreibung: 'zuckt mit den Schultern',
     spuren: { 'armL.rot': [[0, 0], [0.3, 35], [0.9, 35], [1.4, 0]], 'armR.rot': [[0, 0], [0.3, 35], [0.9, 35], [1.4, 0]], 'kopf.y': [[0, 0], [0.3, 4], [0.9, 4], [1.4, 0]], 'kopf.rot': [[0, 0], [0.3, 8], [0.9, 8], [1.4, 0]], 'koerper.sy': [[0, 0], [0.3, 0.02], [0.9, 0.02], [1.4, 0]] },
   },
+  // ---- Tätigkeiten während einer Aufgabe (Dauer-Schleifen, 0.17.1-Nachtrag) ----
+  tippen: {
+    name: 'tippen', dauer: 0.5, schleife: true, beschreibung: 'tippt konzentriert, Kopf leicht gesenkt',
+    spuren: {
+      'armL.rot': [[0, -24], [0.12, -15], [0.25, -24], [0.37, -17], [0.5, -24]], 'armR.rot': [[0, -18], [0.25, -12], [0.5, -18]],
+      'kopf.y': [[0, 4], [0.5, 4]], 'kopf.rot': [[0, 3], [0.25, 1], [0.5, 3]], 'blickX': [[0, -0.25], [0.5, -0.25]], 'nachdenken': [[0, 0.25], [0.5, 0.25]],
+    },
+  },
+  lesen: {
+    name: 'lesen', dauer: 3.0, schleife: true, beschreibung: 'liest aufmerksam, Pfote am Kinn, Blick wandert',
+    spuren: {
+      'armL.rot': [[0, -30], [1.5, -27], [3, -30]], 'kopf.rot': [[0, 8], [1.5, 6], [3, 8]], 'kopf.y': [[0, 4], [3, 4]],
+      'blickX': [[0, -0.4], [1.4, 0.4], [1.6, -0.4], [3, 0.4]], 'augen': [[0, 0.2], [3, 0.2]], 'nachdenken': [[0, 0.5], [3, 0.5]],
+    },
+  },
+  suchen: {
+    name: 'suchen', dauer: 3.2, schleife: true, beschreibung: 'Pfote an der Stirn, späht suchend umher',
+    spuren: {
+      'armL.rot': [[0, 145], [3.2, 145]], 'kopf.rot': [[0, -10], [1.0, -10], [1.6, 10], [2.6, 10], [3.2, -10]],
+      'kopf.x': [[0, -3], [1.0, -3], [1.6, 3], [2.6, 3], [3.2, -3]], 'blickX': [[0, -0.8], [1.0, -0.8], [1.6, 0.8], [2.6, 0.8], [3.2, -0.8]],
+      'staunen': [[0, 0.2], [3.2, 0.2]], 'koerper.rot': [[0, -2], [1.6, 2], [3.2, -2]],
+    },
+  },
   ueberlegen: {
     name: 'ueberlegen', dauer: 2.0, beschreibung: 'überlegt kurz, Blick nach oben',
     spuren: { 'kopf.rot': [[0, 0], [0.4, 9], [1.6, 9], [2.0, 0]], 'kopf.y': [[0, 0], [0.4, -3], [1.6, -3], [2.0, 0]], 'blickX': [[0, 0], [0.4, 0.7], [1.6, 0.7], [2.0, 0]], 'nachdenken': [[0, 0], [0.4, 0.8], [1.6, 0.8], [2.0, 0]] },

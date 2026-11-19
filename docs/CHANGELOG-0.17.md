@@ -211,3 +211,75 @@ Dazu kam ein neues, selbst geschnittenes Bild.
 **Tests:** 418/418 vitest (neu: `hoeren.test.ts`), beide Typprüfungen grün.
 
 **Nicht getestet:** mit echtem Mikrofon und echter Stimme im Figurenfenster, und gleichzeitig mit einem großen Ollama-Modell, das den Grafikspeicher füllt (dann greift der CPU-Rückfall).
+
+### Nach 0.17.1: Erst reden, dann handeln – Echtzeit-Stimme, eigenes Modell, freies Laufen (noch nicht veröffentlicht)
+
+Wünsche des Nutzers:
+- AIRIS antwortet zuerst und führt danach mit Animationen aus.
+- Sie läuft frei herum und zeigt zur Aufgabe passende Animationen.
+- Sie hat ein eigenes schnelles Modell und antwortet wie ein Mensch.
+- Ihre Stimme bleibt, wird aber echtzeitfähig.
+
+**Gemessen Ende zu Ende** (Sprach-WAV über `/api/hoeren` → Dialog → Stimme → Aktion; warm, RTX 4070 Ti):
+
+| „Hey AIRIS, öffne den Taschenrechner“ | nach dem Sprechende |
+|---|---|
+| erkannt (Whisper large-v3-turbo, GPU) | 0,16 s |
+| ihre Antwort („Klar, öffne ich dir jetzt den Rechner.“) | 0,66 s |
+| **ihre eigene Stimme hörbar** | **0,91 s** |
+| fertig gesprochen | 2,27 s |
+| **Rechner offen** | **3,26 s** |
+
+Plaudern und Fragen kommen auf den ersten Ton nach 0,93–0,95 s. Kalt (alle Modelle laden erst) dauert es ≈ 30 s; ist die Figur an, wärmt der Server alles beim Start vor.
+
+**Echtzeit-Stimme** (`anime/tts_stream.py`, `vorlesen.ts`, `ui/src/lib/vorlesen.ts`):
+- Vorher: Qwen3-TTS ≈ 4× **langsamer** als Echtzeit (0.6B: 9,5 s für 2,2 s Sprache; 1.7B: 12 s für 3 s). Ursache war eine komplette `generate()`-Schleife je 80 ms Audio.
+- Jetzt: `faster-qwen3-tts` 0.3.2 (MIT, CUDA-Graphen, ohne Abhängigkeiten installiert, passt zu qwen-tts 0.1.1).
+  - 0.6B: erster Ton **226 ms**, Echtzeitfaktor **0,48**, 2,65 GB.
+  - 1.7B: erster Ton 243 ms, Faktor 0,53, 4,6 GB.
+  - Standard ist 0.6B, damit Spracherkennung, Stimme und Aufgaben-Modell zusammen in 12 GB passen.
+  - Gleiche geklonte Stimme, gleiche Referenz.
+- Streaming: Stücke von ≈ 0,33 s per WebSocket (int16, base64) werden über eine WebAudio-Warteschlange ohne Lücken abgespielt; die Lippen hängen am selben Analyser.
+  - Ohne laufenden Audio-Kontext (Autoplay-Sperre) wird satzweise über `<audio>` gespielt.
+  - Fällt die Echtzeit-Stimme aus, spricht die alte Stimme.
+- Neue Installationen bekommen das Paket mit (`ton.ts`); `stage.mjs` packt `tts_stream.py` ein.
+
+**Grafikspeicher** (gemessen, wichtig): Das 9B-Aufgaben-Modell braucht geladen 7,6 GB. Zusammen mit Stimme, Whisper und Windows sind das > 12 GB; llama.cpp blieb dann beim Laden hängen.
+- Deshalb wird die Echtzeit-Stimme vor einer Aufgabe entladen. Zu diesem Zeitpunkt hat sie schon gesprochen.
+- Startet die Stimme, werden große Modelle entladen (ihr kleines `airis-figur` bleibt).
+- Nach einer Aufgabe wird die Stimme sofort vorgewärmt.
+
+**Eigenes Modell `airis-figur`** (`figurDialog.ts`, `figurPersona.ts`): qwen3.5:4b mit 4096 Token Kontext.
+- Ohne festen Kontext lud Ollama es mit 256K = 17 GB, zur Hälfte auf der CPU.
+- Gemessen (10 deutsche Äußerungen, GPU frei):
+
+| Modell | richtig | Ø Antwort | Bemerkung |
+|---|---|---|---|
+| 2b | 9/10 | 0,47 s | Sprache teils holprig; der Fehler hätte gehandelt |
+| **4b** | **9/10** | **0,66 s** | natürlich; der Fehler war harmlos (nachschlagen) |
+
+- Persona: kurz, gesprochen, ehrlich, mit Gefühl und Geste. Sie entscheidet `reden` / `handeln` / `nachschlagen`.
+  - Der Verlauf behält ihre echten Entscheidungen. Vorher lernte das Modell aus dem Verlauf, immer nur zu reden („ich kann nichts installieren“).
+- **Nur „öffne X“:** AIRIS startet das Programm direkt über die Startmenü-Suche (`pc_steuern` → `programm_starten`), ohne Agent. Erst wenn das scheitert, übernimmt der Agent.
+  - Absicherung per Regel (`programmAus`), mit deutschen Wörtern: Taschenrechner → Rechner, Browser, Einstellungen, Editor, Explorer, Task-Manager, YouTube.
+
+**Warum Aufgaben hingen** (auch die abgebrochenen „Öffne Spotify“ des Nutzers), gefunden mit einem Protokoll aller Agent-Schritte:
+- Der Agent öffnete den Rechner, prüfte aber mit `Get-Process calc` (der Prozess heißt `CalculatorApp`, das Fenster „Rechner“) und startete ihn deshalb erneut.
+- Danach griff er zu `vorschau_stoppen`. Das fragte nach Freigabe, und die Aufgabe wartete 8 Minuten.
+- Ein zweiter Lauf erfand ein Werkzeug und wollte den Befehl „eintippen“.
+- Behoben:
+  - Prompt mit Windows-Regeln (Store-App-Namen, Fensterliste prüfen, nur EINMAL starten, nach Erfolg aufhören);
+  - Entwickler-Werkzeuge in Aufgaben gesperrt;
+  - der Direktweg fürs Öffnen.
+
+**Laufen und Animationen:**
+- `tippen`, `lesen`, `suchen` je Werkzeug (in der Vorschau geprüft);
+- freies Laufen mit Umdrehen in Laufrichtung, Sprung aufs aktive Fenster;
+- Zwischenkommentare vorerst nur in der Sprechblase (die Stimme ist während einer Aufgabe entladen).
+
+**Tests:** 435/435 vitest, beide Typprüfungen grün.
+
+**Nicht getestet:**
+- mit echtem Mikrofon und im echten Tauri-Figurenfenster (Laufen, Umdrehen, WebAudio-Wiedergabe mit Autoplay-Regeln von WebView2);
+- längere Aufgaben (Installieren) mit der neuen Regel;
+- Linux (die Echtzeit-Stimme gibt es nur mit NVIDIA).

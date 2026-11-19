@@ -9,7 +9,7 @@ const hoerer = new Set<(s: VorleseStand) => void>();
 const setze = (s: Partial<VorleseStand>) => { stand = { ...stand, ...s }; hoerer.forEach((h) => h(stand)); };
 export const abonniere = (h: (s: VorleseStand) => void) => { hoerer.add(h); h(stand); return () => { hoerer.delete(h); }; };
 
-const dateiUrl = (p: string) => `/api/datei?pfad=${encodeURIComponent(p)}`;
+const dateiUrl = (p: string) => (p.startsWith('blob:') ? p : `/api/datei?pfad=${encodeURIComponent(p)}`);
 let schlange: string[] = [];
 let spielt: HTMLAudioElement | null = null;
 let letzterText = '';
@@ -31,7 +31,7 @@ export function mundAnalyseAn() {
 }
 /** Aktueller Sprechpegel 0–1 (0, wenn nichts spielt oder nicht gemessen wird). */
 export function mundPegel(): number {
-  if (!mundAnalyse || !spielt) return 0;
+  if (!mundAnalyse || (!spielt && !stromQuellen.size)) return 0;
   mundAnalyse.getFloatTimeDomainData(mundPuffer);
   let s = 0;
   for (let i = 0; i < mundPuffer.length; i++) s += mundPuffer[i] * mundPuffer[i];
@@ -60,6 +60,68 @@ function weiter() {
   void a.play().catch(ende);
 }
 
+// ---------- Echtzeit-Stimme: Audio-Stücke (int16, base64) lückenlos über WebAudio ----------
+let spielCtx: AudioContext | null = null;
+const stromQuellen = new Set<AudioBufferSourceNode>();
+let stromZeit = 0;
+/** Ohne laufenden Audio-Kontext (Autoplay-Sperre): Stücke je Satz sammeln und als WAV über <audio> abspielen */
+let satzSammlung: { nr: number; teile: Int16Array[]; sr: number } | null = null;
+
+function kontext(): AudioContext | null {
+  if (mundCtx) return mundCtx;
+  try { spielCtx ??= new AudioContext(); void spielCtx.resume().catch(() => {}); return spielCtx; } catch { return null; }
+}
+const ziel = (c: AudioContext) => (c === mundCtx && mundAnalyse ? mundAnalyse : c.destination);
+
+function pcmAus(b64: string): Int16Array {
+  const bin = atob(b64), bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return new Int16Array(bytes.buffer, 0, bytes.length >> 1);
+}
+
+function wavUrl(teile: Int16Array[], sr: number): string {
+  const n = teile.reduce((a, t) => a + t.length, 0), buf = new ArrayBuffer(44 + n * 2), v = new DataView(buf);
+  const txt = (o: number, t: string) => { for (let i = 0; i < t.length; i++) v.setUint8(o + i, t.charCodeAt(i)); };
+  txt(0, 'RIFF'); v.setUint32(4, 36 + n * 2, true); txt(8, 'WAVEfmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+  v.setUint32(24, sr, true); v.setUint32(28, sr * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); txt(36, 'data'); v.setUint32(40, n * 2, true);
+  let o = 44; for (const t of teile) { new Int16Array(buf, o, t.length).set(t); o += t.length * 2; }
+  return URL.createObjectURL(new Blob([buf], { type: 'audio/wav' }));
+}
+function satzAbgeben() {
+  if (!satzSammlung?.teile.length) return;
+  schlange.push(wavUrl(satzSammlung.teile, satzSammlung.sr));
+  satzSammlung = null;
+  weiter();
+}
+
+function stueckAbspielen(b64: string, sr: number, nr: number) {
+  const pcm = pcmAus(b64);
+  const c = kontext();
+  if (!c || c.state !== 'running') {
+    // Rückfall: satzweise (ein kurzer Satz ist in Bruchteilen einer Sekunde fertig)
+    if (satzSammlung && satzSammlung.nr !== nr) satzAbgeben();
+    satzSammlung ??= { nr, teile: [], sr };
+    satzSammlung.teile.push(pcm);
+    return;
+  }
+  const f32 = new Float32Array(pcm.length);
+  for (let i = 0; i < pcm.length; i++) f32[i] = pcm[i] / 32768;
+  const b = c.createBuffer(1, f32.length, sr);
+  b.copyToChannel(f32, 0);
+  const q = c.createBufferSource();
+  q.buffer = b;
+  q.connect(ziel(c));
+  // kleiner Vorlauf (60 ms) gegen Knackser, danach nahtlos aneinander
+  const start = Math.max(c.currentTime + 0.06, stromZeit);
+  q.start(start);
+  stromZeit = start + b.duration;
+  stromQuellen.add(q);
+  q.onended = () => {
+    stromQuellen.delete(q);
+    if (!stromQuellen.size && stand.status === 'fertig' && !spielt && !schlange.length) setze({ id: null, status: '' });
+  };
+}
+
 function systemStimme(text: string) {
   const synth = window.speechSynthesis;
   const u = new SpeechSynthesisUtterance(text.replace(/```[\s\S]*?```/g, ' (Code) ').replace(/\[([^\]]+)\]\([^)]+\)/g, '$1').replace(/https?:\/\/\S+/g, '').replace(/[*_#>`|]/g, ''));
@@ -74,7 +136,8 @@ socket.on((m: ServerMsg) => {
   if (m.fehler) { setze({ status: 'System-Stimme', fehler: m.fehler }); systemStimme(letzterText); return; }
   if (m.status) setze({ status: m.status });
   if (m.datei) { schlange.push(m.datei); setze({ status: `Satz ${m.nr}/${m.von}` }); weiter(); }
-  if (m.fertig) { setze({ status: 'fertig' }); if (!spielt && !schlange.length) setze({ id: null, status: '' }); }
+  if (m.pcm && m.sr) { stueckAbspielen(m.pcm, m.sr, m.nr); if (!/^Satz /.test(stand.status) || !stand.status.startsWith(`Satz ${m.nr}/`)) setze({ status: `Satz ${m.nr}/${m.von}` }); }
+  if (m.fertig) { satzAbgeben(); setze({ status: 'fertig' }); if (!spielt && !schlange.length && !stromQuellen.size) setze({ id: null, status: '' }); }
 });
 
 export function vorlesen(id: string, text: string) {
@@ -86,6 +149,9 @@ export function vorlesen(id: string, text: string) {
 
 export function stoppen() {
   schlange = [];
+  satzSammlung = null;
+  for (const q of stromQuellen) { try { q.onended = null; q.stop(); } catch { /* schon zu Ende */ } }
+  stromQuellen.clear(); stromZeit = 0;
   if (spielt) { spielt.pause(); spielt = null; }
   window.speechSynthesis?.cancel();
   if (stand.id) socket.send({ type: 'vorlesenStopp' });

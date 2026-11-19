@@ -7,10 +7,13 @@ const VS = `#version 300 es
 in vec2 aPos; in vec4 aKn; in vec4 aGew;
 uniform mat3 uK[${KNOCHEN.length}];
 uniform vec2 uLog; uniform vec4 uProj;
+// Blickrichtung: x um die Körpermitte gestreckt (1 = wie im Bild, −1 = gespiegelt, dazwischen = beim Umdrehen)
+uniform vec2 uSpiegel;
 out vec2 vUv; out vec2 vRuhe;
 void main() {
   vec2 p = vec2(0.0);
   for (int i = 0; i < 4; i++) p += aGew[i] * (uK[int(aKn[i] + 0.5)] * vec3(aPos, 1.0)).xy;
+  p.x = uSpiegel.x + (p.x - uSpiegel.x) * uSpiegel.y;
   vUv = aPos / uLog; vRuhe = aPos;
   gl_Position = vec4(p.x * uProj.x + uProj.z, p.y * uProj.y + uProj.w, 0.0, 1.0);
 }`;
@@ -49,6 +52,8 @@ export interface NetzBild {
   wisch: number;
   versatz: number;
   farbDrehung: number;
+  /** Spiegelachse (Bildeinheiten) und Faktor (1 … −1) */
+  spiegel?: [number, number];
 }
 
 function pfad(ctx: CanvasRenderingContext2D, p: Punkt[], k: number) {
@@ -134,7 +139,7 @@ export class NetzZeichner {
       ebenen[e] = { vao, tex, anzahl: netz.dreiecke.length, typ: netz.dreiecke instanceof Uint32Array ? gl.UNSIGNED_INT : gl.UNSIGNED_SHORT };
     }
     const ort: Record<string, WebGLUniformLocation | null> = {};
-    for (const n of ['uK', 'uLog', 'uProj', 'uT', 'uAlpha', 'uWisch', 'uVersatz', 'uHue']) ort[n] = gl.getUniformLocation(prog, n);
+    for (const n of ['uK', 'uLog', 'uProj', 'uT', 'uAlpha', 'uWisch', 'uVersatz', 'uHue', 'uSpiegel']) ort[n] = gl.getUniformLocation(prog, n);
     return new NetzZeichner(gl, prog, ebenen, ort, logB, logH);
   }
 
@@ -158,6 +163,7 @@ export class NetzZeichner {
     gl.uniform1i(this.ort.uT, 0);
     gl.uniform1f(this.ort.uAlpha, z.alpha); gl.uniform1f(this.ort.uWisch, z.wisch);
     gl.uniform1f(this.ort.uVersatz, z.versatz); gl.uniform1f(this.ort.uHue, z.farbDrehung);
+    gl.uniform2f(this.ort.uSpiegel, z.spiegel?.[0] ?? 0, z.spiegel?.[1] ?? 1);
     gl.activeTexture(gl.TEXTURE0);
     for (const e of EBENEN) {
       const eb = this.ebenen[e];

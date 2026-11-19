@@ -25,6 +25,7 @@ const STIMMEN: Record<'de' | 'ja' | 'en', { probe: string }> = {
 const MITGELIEFERT = [join(dirname(fileURLToPath(import.meta.url)), 'anime', 'stimmen'), join(dirname(fileURLToPath(import.meta.url)), 'stimmen'), join(dirname(process.argv[1] ?? ''), 'stimmen')];
 
 type Antwort = { ziel?: string; ziele?: string[]; sekunden?: number | number[]; fehler?: string };
+type Teil = { datei?: string; nr: number; von: number; fertig?: boolean; fehler?: string; status?: string; pcm?: string; sr?: number };
 let dienst: ChildProcess | null = null;
 let bereit: Promise<void> | null = null;
 const warte: { ok: (z: Antwort) => void }[] = [];
@@ -39,15 +40,80 @@ function skript() {
  * zusammen. Dann wechseln sie sich ab – sonst würde Ollama Teile des Sprachmodells auf die CPU auslagern.
  */
 const knapp = () => hatNvidia() && katalogVram() > 0 && katalogVram() < GROSS_AB_GB;
-async function sprachmodelleEntladen() {
+/** Sprachmodelle aus dem Grafikspeicher nehmen – außer den genannten (z. B. ihr kleines Figuren-Modell). */
+async function sprachmodelleEntladen(ausser: string[] = []) {
   try {
     const r = await fetch(`${OLLAMA}/api/ps`, { signal: AbortSignal.timeout(5000) });
     const { models = [] } = (await r.json()) as { models?: { name: string }[] };
-    await Promise.all(models.map((m) => fetch(`${OLLAMA}/api/generate`, { method: 'POST', body: JSON.stringify({ model: m.name, keep_alive: 0 }) }).catch(() => {})));
+    await Promise.all(models.filter((m) => !ausser.some((a) => m.name === a || m.name === `${a}:latest`)).map((m) => fetch(`${OLLAMA}/api/generate`, { method: 'POST', body: JSON.stringify({ model: m.name, keep_alive: 0 }) }).catch(() => {})));
   } catch { /* Ollama aus – nichts zu tun */ }
 }
 /** Vor einer Chat-/Code-Anfrage: Stimme freigeben, damit das Sprachmodell komplett in die Grafikkarte passt. */
-export function platzFuerSprachmodell() { if (knapp() && dienst) vorlesenStoppen(); }
+export function platzFuerSprachmodell() {
+  if (!knapp()) return;
+  if (dienst) { dienst.kill(); dienst = null; bereit = null; }
+  // Auch die Echtzeit-Stimme: Aufgaben-Modell (9B ≈ 7,6 GB) + Stimme (2,7 GB) + Spracherkennung (1 GB) + Windows passen
+  // nicht in 12 GB – llama.cpp blieb sonst beim Laden hängen (gemessen). Sie hat zu diesem Zeitpunkt schon gesprochen.
+  if (strom) { strom.kill(); strom = null; stromBereit = null; }
+}
+
+// ---------- Echtzeit-Stimme (faster-qwen3-tts: CUDA-Graphen + Streaming), dieselbe geklonte Stimme ----------
+// Bleibt geladen (0.6B ≈ 2 GB Grafikspeicher) – Sprachmodelle werden dafür NICHT entladen.
+const SITE = (() => { const env = dirname(dirname(ttsPython())); return [join(env, 'Lib', 'site-packages'), join(env, 'lib', 'python3.12', 'site-packages')]; })();
+/** Echtzeit-Stimme nutzbar? (NVIDIA + Stimmen-KI + Paket faster_qwen3_tts) */
+export const schnellBereit = () => !process.env.AIRIS_TTS_ALT && hatNvidia() && stimmenBereit() && SITE.some((s) => existsSync(join(s, 'faster_qwen3_tts')));
+let strom: ChildProcess | null = null;
+let stromBereit: Promise<void> | null = null;
+let stromAktiv: { id: string; melde: (t: Teil) => void; von: number } | null = null;
+export let stromMessung: { erster_ms?: number; rtf?: number; laden_s?: number } = {};
+
+function starteStrom(): Promise<void> {
+  if (stromBereit && strom) return stromBereit;
+  stromBereit = (knapp() ? sprachmodelleEntladen(['airis-figur']) : Promise.resolve()).then(() => new Promise<void>((ok, fehler) => {
+    const skriptPfad = skript().replace(/tts_dienst\.py$/, 'tts_stream.py');
+    strom = spawn(ttsPython(), [skriptPfad], { env: { ...umgebung(), AIRIS_TTS_MODELL: process.env.AIRIS_TTS_MODELL ?? 'Qwen/Qwen3-TTS-12Hz-0.6B-Base' }, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
+    let puffer = '';
+    strom.stdout!.setEncoding('utf8');
+    strom.stdout!.on('data', (d: string) => {
+      puffer += d;
+      let nl: number;
+      while ((nl = puffer.indexOf('\n')) >= 0) {
+        const z = puffer.slice(0, nl).trim(); puffer = puffer.slice(nl + 1);
+        if (!z.startsWith('AIRIS ')) continue;
+        try {
+          const m = JSON.parse(z.slice(6)) as { bereit?: boolean; laden_s?: number; id?: string; satz?: number; pcm?: string; sr?: number; fertig?: boolean; fehler?: string; erster_ms?: number; rtf?: number };
+          if (m.bereit) { stromMessung.laden_s = m.laden_s; ok(); continue; }
+          const a = stromAktiv;
+          if (!a || m.id !== a.id) continue;
+          if (m.pcm) a.melde({ pcm: m.pcm, sr: m.sr, nr: m.satz ?? 1, von: a.von });
+          else if (m.fertig) { stromMessung = { ...stromMessung, erster_ms: m.erster_ms, rtf: m.rtf }; stromAktiv = null; a.melde({ nr: a.von, von: a.von, fertig: true }); }
+          else if (m.fehler) { stromAktiv = null; a.melde({ nr: 0, von: a.von, fehler: m.fehler }); }
+        } catch { /* andere Ausgabe */ }
+      }
+    });
+    let fehlerText = '';
+    strom.stderr!.on('data', (d) => { fehlerText = (fehlerText + d).slice(-2000); });
+    strom.on('exit', (c) => {
+      strom = null; stromBereit = null;
+      fehler(new Error(`Echtzeit-Stimme beendet (Code ${c}): ${fehlerText.split('\n').slice(-3).join(' ')}`));
+      const a = stromAktiv; stromAktiv = null;
+      a?.melde({ nr: 0, von: a.von, fehler: 'Echtzeit-Stimme beendet' });
+    });
+  }));
+  return stromBereit;
+}
+
+async function vorlesenStrom(text: string, melde: (t: Teil) => void) {
+  const stuecke = saetze(text, 110);
+  if (!stuecke.length) return melde({ nr: 0, von: 0, fertig: true });
+  const ref = await referenz(spracheVon(text));
+  if (!strom) melde({ nr: 0, von: stuecke.length, status: 'Stimme wird vorbereitet …' });
+  await starteStrom();
+  if (stromAktiv) strom!.stdin!.write(JSON.stringify({ stopp: true }) + '\n');
+  const id = randomUUID();
+  stromAktiv = { id, melde, von: stuecke.length };
+  strom!.stdin!.write(JSON.stringify({ id, saetze: stuecke, sprache: spracheVon(text), ref_wav: ref.wav, ref_text: ref.text }) + '\n');
+}
 
 async function starte(): Promise<void> {
   if (bereit && dienst) return bereit;
@@ -81,14 +147,16 @@ async function starte(): Promise<void> {
 }
 
 /** Dienst ganz beenden (App-Ende, Einrichtung, 10 min ohne Vorlesen) – gibt die ≈4 GB Grafikspeicher frei. */
-export function vorlesenStoppen() { clearTimeout(ruheTimer); dienst?.kill(); dienst = null; bereit = null; }
+export function vorlesenStoppen() { clearTimeout(ruheTimer); dienst?.kill(); dienst = null; bereit = null; strom?.kill(); strom = null; stromBereit = null; }
 /** Nur das laufende Vorlesen abbrechen – der Dienst bleibt warm, das nächste Vorlesen startet sofort. */
-export function vorlesenAbbrechen() { laufNr++; merkeNutzung(); }
+export function vorlesenAbbrechen() { laufNr++; merkeNutzung(); if (stromAktiv && strom) { strom.stdin!.write(JSON.stringify({ stopp: true }) + '\n'); stromAktiv = null; } }
 let ruheTimer: NodeJS.Timeout | undefined;
 const RUHE_MS = 10 * 60_000;
-function merkeNutzung() { clearTimeout(ruheTimer); ruheTimer = setTimeout(vorlesenStoppen, RUHE_MS); }
+// Nach 10 min ohne Vorlesen nur die alte Stimme freigeben – die Echtzeit-Stimme bleibt für die Figur warm
+function merkeNutzung() { clearTimeout(ruheTimer); ruheTimer = setTimeout(() => { dienst?.kill(); dienst = null; bereit = null; }, RUHE_MS); }
 /** Vorwärmen, z. B. sobald eine Chat-Antwort entsteht und „Vorlesen an“ ist: Modell lädt, während das Sprachmodell noch schreibt. */
 export function vorlesenVorwaermen() {
+  if (schnellBereit()) { void referenz('de').then(() => starteStrom()).catch(() => {}); return; }
   if (!stimmenBereit() || dienst || knapp()) return;   // knapper Grafikspeicher: nicht neben dem schreibenden Sprachmodell laden
   merkeNutzung();
   starte().catch(() => { /* Fehler meldet das eigentliche Vorlesen */ });
@@ -118,9 +186,13 @@ let laufNr = 0;
  * Liest einen Text vor: liefert nacheinander WAV-Dateien (Satz für Satz) über melde().
  * Ein neuer Aufruf bricht den vorherigen ab (nur noch nicht erzeugte Sätze).
  */
-export async function vorlesen(text: string, melde: (teil: { datei?: string; nr: number; von: number; fertig?: boolean; fehler?: string; status?: string }) => void) {
+export async function vorlesen(text: string, melde: (teil: Teil) => void) {
   const nr = ++laufNr;
   merkeNutzung();
+  if (schnellBereit()) {
+    try { await vorlesenStrom(text, melde); return; }
+    catch (e) { console.warn('Echtzeit-Stimme nicht verfügbar, nehme die normale:', (e as Error).message); }
+  }
   // Kurze Stücke (≤110 Zeichen ≈ 6 s): ein Stapel ist so schnell wie sein längstes Stück → erster Ton früher
   const stuecke = saetze(text, 110);
   if (!stuecke.length) return melde({ nr: 0, von: 0, fertig: true });

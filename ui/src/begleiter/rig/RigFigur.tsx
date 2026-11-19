@@ -28,6 +28,10 @@ export interface RigProps {
   /** Erscheinen (richtung 1) bzw. Verschwinden (−1) abspielen – neue `nr` = neu starten */
   auftritt?: { richtung: 1 | -1; nr: number } | null;
   eigene?: Record<string, Clip>;
+  /** Dauer-Tätigkeit (Schleifen-Clip, z. B. „tippen“, „laufen“) – weich ein- und ausgeblendet; null = keine */
+  taetigkeit?: string | null;
+  /** Blickrichtung: 1 = wie im Bild, −1 = gespiegelt (beim Laufen nach rechts); wechselt mit kurzem Umdrehen */
+  richtung?: 1 | -1;
   nutzerWeg?: () => number;
   erfinden?: () => void;
 }
@@ -61,6 +65,7 @@ export function RigFigur(p: RigProps) {
     blinzeln: naechstesBlinzeln(0, Math.random()), blick: null as { x: number; y: number } | null, blickZeit: 0,
     letzteBewegung: 0, letztesErfinden: -1e9, letzteFigurY: 0, warWeg: false,
     auftritt: null as { start: number; richtung: 1 | -1 } | null,
+    taetigkeitSchicht: null as Schicht | null, spiegel: 1,
     federn: neueFedern(),
   });
   const bilder = useRef<{ basis?: HTMLImageElement; extra?: HTMLImageElement; meta?: GesichtsMeta | null; fragmente?: Fragmente | null; netz?: NetzZeichner | null }>({});
@@ -107,6 +112,8 @@ export function RigFigur(p: RigProps) {
     const jetzt = performance.now() / 1000;
     if (z.stimmungsSchicht) { z.stimmungsSchicht.ende = jetzt + z.stimmungsSchicht.blende; z.schichten.push(z.stimmungsSchicht); z.stimmungsSchicht = null; }
     const name = clipFuerStimmung(p.stimmung);
+    // Läuft gerade eine Tätigkeit (tippen, lesen …), übernimmt sie den Körper – die Stimmung nur, wenn sie etwas Eigenes zeigt
+    if (z.taetigkeitSchicht && (name === 'arbeiten' || name === 'sprechen')) return;
     // Beim Sprechen übernimmt die Rede-Zeitleiste die Gesten
     if (name && !(name === 'sprechen' && props.current.rede)) {
       const s = starte(name, jetzt, true);
@@ -117,8 +124,24 @@ export function RigFigur(p: RigProps) {
   useEffect(() => {
     if (!p.aktion) return;
     const s = starte(p.aktion.name, performance.now() / 1000);
+    // Einmalige Aktion mit einem Schleifen-Clip (z. B. „tippen“): nach 4 s ausblenden statt endlos
+    if (s?.clip.schleife) s.ende = s.start + Math.max(4, s.clip.dauer);
     if (s) zustand.current.schichten.push(s);
   }, [p.aktion?.nr]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Tätigkeit: Dauer-Schleife weich wechseln
+  useEffect(() => {
+    const z = zustand.current;
+    const jetzt = performance.now() / 1000;
+    if (z.taetigkeitSchicht) { z.taetigkeitSchicht.ende = jetzt + 0.35; z.schichten.push(z.taetigkeitSchicht); z.taetigkeitSchicht = null; }
+    const c = p.taetigkeit ? CLIPS[p.taetigkeit] ?? props.current.eigene?.[p.taetigkeit] : null;
+    if (c) {
+      z.taetigkeitSchicht = { clip: c.schleife ? c : { ...c, schleife: true }, start: jetzt, gewicht: 1, blende: 0.35 };
+      z.letzteBewegung = jetzt;
+      // die Stimmungs-Schleife (z. B. „arbeiten“) weicht der Tätigkeit
+      if (z.stimmungsSchicht) { z.stimmungsSchicht.ende = jetzt + 0.35; z.schichten.push(z.stimmungsSchicht); z.stimmungsSchicht = null; }
+    }
+  }, [p.taetigkeit]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Rede: je Satz Mimik + Geste
   useEffect(() => {
@@ -193,7 +216,10 @@ export function RigFigur(p: RigProps) {
       const basisPose = grundPose(still ? 0 : jetzt, {
         blick: z.blick && jetzt - z.blickZeit < 2 ? z.blick : null, sprechen: z.mund, schlaeft: pr.stimmung === 'schlaeft', blinzeln, musik: !!pr.musik,
       }, z.schwanz.wert);
-      const pose = mische(basisPose, still ? [] : [...z.schichten, ...(z.stimmungsSchicht ? [z.stimmungsSchicht] : [])], jetzt);
+      const pose = mische(basisPose, still ? [] : [...z.schichten, ...(z.stimmungsSchicht ? [z.stimmungsSchicht] : []), ...(z.taetigkeitSchicht ? [z.taetigkeitSchicht] : [])], jetzt);
+      // Umdrehen: in ≈ 0,25 s von einer Seite zur anderen (durch die Mitte = kurz „von der Seite“)
+      const ziel = pr.richtung ?? 1;
+      z.spiegel = still ? ziel : z.spiegel + Math.sign(ziel - z.spiegel) * Math.min(Math.abs(ziel - z.spiegel), dt * 8);
       // Nur ein beweglicher Arm (Cyber: der andere liegt an der Hüfte)? Dann übernimmt er auch die Gesten des anderen.
       if (!profil.teile.some((t) => t.rot === 'armR.rot')) {
         const l = pose['armL.rot'], r = pose['armR.rot'];
@@ -219,7 +245,7 @@ export function RigFigur(p: RigProps) {
         const lagen = lagenAusPose(pose, z.federn, z.schwanz.wert, jetzt, dt, !!still);
         netz = { zeichner: b.netz, matrizen: weltMatrizen(profil.netz, lagen) };
       }
-      zeichne(c, pr.hoehe, profil, b.basis, b.extra, b.meta ?? null, endPose, pr.stimmung === 'glitch', jetzt, auftrittT, b.fragmente ?? null, netz);
+      zeichne(c, pr.hoehe, profil, b.basis, b.extra, b.meta ?? null, endPose, pr.stimmung === 'glitch', jetzt, auftrittT, b.fragmente ?? null, netz, z.spiegel);
       // Rechenzeit je Bild (ms, gleitend) – zum Messen in der Vorschau
       const w = window as unknown as { __figurMs?: number };
       w.__figurMs = (w.__figurMs ?? 0) * 0.95 + (performance.now() - messStart) * 0.05;
@@ -240,7 +266,7 @@ export function RigFigur(p: RigProps) {
 }
 
 function zeichne(c: HTMLCanvasElement, hoehe: number, profil: Profil, basis: HTMLImageElement, extra: HTMLImageElement | undefined, meta: GesichtsMeta | null,
-  pose: Pose, glitch: boolean, jetzt: number, auftrittT: number | null, fragmente: Fragmente | null, netz: { zeichner: NetzZeichner; matrizen: Affin[] } | null = null) {
+  pose: Pose, glitch: boolean, jetzt: number, auftrittT: number | null, fragmente: Fragmente | null, netz: { zeichner: NetzZeichner; matrizen: Affin[] } | null = null, spiegel = 1) {
   const dpr = window.devicePixelRatio || 1;
   const skala = ((hoehe * profil.massstab) / profil.hoehe) * dpr;
   const { rand } = profil;
@@ -253,7 +279,10 @@ function zeichne(c: HTMLCanvasElement, hoehe: number, profil: Profil, basis: HTM
   ctx.imageSmoothingEnabled = !profil.pixelig;
   ctx.imageSmoothingQuality = 'high';
   const jitter = glitch ? (Math.random() - 0.5) * 8 : 0;
-  const ursprung = () => ctx.setTransform(skala, 0, 0, skala, (rand.links + pose['figur.x'] + jitter) * skala, (rand.oben + pose['figur.y']) * skala);
+  // Spiegeln um die Hüfte (Körpermitte) – Füße bleiben stehen
+  const achse = profil.huefte[0];
+  const spiegeln = () => { if (spiegel !== 1) { ctx.translate(achse, 0); ctx.scale(spiegel, 1); ctx.translate(-achse, 0); } };
+  const ursprung = () => { ctx.setTransform(skala, 0, 0, skala, (rand.links + pose['figur.x'] + jitter) * skala, (rand.oben + pose['figur.y']) * skala); spiegeln(); };
   ursprung();
 
   const mat = auftrittT === null ? null : materialisierenBei(auftrittT);
@@ -263,6 +292,7 @@ function zeichne(c: HTMLCanvasElement, hoehe: number, profil: Profil, basis: HTM
       matrizen: netz.matrizen, b: B, h: H, skala, ox: rand.links + jitter, oy: rand.oben,
       alpha: mat ? mat.alpha : 1, wisch: wischY, versatz: mat && mat.versatz > 0.3 ? mat.versatz : 0,
       farbDrehung: glitch ? Math.sin(jetzt * 30) * Math.PI / 2 : 0,
+      spiegel: [achse, spiegel],
     });
   }
   if (mat && mat.alpha <= 0.001) {
@@ -281,6 +311,7 @@ function zeichne(c: HTMLCanvasElement, hoehe: number, profil: Profil, basis: HTM
     // Gesicht (Augen, Lider, Mund) folgt dem Kopf-Knochen des Netzes
     const k = netz.matrizen[knochenIndex('kopf')];
     ctx.setTransform(skala, 0, 0, skala, (rand.links + jitter) * skala, rand.oben * skala);
+    spiegeln();
     if (mat) { ctx.beginPath(); ctx.rect(-rand.links, -rand.oben, profil.breite + rand.links + rand.rechts, wischY + rand.oben); ctx.clip(); }
     ctx.transform(k[0], k[1], k[2], k[3], k[4], k[5]);
     profil.gesicht(ctx, pose, meta, jetzt);

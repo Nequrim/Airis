@@ -69,6 +69,12 @@ export async function tonInstallieren(paket: TonPaket) {
       await lauf(uvExe(), ['pip', 'install', '--python', ttsPython(), ...TORCH(), '--index-url', TORCH_INDEX()], undefined, melde);
       melde('Qwen3-TTS wird installiert …');
       await lauf(uvExe(), ['pip', 'install', '--python', ttsPython(), 'qwen-tts', 'soundfile'], undefined, melde);
+      if (hatNvidia()) {
+        // Echtzeit-Stimme (CUDA-Graphen, MIT): 0.3.2 passt zu qwen-tts 0.1.x / Transformers 4.x – ohne Abhängigkeiten,
+        // damit nichts anderes umgestellt wird. Klappt es nicht, spricht sie mit der normalen Stimme (vorlesen.ts).
+        melde('Echtzeit-Stimme wird installiert …');
+        await lauf(uvExe(), ['pip', 'install', '--python', ttsPython(), 'faster-qwen3-tts==0.3.2', '--no-deps'], undefined, melde).catch(() => {});
+      }
       melde('Fertig – die Stimm-Modelle (~8 GB) werden beim ersten Gebrauch geladen');
     } else {
       if (!existsSync(join(ACE_ORDNER, 'pyproject.toml'))) {

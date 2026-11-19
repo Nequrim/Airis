@@ -161,6 +161,13 @@ export function aufgabePrompt(o: { ziel: string; versuch: number; bisher: Versuc
     `- Eigene Dateien legst du in ${o.home}${o.system === 'windows' ? '\\' : '/'}AIRIS an.`,
     '- Tippe nie Passwörter, PINs oder Bankdaten und schalte nie Sicherheitsfunktionen ab.',
     '- Prüfe am Ende mit einem echten Beweis (Befehlsausgabe, Datei vorhanden, Fenster offen, Bildschirmfoto mit pc_steuern + Read).',
+    ...(o.system === 'windows' ? [
+      // gemessen 19.11.2026: „Get-Process calc“ fand den offenen Rechner nicht (Store-App „CalculatorApp“, Fenster „Rechner“) –
+      // der Agent startete ihn deshalb mehrfach und verlor sich dann in fremden Werkzeugen
+      '- Programm-Start prüfen: Store-Apps heißen als Prozess anders (Rechner = CalculatorApp, Spotify = Spotify, Fotos = Photos) und Fenstertitel sind deutsch. Prüfe so: Get-Process | Where-Object { $_.MainWindowTitle -ne "" } | Select-Object ProcessName, MainWindowTitle – und suche darin nach Teilen des Namens.',
+      '- Starte ein Programm nur EINMAL. Ist die Prüfung unklar, prüfe anders (Fensterliste, Bildschirmfoto) statt es erneut zu starten.',
+    ] : []),
+    '- Nutze nur Werkzeuge, die zur Aufgabe gehören. Ist sie erledigt und geprüft, höre sofort auf und schreib die ERGEBNIS-Zeile.',
     '',
     'Beende deine Antwort IMMER mit genau einer letzten Zeile:',
     'ERGEBNIS: {"erreicht": true|false, "beweis": "woran du es geprüft hast", "problem": "was fehlt (nur wenn nicht erreicht)", "antwort": "ein kurzer Satz für den Nutzer"}',
