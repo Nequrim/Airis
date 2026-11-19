@@ -1,6 +1,6 @@
 // Eingebaute Bewegungen der Figur (Keyframe-Clips) und der Verhaltensplaner – rein, testbar.
 // Arme: positiv = seitlich nach außen/oben (90 = waagrecht). Versätze in Bildpixeln (Figur ist 309×725 px groß).
-import type { Clip } from './rigLogik';
+import { PRIO, type Clip } from './rigLogik';
 import type { Stimmung } from '../begleiterLogik';
 
 const schwing = (dauer: number, schritte: number, a: number, b: number): [number, number][] =>
@@ -52,7 +52,7 @@ export const CLIPS: Record<string, Clip> = {
   },
   hoeren: {
     name: 'hoeren', dauer: 2, schleife: true, beschreibung: 'Kopf schief, hört aufmerksam zu',
-    spuren: { 'kopf.rot': [[0, -10], [1, -12], [2, -10]], 'kopf.x': [[0, -3], [2, -3]] },
+    spuren: { 'kopf.rot': [[0, -10], [1, -12], [2, -10]], 'kopf.x': [[0, -3], [2, -3]], 'ohrL.rot': [[0, -10], [2, -10]], 'ohrR.rot': [[0, -12], [1, -8], [2, -12]] },
   },
   arbeiten: {
     name: 'arbeiten', dauer: 0.6, schleife: true, beschreibung: 'tippt eifrig',
@@ -67,6 +67,7 @@ export const CLIPS: Record<string, Clip> = {
     spuren: {
       'figur.y': [[0, 0], [0.1, -16], [0.35, 0]], 'armL.rot': [[0, 0], [0.1, 75], [0.7, 60], [1.0, 0]], 'armR.rot': [[0, 0], [0.1, 75], [0.7, 60], [1.0, 0]],
       'mund': [[0, 0], [0.1, 0.8], [0.6, 0.6], [1.0, 0]], 'schwanz.rot': [[0, 0], [0.1, 30], [1.0, 0]],
+      'ohrL.rot': [[0, 0], [0.08, -14], [0.6, -10], [1.0, 0]], 'ohrR.rot': [[0, 0], [0.08, -14], [0.6, -10], [1.0, 0]],
     },
   },
   zappeln: {
@@ -137,6 +138,141 @@ export const CLIPS: Record<string, Clip> = {
       'staunen': [[0, 0.2], [3.2, 0.2]], 'koerper.rot': [[0, -2], [1.6, 2], [3.2, -2]],
     },
   },
+  // ---- Haltungen (0.18): sitzen, schlafen, springen – schließen sich gegenseitig aus (HALTUNGEN) ----
+  hinsetzen: {
+    name: 'hinsetzen', dauer: 1.1, uebergang: 'sitzen', beschreibung: 'setzt sich hin',
+    spuren: {
+      'figur.y': [[0, 0], [0.2, -4], [0.8, 18], [1.1, 16]], 'beinL.y': [[0, 0], [0.8, -14], [1.1, -14]], 'beinR.y': [[0, 0], [0.8, -14], [1.1, -14]],
+      'beinL.rot': [[0, 0], [0.8, -14], [1.1, -14]], 'beinR.rot': [[0, 0], [0.8, 14], [1.1, 14]], 'koerper.sy': [[0, 0], [0.8, -0.03], [1.1, -0.03]],
+      'armL.rot': [[0, 0], [0.8, -12], [1.1, -12]], 'schwanz.rot': [[0, 0], [0.8, -12], [1.1, -10]], 'kopf.rot': [[0, 0], [1.1, 2]],
+    },
+  },
+  sitzen: {
+    name: 'sitzen', dauer: 4.0, schleife: true, beschreibung: 'sitzt entspannt, wippt leicht',
+    spuren: {
+      'figur.y': [[0, 16], [2, 17], [4, 16]], 'beinL.y': [[0, -14], [4, -14]], 'beinR.y': [[0, -14], [4, -14]],
+      'beinL.rot': [[0, -14], [2, -16], [4, -14]], 'beinR.rot': [[0, 14], [2, 12], [4, 14]], 'koerper.sy': [[0, -0.03], [4, -0.03]],
+      'armL.rot': [[0, -12], [4, -12]], 'schwanz.rot': [[0, -10], [2, -4], [4, -10]], 'kopf.rot': [[0, 2], [2, -1], [4, 2]],
+    },
+  },
+  aufstehen: {
+    name: 'aufstehen', dauer: 0.9, beschreibung: 'steht auf',
+    spuren: {
+      'figur.y': [[0, 16], [0.3, 18], [0.7, -3], [0.9, 0]], 'beinL.y': [[0, -14], [0.7, 0]], 'beinR.y': [[0, -14], [0.7, 0]],
+      'beinL.rot': [[0, -14], [0.7, 0]], 'beinR.rot': [[0, 14], [0.7, 0]], 'koerper.sy': [[0, -0.03], [0.7, 0]], 'armL.rot': [[0, -12], [0.7, 0]],
+    },
+  },
+  einschlafen: {
+    name: 'einschlafen', dauer: 3.0, uebergang: 'schlafen', beschreibung: 'wird müde und nickt ein',
+    spuren: {
+      'augen': [[0, 0], [0.8, 0.6], [1.2, 0.3], [2.2, 0.85], [3.0, 1]], 'kopf.rot': [[0, 0], [1.4, 5], [1.7, 2], [3.0, 10]], 'kopf.y': [[0, 0], [3.0, 6]],
+      'ohrL.rot': [[0, 0], [3.0, 12]], 'ohrR.rot': [[0, 0], [3.0, 12]], 'schwanz.rot': [[0, 0], [3.0, -12]], 'koerper.rot': [[0, 0], [3.0, 2]], 'koerper.sy': [[0, 0], [3.0, 0]],
+    },
+  },
+  schlafen: {
+    name: 'schlafen', dauer: 4.5, schleife: true, beschreibung: 'schläft und atmet ruhig',
+    spuren: {
+      'augen': [[0, 1], [4.5, 1]], 'kopf.rot': [[0, 10], [2.25, 11], [4.5, 10]], 'kopf.y': [[0, 6], [2.25, 7], [4.5, 6]],
+      'koerper.sy': [[0, 0], [2.25, 0.025], [4.5, 0]], 'ohrL.rot': [[0, 12], [4.5, 12]], 'ohrR.rot': [[0, 12], [3.8, 12], [3.9, 6], [4.1, 12], [4.5, 12]],
+      'schwanz.rot': [[0, -12], [4.5, -12]], 'koerper.rot': [[0, 2], [4.5, 2]],
+    },
+  },
+  aufwachen: {
+    name: 'aufwachen', dauer: 2.2, beschreibung: 'wacht auf, blinzelt und streckt sich',
+    spuren: {
+      'augen': [[0, 1], [0.4, 0.4], [0.55, 0.9], [0.8, 0.1], [2.2, 0]], 'kopf.rot': [[0, 10], [0.6, -4], [1.4, 3], [2.2, 0]], 'kopf.y': [[0, 6], [0.6, -2], [2.2, 0]],
+      'armL.rot': [[0, 0], [0.9, 150], [1.5, 150], [2.2, 0]], 'ohrL.rot': [[0, 12], [0.5, -12], [1.5, -8], [2.2, 0]], 'ohrR.rot': [[0, 12], [0.6, -12], [1.5, -8], [2.2, 0]],
+      'mund': [[0, 0], [0.9, 0.7], [1.4, 0.7], [1.7, 0]], 'schwanz.rot': [[0, -12], [1.0, 10], [2.2, 0]], 'koerper.sy': [[0, 0], [1.0, 0.03], [2.2, 0]],
+    },
+  },
+  springen: {
+    name: 'springen', dauer: 1.1, beschreibung: 'holt aus, springt und landet weich',
+    spuren: {
+      'figur.y': [[0, 0], [0.25, 8], [0.55, -50], [0.8, 0], [0.9, 5], [1.1, 0]], 'koerper.sy': [[0, 0], [0.25, -0.05], [0.4, 0.05], [0.8, 0], [0.9, -0.05], [1.1, 0]],
+      'beinL.y': [[0, 0], [0.25, -6], [0.55, -16], [0.8, 0]], 'beinR.y': [[0, 0], [0.25, -6], [0.55, -12], [0.8, 0]],
+      'armL.rot': [[0, 0], [0.25, -20], [0.55, 90], [0.9, 20], [1.1, 0]], 'schwanz.rot': [[0, 0], [0.4, -20], [0.7, 25], [1.1, 0]],
+      'ohrL.rot': [[0, 0], [0.55, 18], [0.85, -8], [1.1, 0]], 'ohrR.rot': [[0, 0], [0.55, 18], [0.85, -8], [1.1, 0]],
+    },
+  },
+  // ---- Kommunikation (0.18) ----
+  begruessen: {
+    name: 'begruessen', dauer: 2.2, beschreibung: 'freut sich, winkt und neigt den Kopf',
+    spuren: {
+      'armL.rot': [[0, 0], [0.3, 140], ...schwing(1.4, 5, 140, 115).map(([t, v]) => [t + 0.35, v] as [number, number]), [2.2, 0]],
+      'kopf.rot': [[0, 0], [0.4, -8], [1.8, -8], [2.2, 0]], 'freude': [[0, 0], [0.3, 0.8], [1.9, 0.8], [2.2, 0]],
+      'ohrL.rot': [[0, 0], [0.3, -12], [1.9, -10], [2.2, 0]], 'ohrR.rot': [[0, 0], [0.3, -12], [1.9, -10], [2.2, 0]],
+      'schwanz.rot': [[0, 0], ...schwing(1.8, 8, 14, -6).map(([t, v]) => [t + 0.2, v] as [number, number]), [2.2, 0]],
+    },
+  },
+  verabschieden: {
+    name: 'verabschieden', dauer: 2.4, beschreibung: 'winkt zum Abschied und nickt',
+    spuren: {
+      'armL.rot': [[0, 0], [0.4, 120], ...schwing(1.2, 4, 120, 100).map(([t, v]) => [t + 0.45, v] as [number, number]), [2.4, 0]],
+      'kopf.y': [[0, 0], [1.8, 0], [2.0, 4], [2.2, 0]], 'freude': [[0, 0], [0.4, 0.5], [2.0, 0.5], [2.4, 0]],
+      'ohrL.rot': [[0, 0], [0.4, -6], [2.4, 0]], 'ohrR.rot': [[0, 0], [0.4, -6], [2.4, 0]], 'schwanz.rot': [[0, 0], [0.5, 8], [1.2, -4], [1.9, 6], [2.4, 0]],
+    },
+  },
+  ohrZucken: {
+    name: 'ohrZucken', dauer: 0.45, beschreibung: 'zuckt mit einem Ohr',
+    spuren: { 'ohrR.rot': [[0, 0], [0.07, -12], [0.15, 6], [0.25, -6], [0.45, 0]] },
+  },
+  // ---- Gefühle als ganze Körperhaltung (0.18) ----
+  neugier: {
+    name: 'neugier', dauer: 2.4, beschreibung: 'neugierig: Kopf schief, Ohren gespitzt',
+    spuren: {
+      'kopf.rot': [[0, 0], [0.4, -11], [2.0, -11], [2.4, 0]], 'kopf.x': [[0, 0], [0.4, -3], [2.0, -3], [2.4, 0]], 'staunen': [[0, 0], [0.4, 0.4], [2.0, 0.4], [2.4, 0]],
+      'blickX': [[0, 0], [0.4, -0.5], [2.0, -0.5], [2.4, 0]], 'ohrL.rot': [[0, 0], [0.3, -14], [2.1, -14], [2.4, 0]], 'ohrR.rot': [[0, 0], [0.3, -14], [1.2, -8], [1.3, -14], [2.1, -14], [2.4, 0]],
+      'schwanz.rot': [[0, 0], [0.5, 14], [2.0, 14], [2.4, 0]],
+    },
+  },
+  verwirrt: {
+    name: 'verwirrt', dauer: 2.2, beschreibung: 'verwirrt: Kopf hin und her, ein Ohr schief',
+    spuren: {
+      'kopf.rot': [[0, 0], [0.4, 12], [1.0, 12], [1.4, -6], [1.8, 8], [2.2, 0]], 'nachdenken': [[0, 0], [0.4, 0.5], [1.8, 0.5], [2.2, 0]],
+      'staunen': [[0, 0], [0.4, 0.25], [1.8, 0.25], [2.2, 0]], 'ohrL.rot': [[0, 0], [0.4, 14], [1.8, 14], [2.2, 0]], 'ohrR.rot': [[0, 0], [0.4, -10], [1.8, -10], [2.2, 0]],
+      'armL.rot': [[0, 0], [0.5, 25], [1.7, 25], [2.2, 0]],
+    },
+  },
+  frust: {
+    name: 'frust', dauer: 2.0, beschreibung: 'frustriert: seufzt, Ohren angelegt',
+    spuren: {
+      'wut': [[0, 0], [0.3, 0.45], [1.6, 0.45], [2.0, 0]], 'koerper.sy': [[0, 0], [0.4, 0.03], [1.0, -0.03], [2.0, 0]], 'kopf.y': [[0, 0], [1.0, 4], [2.0, 0]],
+      'ohrL.rot': [[0, 0], [0.3, 20], [1.7, 20], [2.0, 0]], 'ohrR.rot': [[0, 0], [0.3, 20], [1.7, 20], [2.0, 0]], 'schwanz.rot': [[0, 0], [0.3, 18], [0.6, -8], [1.0, 14], [2.0, 0]],
+      'armL.rot': [[0, 0], [0.5, -20], [1.6, -20], [2.0, 0]],
+    },
+  },
+  zufrieden: {
+    name: 'zufrieden', dauer: 2.0, beschreibung: 'zufrieden: lächelt, Augen halb zu, Schweif wedelt sanft',
+    spuren: {
+      'freude': [[0, 0], [0.3, 0.6], [1.7, 0.6], [2.0, 0]], 'augen': [[0, 0], [0.3, 0.3], [1.7, 0.3], [2.0, 0]], 'kopf.y': [[0, 0], [0.5, 2], [0.8, 0], [2.0, 0]],
+      'schwanz.rot': [[0, 0], ...schwing(1.6, 4, 8, -4).map(([t, v]) => [t + 0.2, v] as [number, number]), [2.0, 0]], 'ohrL.rot': [[0, 0], [0.4, 4], [1.7, 4], [2.0, 0]], 'ohrR.rot': [[0, 0], [0.4, 4], [1.7, 4], [2.0, 0]],
+    },
+  },
+  begeistert: {
+    name: 'begeistert', dauer: 1.6, beschreibung: 'begeistert: hüpft, Arme hoch, Schweif wedelt',
+    spuren: {
+      'figur.y': [[0, 0], [0.1, 4], [0.3, -16], [0.5, 0], [0.65, -8], [0.85, 0]], 'armL.rot': [[0, 0], [0.25, 120], [1.2, 120], [1.6, 0]],
+      'freude': [[0, 0], [0.2, 1], [1.3, 1], [1.6, 0]], 'mund': [[0, 0], [0.2, 0.5], [1.2, 0.5], [1.6, 0]],
+      'ohrL.rot': [[0, 0], [0.2, -15], [1.3, -15], [1.6, 0]], 'ohrR.rot': [[0, 0], [0.2, -15], [1.3, -15], [1.6, 0]],
+      'schwanz.rot': [[0, 0], ...schwing(1.3, 10, 22, -10).map(([t, v]) => [t + 0.1, v] as [number, number]), [1.6, 0]],
+    },
+  },
+  unsicher: {
+    name: 'unsicher', dauer: 2.2, beschreibung: 'unsicher: Pfote zur Brust, Blick weg, Ohren halb zurück',
+    spuren: {
+      'armL.rot': [[0, 0], [0.4, -28], [1.8, -28], [2.2, 0]], 'trauer': [[0, 0], [0.4, 0.3], [1.8, 0.3], [2.2, 0]], 'blickX': [[0, 0], [0.4, 0.7], [1.0, 0.7], [1.3, -0.2], [1.8, 0.6], [2.2, 0]],
+      'kopf.rot': [[0, 0], [0.4, 5], [1.8, 5], [2.2, 0]], 'ohrL.rot': [[0, 0], [0.4, 10], [1.8, 10], [2.2, 0]], 'ohrR.rot': [[0, 0], [0.4, 10], [1.8, 10], [2.2, 0]],
+      'schwanz.rot': [[0, 0], [0.5, -8], [1.8, -8], [2.2, 0]],
+    },
+  },
+  enttaeuscht: {
+    name: 'enttaeuscht', dauer: 2.4, beschreibung: 'enttäuscht: Kopf hängt, Ohren und Schweif hängen',
+    spuren: {
+      'trauer': [[0, 0], [0.4, 0.75], [2.0, 0.75], [2.4, 0]], 'kopf.y': [[0, 0], [0.5, 7], [2.0, 7], [2.4, 0]], 'kopf.rot': [[0, 0], [0.5, 7], [2.0, 7], [2.4, 0]],
+      'ohrL.rot': [[0, 0], [0.4, 24], [2.0, 24], [2.4, 0]], 'ohrR.rot': [[0, 0], [0.4, 24], [2.0, 24], [2.4, 0]], 'schwanz.rot': [[0, 0], [0.5, -20], [2.0, -20], [2.4, 0]],
+      'koerper.sy': [[0, 0], [0.5, -0.03], [2.0, -0.03], [2.4, 0]], 'armL.rot': [[0, 0], [0.5, -6], [2.0, -6], [2.4, 0]],
+    },
+  },
   ueberlegen: {
     name: 'ueberlegen', dauer: 2.0, beschreibung: 'überlegt kurz, Blick nach oben',
     spuren: { 'kopf.rot': [[0, 0], [0.4, 9], [1.6, 9], [2.0, 0]], 'kopf.y': [[0, 0], [0.4, -3], [1.6, -3], [2.0, 0]], 'blickX': [[0, 0], [0.4, 0.7], [1.6, 0.7], [2.0, 0]], 'nachdenken': [[0, 0], [0.4, 0.8], [1.6, 0.8], [2.0, 0]] },
@@ -155,12 +291,22 @@ export function emotionsClip(emotion: string, staerke: number, dauer: number): C
   const d = Math.max(0.8, dauer), s = Math.min(1, staerke);
   const huelle = (wert: number): [number, number][] => [[0, 0], [0.25, wert], [d - 0.3, wert], [d, 0]];
   const spuren: Clip['spuren'] = {};
-  if (emotion === 'freude') { spuren['freude'] = huelle(s); spuren['schwanz.rot'] = huelle(8 * s); spuren['kopf.rot'] = huelle(-3 * s); }
-  if (emotion === 'trauer') { spuren['trauer'] = huelle(s); spuren['kopf.y'] = huelle(5 * s); spuren['kopf.rot'] = huelle(6 * s); }
-  if (emotion === 'wut') { spuren['wut'] = huelle(s); spuren['koerper.rot'] = huelle(-2 * s); spuren['kopf.y'] = huelle(2 * s); }
-  if (emotion === 'staunen') { spuren['staunen'] = huelle(s); spuren['kopf.y'] = huelle(-3 * s); spuren['mund'] = huelle(0.35 * s); }
-  if (emotion === 'nachdenken') { spuren['nachdenken'] = huelle(0.8 * s); spuren['blickX'] = huelle(0.6 * s); }
+  // Schweif-Modi je Gefühl: wedeln (Freude), hängend (Trauer), steif aufgestellt (Wut); Ohren dazu
+  const wedeln = (weite: number): [number, number][] => [[0, 0], ...Array.from({ length: Math.max(2, Math.floor((d - 0.4) / 0.32)) }, (_, i): [number, number] => [0.2 + i * 0.32, i % 2 ? -weite * 0.4 : weite]), [d, 0]];
+  if (emotion === 'freude') { spuren['freude'] = huelle(s); spuren['schwanz.rot'] = wedeln(16 * s); spuren['kopf.rot'] = huelle(-3 * s); spuren['ohrL.rot'] = huelle(-6 * s); spuren['ohrR.rot'] = huelle(-6 * s); }
+  if (emotion === 'trauer') { spuren['trauer'] = huelle(s); spuren['kopf.y'] = huelle(5 * s); spuren['kopf.rot'] = huelle(6 * s); spuren['schwanz.rot'] = huelle(-16 * s); spuren['ohrL.rot'] = huelle(20 * s); spuren['ohrR.rot'] = huelle(20 * s); }
+  if (emotion === 'wut') { spuren['wut'] = huelle(s); spuren['koerper.rot'] = huelle(-2 * s); spuren['kopf.y'] = huelle(2 * s); spuren['schwanz.rot'] = huelle(20 * s); spuren['ohrL.rot'] = huelle(16 * s); spuren['ohrR.rot'] = huelle(16 * s); }
+  if (emotion === 'staunen') { spuren['staunen'] = huelle(s); spuren['kopf.y'] = huelle(-3 * s); spuren['mund'] = huelle(0.35 * s); spuren['ohrL.rot'] = huelle(-14 * s); spuren['ohrR.rot'] = huelle(-14 * s); }
+  if (emotion === 'nachdenken') { spuren['nachdenken'] = huelle(0.8 * s); spuren['blickX'] = huelle(0.6 * s); spuren['ohrR.rot'] = huelle(6 * s); }
   return { name: `emotion-${emotion}`, dauer: d, spuren };
+}
+
+/** Vorrang einer Stimmungs-Schleife: Hochheben/Fallen ist kritisch, Sprechen vor Arbeit vor Gefühl. */
+export function prioFuerStimmung(clip: string): number {
+  if (clip === 'zappeln' || clip === 'fallen') return PRIO.kritisch;
+  if (clip === 'sprechen') return PRIO.sprechen;
+  if (clip === 'arbeiten') return PRIO.taetigkeit;
+  return PRIO.emotion;
 }
 
 /** Welche Bewegung gehört zu welcher Stimmung? (dauerhaft, solange die Stimmung gilt) */

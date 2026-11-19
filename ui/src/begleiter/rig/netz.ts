@@ -29,12 +29,13 @@ export function lokal([px, py]: Punkt, grad: number, dx = 0, dy = 0, sy = 1): Af
 
 // ---------- Knochen ----------
 
-export const KNOCHEN = ['figur', 'huefte', 'brust', 'kopf', 'haarL', 'haarR', 'haarOben', 'oberarm', 'unterarm', 'beinL', 'beinR', 'schweif0', 'schweif1', 'schweif2', 'schweif3'] as const;
+export const KNOCHEN = ['figur', 'huefte', 'brust', 'kopf', 'haarL', 'haarR', 'haarOben', 'oberarm', 'unterarm', 'beinL', 'beinR', 'schweif0', 'schweif1', 'schweif2', 'schweif3', 'ohrL', 'ohrR'] as const;
 export type KnochenName = (typeof KNOCHEN)[number];
 export const ELTERN: Record<KnochenName, KnochenName | null> = {
   figur: null, huefte: 'figur', brust: 'huefte', kopf: 'brust', haarL: 'kopf', haarR: 'kopf', haarOben: 'kopf',
   oberarm: 'brust', unterarm: 'oberarm', beinL: 'figur', beinR: 'figur',
   schweif0: 'huefte', schweif1: 'schweif0', schweif2: 'schweif1', schweif3: 'schweif2',
+  ohrL: 'kopf', ohrR: 'kopf',
 };
 const INDEX = Object.fromEntries(KNOCHEN.map((k, i) => [k, i])) as Record<KnochenName, number>;
 export const knochenIndex = (k: KnochenName) => INDEX[k];
@@ -67,6 +68,8 @@ export interface NetzProfil {
   /** Schweif als eigene Ebene hinter dem Körper: Umriss, Achse von der Wurzel zur Spitze (5 Punkte); links von
    *  `behaltenX` bleibt die Wurzel zusätzlich im Körper */
   schweif: { umriss: Punkt[]; achse: [Punkt, Punkt, Punkt, Punkt, Punkt]; behaltenX: number };
+  /** Ohren (0.18): Umrisse; sie drehen sich um ihren Drehpunkt (Ohransatz) – ohne Angabe bleiben sie am Kopf */
+  ohren?: { L: Punkt[]; R: Punkt[] };
 }
 
 /** Welt-Matrizen aller Knochen (Reihenfolge wie KNOCHEN); Ruhe = Einheit. */
@@ -83,9 +86,10 @@ export function weltMatrizen(np: NetzProfil, lagen: Lagen): Affin[] {
 
 // ---------- Bewegung: Pose → Knochen (mit Federn für Nachschwingen) ----------
 
-export interface NetzFedern { haarL: Feder; haarR: Feder; haarOben: Feder; unterarm: Feder; schweif: Feder[] }
+export interface NetzFedern { haarL: Feder; haarR: Feder; haarOben: Feder; unterarm: Feder; schweif: Feder[]; ohrL: Feder; ohrR: Feder }
 export const neueFedern = (): NetzFedern => ({
   haarL: { wert: 0, tempo: 0 }, haarR: { wert: 0, tempo: 0 }, haarOben: { wert: 0, tempo: 0 }, unterarm: { wert: 0, tempo: 0 },
+  ohrL: { wert: 0, tempo: 0 }, ohrR: { wert: 0, tempo: 0 },
   schweif: [0, 1, 2, 3].map(() => ({ wert: 0, tempo: 0 })),
 });
 
@@ -127,7 +131,18 @@ export function lagenAusPose(p: Pose, f: NetzFedern, schwanz: number, zeit: numb
     return f.schweif[i].wert;
   });
 
+  // Ohren: Haltung aus der Pose (angelegt/aufgestellt), dazu leichtes Nachschwingen bei Kopfbewegungen (steifer als Haare)
+  const ohr = (feder: Feder, ziel: number, phase: number): [Feder, number] => {
+    if (still) return [{ wert: kopfWelt, tempo: 0 }, ziel];
+    const n = federSchritt(feder, kopfWelt, dt, 70, 7);
+    return [n, ziel + (n.wert - kopfWelt) * 0.5 + Math.sin(zeit * 0.9 + phase) * 0.6];
+  };
+  const [oL, ohrL] = ohr(f.ohrL, -p['ohrL.rot'], 0.4);
+  const [oR, ohrR] = ohr(f.ohrR, p['ohrR.rot'], 2.2);
+  f.ohrL = oL; f.ohrR = oR;
+
   return {
+    ohrL: { rot: ohrL }, ohrR: { rot: ohrR },
     figur: { rot: 0, dx: p['figur.x'], dy: p['figur.y'] },
     huefte: { rot: hueftRot },
     // Atmen: Brust hebt und weitet sich von der Taille aus (Kopf und Schultern gehen mit)
@@ -253,8 +268,12 @@ export function gewichte(ebene: Ebene, p: Punkt, np: NetzProfil): [KnochenName, 
       const haar = glatt(np.haar[0], np.haar[1], d);
       const ux = d ? dx / d : 0, uy = d ? dy / d : 0;
       const oben = Math.max(0, -uy) ** 2, links = Math.max(0, -ux) ** 2, rechts = Math.max(0, ux) ** 2, summe = oben + links + rechts || 1;
-      add('kopf', kopf * (1 - haar));
-      add('haarOben', (kopf * haar * oben) / summe); add('haarL', (kopf * haar * links) / summe); add('haarR', (kopf * haar * rechts) / summe);
+      // Ohren: innerhalb ihres Umrisses folgen sie dem Ohr-Knochen (weicher Rand), der Rest wie bisher
+      const oL = np.ohren ? weichImPolygon(p, np.ohren.L, r * 0.6) : 0, oR = np.ohren ? weichImPolygon(p, np.ohren.R, r * 0.6) : 0;
+      const ohrAnteil = Math.min(1, oL + oR), sonst = 1 - ohrAnteil;
+      add('ohrL', kopf * oL); add('ohrR', kopf * oR);
+      add('kopf', kopf * (1 - haar) * sonst);
+      add('haarOben', (kopf * haar * oben * sonst) / summe); add('haarL', (kopf * haar * links * sonst) / summe); add('haarR', (kopf * haar * rechts * sonst) / summe);
     }
     add('beinL', bL); add('beinR', bR);
     const huefte = glatt(np.taille[0], np.taille[1], p[1]);

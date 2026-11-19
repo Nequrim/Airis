@@ -6,6 +6,8 @@ export const KANAELE = [
   'armL.rot', 'armR.rot', 'beinL.y', 'beinR.y', 'beinL.rot', 'beinR.rot', 'schwanz.rot', 'mund', 'augen',
   // Mimik (0–1) und Blickrichtung (-1 links … 1 rechts)
   'freude', 'trauer', 'wut', 'staunen', 'nachdenken', 'blickX',
+  // Ohren (0.18): positiv = angelegt (nach außen/hinten), negativ = aufgestellt (nach vorn/innen)
+  'ohrL.rot', 'ohrR.rot',
 ] as const;
 export type Kanal = (typeof KANAELE)[number];
 export type Pose = Record<Kanal, number>;
@@ -19,6 +21,7 @@ export const GRENZEN: Record<Kanal, [number, number]> = {
   'beinL.y': [-24, 4], 'beinR.y': [-24, 4], 'beinL.rot': [-20, 20], 'beinR.rot': [-20, 20],
   'schwanz.rot': [-35, 35], 'mund': [0, 1], 'augen': [0, 1],
   'freude': [0, 1], 'trauer': [0, 1], 'wut': [0, 1], 'staunen': [0, 1], 'nachdenken': [0, 1], 'blickX': [-1, 1],
+  'ohrL.rot': [-15, 30], 'ohrR.rot': [-15, 30],
 };
 
 export const ruhePose = (): Pose => Object.fromEntries(KANAELE.map((k) => [k, 0])) as Pose;
@@ -27,7 +30,8 @@ const klemme = (k: Kanal, v: number) => Math.min(GRENZEN[k][1], Math.max(GRENZEN
 // ---------- Clips ----------
 
 export type Spur = [zeit: number, wert: number][];
-export interface Clip { name: string; dauer: number; schleife?: boolean; spuren: Partial<Record<Kanal, Spur>>; beschreibung?: string }
+export interface Clip { name: string; dauer: number; schleife?: boolean; spuren: Partial<Record<Kanal, Spur>>; beschreibung?: string;
+  /** Endet in einer Haltung statt in Ruhe: danach läuft diese Schleife weiter (z. B. hinsetzen → sitzen) */ uebergang?: string }
 
 /** Weiche Übergänge zwischen Keyframes (smoothstep). */
 export function wertBei(spur: Spur, t: number): number {

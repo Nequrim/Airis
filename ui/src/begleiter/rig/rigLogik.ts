@@ -9,7 +9,32 @@ import { GRENZEN, KANAELE, ruhePose, type Clip, type Kanal, type Pose, type Spur
 export { GRENZEN, KANAELE, ruhePose, clipPruefen, wertBei, type Clip, type Kanal, type Pose, type Spur } from '../../../../agent-host/src/figurLogik';
 const klemme = (k: Kanal, v: number) => Math.min(GRENZEN[k][1], Math.max(GRENZEN[k][0], v));
 
-export interface Schicht { clip: Clip; start: number; gewicht: number; /** Einblenden/Ausblenden in s */ blende: number; ende?: number }
+export interface Schicht { clip: Clip; start: number; gewicht: number; /** Einblenden/Ausblenden in s */ blende: number; ende?: number;
+  /** Vorrang (kleiner = wichtiger, siehe PRIO). Ohne Angabe: Hintergrund. */ prio?: number }
+
+// ---------- Vorrang je Körperbereich (0.18) ----------
+/** Kleiner = wichtiger. Eine wichtigere Schicht besetzt nur die Körperbereiche, die sie bewegt – der Rest mischt weiter. */
+export const PRIO = { kritisch: 1, unterbrechung: 2, sprechen: 3, taetigkeit: 4, emotion: 5, hintergrund: 6, leerlauf: 7 } as const;
+export type Bereich = 'koerper' | 'kopf' | 'augen' | 'mund' | 'mimik' | 'arme' | 'beine' | 'schweif' | 'ohren';
+export const BEREICH: Record<Kanal, Bereich> = {
+  'figur.x': 'koerper', 'figur.y': 'koerper', 'koerper.rot': 'koerper', 'koerper.sy': 'koerper',
+  'kopf.rot': 'kopf', 'kopf.x': 'kopf', 'kopf.y': 'kopf',
+  'armL.rot': 'arme', 'armR.rot': 'arme', 'beinL.y': 'beine', 'beinR.y': 'beine', 'beinL.rot': 'beine', 'beinR.rot': 'beine',
+  'schwanz.rot': 'schweif', 'mund': 'mund', 'augen': 'augen', 'blickX': 'augen',
+  'freude': 'mimik', 'trauer': 'mimik', 'wut': 'mimik', 'staunen': 'mimik', 'nachdenken': 'mimik',
+  'ohrL.rot': 'ohren', 'ohrR.rot': 'ohren',
+};
+
+/**
+ * Ganzkörper-Haltungen schließen sich aus (man kann nicht zugleich laufen und sitzen): Startet eine davon,
+ * blenden die anderen weich aus. Gibt die (geänderte) Liste zurück.
+ */
+export const HALTUNGEN = ['laufen', 'hinsetzen', 'sitzen', 'aufstehen', 'einschlafen', 'schlafen', 'aufwachen', 'springen', 'tanzen'];
+export function ausschliessen(schichten: Schicht[], neu: Schicht, jetzt: number): Schicht[] {
+  if (!HALTUNGEN.includes(neu.clip.name)) return schichten;
+  for (const s of schichten) if (s !== neu && HALTUNGEN.includes(s.clip.name) && (s.ende ?? Infinity) > jetzt + s.blende) s.ende = jetzt + s.blende;
+  return schichten;
+}
 
 /** Gewicht einer Schicht zur Zeit `jetzt` (weich ein- und ausgeblendet). 0 = vorbei. */
 export function schichtGewicht(s: Schicht, jetzt: number): number {
@@ -25,11 +50,24 @@ export function schichtGewicht(s: Schicht, jetzt: number): number {
 /** Schichten auf eine Grundpose addieren und auf die Grenzen klemmen. */
 export function mische(basis: Pose, schichten: Schicht[], jetzt: number): Pose {
   const p = { ...basis };
-  for (const s of schichten) {
-    const g = schichtGewicht(s, jetzt);
-    if (!g) continue;
-    const t = s.clip.schleife ? (jetzt - s.start) % s.clip.dauer : jetzt - s.start;
-    for (const [k, spur] of Object.entries(s.clip.spuren) as [Kanal, Spur][]) p[k] += wertBei(spur, t) * g;
+  // Nach Vorrang: was eine wichtigere Schicht in einem Bereich schon belegt (0–1, weich mit ihrem Gewicht), bleibt
+  // den unwichtigeren verwehrt. Gleicher Vorrang addiert sich wie früher.
+  const belegt: Partial<Record<Bereich, number>> = {};
+  const sortiert = [...schichten].sort((a, b) => (a.prio ?? PRIO.hintergrund) - (b.prio ?? PRIO.hintergrund));
+  for (let i = 0; i < sortiert.length;) {
+    const prio = sortiert[i].prio ?? PRIO.hintergrund;
+    const stufe: Partial<Record<Bereich, number>> = {};
+    for (; i < sortiert.length && (sortiert[i].prio ?? PRIO.hintergrund) === prio; i++) {
+      const s = sortiert[i], g = schichtGewicht(s, jetzt);
+      if (!g) continue;
+      const t = s.clip.schleife ? (jetzt - s.start) % s.clip.dauer : jetzt - s.start;
+      for (const [k, spur] of Object.entries(s.clip.spuren) as [Kanal, Spur][]) {
+        const b = BEREICH[k];
+        p[k] += wertBei(spur, t) * g * (1 - (belegt[b] ?? 0));
+        stufe[b] = Math.max(stufe[b] ?? 0, g);
+      }
+    }
+    for (const [b, g] of Object.entries(stufe) as [Bereich, number][]) belegt[b] = 1 - (1 - (belegt[b] ?? 0)) * (1 - g);
   }
   for (const k of KANAELE) p[k] = klemme(k, p[k]);
   return p;

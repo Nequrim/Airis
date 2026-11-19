@@ -4,9 +4,9 @@
 // Animation aus Cyber-Fragmenten.
 import { useEffect, useRef } from 'react';
 import type { Stimmung } from '../begleiterLogik';
-import { blinzelWert, federSchritt, grundPose, GRENZEN, mische, mundGlaetten, naechstesBlinzeln, type Clip, type Feder, type Pose, type Schicht } from './rigLogik';
+import { ausschliessen, blinzelWert, federSchritt, grundPose, GRENZEN, mische, mundGlaetten, naechstesBlinzeln, PRIO, type Clip, type Feder, type Pose, type Schicht } from './rigLogik';
 import { formGlaetten, FORMEN, type MundForm } from '../../lib/visemeLogik';
-import { CLIPS, clipFuerStimmung, emotionsClip, GESTEN_CLIP, waehleVerhalten } from './clips';
+import { CLIPS, clipFuerStimmung, emotionsClip, GESTEN_CLIP, waehleVerhalten, prioFuerStimmung } from './clips';
 import { PROFILE, type GesichtsMeta, type Profil, type ProfilTeil } from './profile';
 import { DAUER as ERSCHEINEN_DAUER, fragmentBei, materialisierenBei, verschwindenZeit, zielpunkt, type FragmentQuelle, type Rahmen } from './erscheinen';
 import { redePlan } from './sprachGesten';
@@ -102,11 +102,18 @@ export function RigFigur(p: RigProps) {
     return () => { weg = true; bilder.current.netz?.freigeben(); };
   }, [profil]);
 
-  const starte = (name: string, jetzt: number, dauerhaft = false, clip?: Clip): Schicht | null => {
+  const starte = (name: string, jetzt: number, dauerhaft = false, clip?: Clip, prio: number = PRIO.hintergrund): Schicht | null => {
     const c = clip ?? CLIPS[name] ?? props.current.eigene?.[name];
     if (!c) return null;
-    zustand.current.letzteBewegung = jetzt;
-    return { clip: c, start: jetzt, gewicht: 1, blende: 0.25, ...(dauerhaft && !c.schleife ? { ende: Infinity } : {}) };
+    const z = zustand.current;
+    z.letzteBewegung = jetzt;
+    const s: Schicht = { clip: c, start: jetzt, gewicht: 1, blende: 0.25, prio, ...(dauerhaft && !c.schleife ? { ende: Infinity } : {}) };
+    // Ganzkörper-Haltungen schließen sich aus (z. B. laufen ↔ sitzen): die alte blendet weich aus
+    ausschliessen([...z.schichten, ...(z.stimmungsSchicht ? [z.stimmungsSchicht] : []), ...(z.taetigkeitSchicht ? [z.taetigkeitSchicht] : [])], s, jetzt);
+    // Übergang in eine Haltung (hinsetzen → sitzen): die Schleife übernimmt nahtlos, bis eine andere Haltung kommt
+    const folge = c.uebergang ? CLIPS[c.uebergang] : undefined;
+    if (folge) z.schichten.push({ clip: folge, start: jetzt + c.dauer - 0.25, gewicht: 1, blende: 0.25, prio });
+    return s;
   };
 
   // Stimmung → dauerhafte Bewegung (weich überblenden)
@@ -119,14 +126,15 @@ export function RigFigur(p: RigProps) {
     if (z.taetigkeitSchicht && (name === 'arbeiten' || name === 'sprechen')) return;
     // Beim Sprechen übernimmt die Rede-Zeitleiste die Gesten
     if (name && !(name === 'sprechen' && props.current.rede)) {
-      const s = starte(name, jetzt, true);
+      const s = starte(name, jetzt, true, undefined, prioFuerStimmung(name));
       if (s) { if (s.clip.schleife) z.stimmungsSchicht = s; else z.schichten.push(s); }
     }
   }, [p.stimmung]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (!p.aktion) return;
-    const s = starte(p.aktion.name, performance.now() / 1000);
+    // Aktionen kommen vom Menschen bzw. aus dem Dialog (nicken beim Unterbrechen …) – Vorrang vor Arbeit und Leerlauf
+    const s = starte(p.aktion.name, performance.now() / 1000, false, undefined, PRIO.unterbrechung);
     // Einmalige Aktion mit einem Schleifen-Clip (z. B. „tippen“): nach 4 s ausblenden statt endlos
     if (s?.clip.schleife) s.ende = s.start + Math.max(4, s.clip.dauer);
     if (s) zustand.current.schichten.push(s);
@@ -139,7 +147,8 @@ export function RigFigur(p: RigProps) {
     if (z.taetigkeitSchicht) { z.taetigkeitSchicht.ende = jetzt + 0.35; z.schichten.push(z.taetigkeitSchicht); z.taetigkeitSchicht = null; }
     const c = p.taetigkeit ? CLIPS[p.taetigkeit] ?? props.current.eigene?.[p.taetigkeit] : null;
     if (c) {
-      z.taetigkeitSchicht = { clip: c.schleife ? c : { ...c, schleife: true }, start: jetzt, gewicht: 1, blende: 0.35 };
+      z.taetigkeitSchicht = { clip: c.schleife ? c : { ...c, schleife: true }, start: jetzt, gewicht: 1, blende: 0.35, prio: PRIO.taetigkeit };
+      ausschliessen(z.schichten, z.taetigkeitSchicht, jetzt);
       z.letzteBewegung = jetzt;
       // die Stimmungs-Schleife (z. B. „arbeiten“) weicht der Tätigkeit
       if (z.stimmungsSchicht) { z.stimmungsSchicht.ende = jetzt + 0.35; z.schichten.push(z.stimmungsSchicht); z.stimmungsSchicht = null; }
@@ -152,8 +161,8 @@ export function RigFigur(p: RigProps) {
     const jetzt = performance.now() / 1000;
     for (const teil of redePlan(p.rede.text)) {
       const em = emotionsClip(teil.emotion, teil.staerke, teil.dauer);
-      if (em) { const s = starte(em.name, jetzt + teil.start, false, em); if (s) zustand.current.schichten.push(s); }
-      if (teil.geste) { const s = starte(GESTEN_CLIP[teil.geste], jetzt + teil.start + 0.1); if (s) zustand.current.schichten.push(s); }
+      if (em) { const s = starte(em.name, jetzt + teil.start, false, em, PRIO.emotion); if (s) zustand.current.schichten.push(s); }
+      if (teil.geste) { const s = starte(GESTEN_CLIP[teil.geste], jetzt + teil.start + 0.1, false, undefined, PRIO.sprechen); if (s) zustand.current.schichten.push(s); }
     }
   }, [p.rede?.nr]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -205,7 +214,7 @@ export function RigFigur(p: RigProps) {
           stimmung: pr.stimmung, seitBewegung: jetzt - z.letzteBewegung, nutzerWeg, nutzerZurueck: zurueck, musik: !!pr.musik,
           mausNah: !!blickFrisch, stunde: new Date().getHours(), eigeneClips: Object.keys(pr.eigene ?? {}), seitErfunden: jetzt - z.letztesErfinden,
         }, Math.random());
-        if (e?.art === 'clip') { const s = starte(e.name, jetzt); if (s) z.schichten.push(s); }
+        if (e?.art === 'clip') { const s = starte(e.name, jetzt, false, undefined, PRIO.leerlauf); if (s) z.schichten.push(s); }
         else if (e?.art === 'erfinden') { z.letztesErfinden = jetzt; z.letzteBewegung = jetzt; pr.erfinden?.(); }
       }
 

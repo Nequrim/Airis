@@ -86,3 +86,64 @@ Vorher bewegte sich der Mund nur nach der Lautstärke: eine Ellipse, die größe
 **Grenzen:**
 - Keine echten Phonem-Zeitstempel. Wie sicher die Formen sind, hängt am Klang. O ist die schwächste Klasse.
 - Im echten Figurenfenster mit laufender Stimme noch nicht gesehen: die GPU war während des Tests durch die laufende AIRIS-App belegt.
+
+## Paket 3 – Animations-Engine: Vorrang, Körperbereiche, Ohren, neue Bewegungen ✅
+
+**Vorrang je Körperbereich** (`rigLogik.ts` → `mische`, `PRIO`, `BEREICH`):
+- Jede Schicht hat einen Vorrang:
+
+  | Vorrang | Schicht |
+  |---|---|
+  | 1 | kritisch (Hochheben/Fallen) |
+  | 2 | Unterbrechung/Aktion |
+  | 3 | Sprechen |
+  | 4 | Tätigkeit |
+  | 5 | Gefühl |
+  | 6 | Hintergrund |
+  | 7 | Leerlauf |
+
+- Die 24 Kanäle gehören zu 9 Bereichen: Körper, Kopf, Augen, Mund, Mimik, Arme, Beine, Schweif, Ohren.
+- Eine wichtigere Schicht besetzt nur die Bereiche, die sie wirklich bewegt, und zwar weich mit ihrem Blend-Gewicht.
+  - Beispiel: Tippen hält Kopf und Arme, während Schweif und Ohren frei für Gefühle und Leerlauf bleiben.
+  - Leerlauf überschreibt damit nie eine Arbeitsbewegung.
+- Gleicher Vorrang addiert sich wie bisher (rückwärtskompatibel, auch für selbst erfundene Bewegungen).
+- Die bisherige Sonderregel (Tätigkeit ersetzt die Stimmung „arbeiten“/„sprechen“) bleibt.
+
+**Ausschluss:**
+- Ganzkörper-Haltungen schließen sich gegenseitig aus (`HALTUNGEN`, `ausschliessen`): laufen, hinsetzen, sitzen, aufstehen, einschlafen, schlafen, aufwachen, springen, tanzen.
+- Startet eine davon, blendet die andere weich aus.
+
+**Übergänge in Haltungen:**
+- `Clip.uebergang`: Nach „hinsetzen“ läuft „sitzen“ als Schleife weiter, nach „einschlafen“ läuft „schlafen“.
+- Der Test prüft, dass das Ende des Übergangs exakt dem Anfang der Schleife entspricht. Er fand dabei zwei kleine Sprünge, die behoben sind.
+
+**Ohren als eigene Knochen** (`ohrL`/`ohrR`, Kinder des Kopfes):
+- Die Umrisse sind am Bild gemessen, das Originalbild bleibt unverändert.
+- Neue Kanäle `ohrL.rot`/`ohrR.rot`: positiv = angelegt, negativ = aufgestellt.
+- Eine eigene Feder sorgt für leichtes Nachschwingen bei Kopfbewegungen.
+
+**Neue Bewegungen** (`clips.ts`, eine Tabelle; neue Bewegung = neuer Eintrag):
+- **Haltungen:** hinsetzen, sitzen, aufstehen, einschlafen, schlafen (Ohr zuckt im Schlaf), aufwachen (blinzeln, strecken), springen (ausholen, abheben, weich landen).
+- **Kommunikation:** begruessen, verabschieden, ohrZucken.
+- **Gefühle als ganze Haltung:** neugier, verwirrt, frust, zufrieden, begeistert, unsicher, enttaeuscht.
+- **Schweif-Modi je Gefühl** in `emotionsClip`: Freude wedelt, Trauer hängt, Wut aufgestellt. Ohren passen sich an.
+- Bestehende Bewegungen bekamen Ohren: hoeren (gespitzt), erschrecken (hoch).
+
+**Getestet:**
+- vitest: `animation.test.ts` (11 Tests) und der erweiterte `figurRig.test.ts`. Gesamt 479/479, beide Typprüfungen grün.
+  - Leerlauf vs. Tippen.
+  - Weiche Übernahme beim Einblenden.
+  - Ausschluss laufen/sitzen.
+  - Ohr-Gewichte: Ohren ja, Auge und Brust nein.
+  - Ohren-Richtung.
+  - Wedeln und Hängen.
+  - Vollständige Bibliothek.
+- Vorschau (temporäre Seite, danach gelöscht):
+  - sitzen und schlafen sichtbar.
+  - Ohren bei Neugier aufgestellt, bei Enttäuschung deutlich angelegt, in Ruhe normal.
+  - Keine Risse im Netz.
+  - Zeichenzeit unverändert ≈ 0,09 ms je Bild.
+
+**Grenzen:**
+- Die neuen Haltungen und Gefühle sind da, aber noch nicht an das Verhalten angeschlossen: wann sie sich hinsetzt, einschläft oder begrüßt, folgt in Paket 4.
+- Sitzen ist ein Hocken mit angewinkelten Beinen (das Bild zeigt sie stehend; echtes Sitzen von der Seite gibt das Bild nicht her).

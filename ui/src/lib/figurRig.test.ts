@@ -33,7 +33,13 @@ describe('alle eingebauten Bewegungen sind gültig und kehren in die Ruhe zurüc
     it(name, () => {
       const r = clipPruefen(c);
       expect(r.ok).toBe(true);
-      if (!c.schleife) for (const [k, spur] of Object.entries(c.spuren)) expect(spur![spur!.length - 1][1], `${name}.${k} endet nicht bei 0`).toBe(0);
+      if (c.uebergang) {
+        // Übergang in eine Haltung: endet genau dort, wo deren Schleife beginnt (kein Sprung)
+        const folge = CLIPS[c.uebergang];
+        expect(folge?.schleife, `${name} → ${c.uebergang}`).toBe(true);
+        for (const [k, spur] of Object.entries(c.spuren)) expect(spur![spur!.length - 1][1], `${name}.${k}`).toBe(folge.spuren[k as keyof typeof folge.spuren]?.[0][1] ?? 0);
+        for (const k of Object.keys(folge.spuren)) expect(c.spuren[k as keyof typeof c.spuren], `${name} fehlt ${k}`).toBeDefined();
+      } else if (!c.schleife) for (const [k, spur] of Object.entries(c.spuren)) expect(spur![spur!.length - 1][1], `${name}.${k} endet nicht bei 0`).toBe(0);
     });
   }
 });
