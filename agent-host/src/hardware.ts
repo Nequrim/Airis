@@ -167,14 +167,14 @@ export function leihe(ohneHaupt = true): { url: string; zurueck: () => void } {
  * Umgebung für sd-cli: eigene Karte bei „Verteilen“ (dann muss Ollama nicht entladen werden). Sonst alle gewählten Karten
  * (Onboard-Grafik bleibt unsichtbar) und bei mehreren Karten je Teilmodell eine eigene Karte (siehe bildVerteilung).
  */
-export function bildUmgebung(): { env: Record<string, string>; eigeneKarte: boolean; backend?: string } {
+export function bildUmgebung(): { env: Record<string, string>; eigeneKarte: boolean; backend?: string; nvidia: boolean } {
   const p = plan();
-  if (p.bildKarte != null) return { env: sichtbareKarten([p.bildKarte]), eigeneKarte: true };
+  const istNvidia = (k: number[]) => { const h = herstellerVon(k); return h.length > 0 && h.every((x) => x === 'nvidia'); };
+  if (p.bildKarte != null) return { env: sichtbareKarten([p.bildKarte]), eigeneKarte: true, nvidia: istNvidia([p.bildKarte]) };
   const karten = p.hauptKarten;
-  if (!karten.length || (karten.length === 1 && !LINUX)) return { env: {}, eigeneKarte: false };
-  const hersteller = herstellerVon(karten);
-  const nvidia = hersteller.length > 0 && hersteller.every((h) => h === 'nvidia');
-  return { env: sichtbareKarten(karten), eigeneKarte: false, backend: bildVerteilung(karten.length, nvidia) ?? undefined };
+  const nvidia = istNvidia(karten.length ? karten : (hardware()?.gpus ?? []).map((g) => g.index));
+  if (!karten.length || (karten.length === 1 && !LINUX)) return { env: {}, eigeneKarte: false, nvidia };
+  return { env: sichtbareKarten(karten), eigeneKarte: false, backend: bildVerteilung(karten.length, nvidia) ?? undefined, nvidia };
 }
 
 /** Beim Start: gespeicherte Einstellung anwenden (Helfer starten), Scan im Hintergrund. */

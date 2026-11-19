@@ -7,6 +7,17 @@ import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { DATA_DIR } from './env.js';
+
+/** Bildschirmfoto unter Linux: grim (wlroots), cosmic-screenshot (COSMIC), gnome-screenshot (GNOME), import (X11). */
+export const BILDSCHIRMFOTO_LINUX = [
+  '(command -v grim >/dev/null && grim "$Z" 2>/dev/null)',
+  '|| (command -v cosmic-screenshot >/dev/null && V=$(ls -t "$D"/Screenshot_*.png 2>/dev/null | head -1)'
+  + ' && cosmic-screenshot --interactive=false --modal=false --notify=false -s "$D" >/dev/null 2>&1'
+  + ' && N=$(ls -t "$D"/Screenshot_*.png 2>/dev/null | head -1) && [ -n "$N" ] && [ "$N" != "$V" ] && mv "$N" "$Z")',
+  '|| (command -v gnome-screenshot >/dev/null && gnome-screenshot -f "$Z" 2>/dev/null)',
+  '|| (command -v import >/dev/null && import -window root "$Z" 2>/dev/null)',
+  '|| exit 3; [ -s "$Z" ] && echo ok',
+].join(' ');
 import { PC_AKTIONEN, type PcAktion, type PcArgs, type PcBereich } from './pcLogik.js';
 
 const WIN = process.platform === 'win32';
@@ -120,7 +131,9 @@ if (-not $ps) { "Kein laufendes Programm: $env:N"; exit }; $ps | Stop-Process; "
       const r = WIN
         ? await ps(`Add-Type -AssemblyName System.Windows.Forms, System.Drawing; $b=[System.Windows.Forms.SystemInformation]::VirtualScreen
 $bmp=New-Object System.Drawing.Bitmap $b.Width,$b.Height; $g=[System.Drawing.Graphics]::FromImage($bmp); $g.CopyFromScreen($b.Left,$b.Top,0,0,$bmp.Size); $bmp.Save($env:Z); "$($b.Width)x$($b.Height)"`, { Z: ziel })
-        : await sh('if command -v grim >/dev/null; then grim "$Z"; elif command -v gnome-screenshot >/dev/null; then gnome-screenshot -f "$Z"; elif command -v import >/dev/null; then import -window root "$Z"; else exit 3; fi && echo ok', { Z: ziel });
+        // Linux: der Reihe nach probieren, bis eins klappt – grim kann nur wlroots-Compositors (COSMIC/Pop!_OS: „compositor doesn't
+        // support wlr-screencopy“), cosmic-screenshot speichert ohne Nachfrage in einen Ordner (Name selbst gewählt → umbenennen)
+        : await sh(BILDSCHIRMFOTO_LINUX, { Z: ziel, D: dirname(ziel) });
       return existsSync(ziel) ? { ok: true, text: `Bildschirmfoto (${r.text}) – du siehst es als Bild.`, bild: ziel } : { ok: false, text: `Bildschirmfoto fehlgeschlagen: ${r.text}` };
     }
     case 'tastatur':

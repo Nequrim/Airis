@@ -22,7 +22,7 @@ import { KATALOG } from './katalog.js';
 import { skillAnleitung, skillListe } from './skilltree.js';
 import { dokumentErstellen, dokumentOrdner } from './dokumente.js';
 import { blenderAusfuehren } from './blender.js';
-import { HELFER_KURZ } from './blenderHelfer.js';
+import { dreiDHinweis, HELFER_KURZ } from './blenderHelfer.js';
 import { dokumentTyp, DOKUMENT_TYPEN } from './dokumenteLogik.js';
 import { pcAusfuehren, pcErlaubt, neueKartenId } from './pc.js';
 import { pcRisiko, pcBeschreibung, istPcAktion, PC_AKTIONEN, type PcArgs } from './pcLogik.js';
@@ -123,7 +123,7 @@ export const CHAT_WERKZEUGE = [
     titel: { type: 'string', description: 'Titel im Dokument (optional)' },
     inhalt: { type: 'string', description: 'Vollständiger Inhalt als Markdown' },
   }, ['typ', 'dateiname', 'inhalt']),
-  fn('modell_3d', `Baut oder ändert ein 3D-Modell in Blender (läuft unsichtbar, der Nutzer sieht das Modell LIVE als drehbare 3D-Ansicht). Python mit diesen Helfern: ${HELFER_KURZ} Beginne neue Modelle mit neu(); arbeite in mehreren kleinen Schritten (jeder Aufruf aktualisiert die Live-Ansicht); speichere am Ende mit speichern("name.blend"). Gespeichert wird in AIRIS/3D (im Benutzerordner).`, {
+  fn('modell_3d', `Baut oder ändert ein 3D-Modell in Blender (läuft unsichtbar, der Nutzer sieht das Modell LIVE als drehbare 3D-Ansicht). Python mit diesen Helfern: ${HELFER_KURZ} Alle Helfer sind Funktionen (kopie(obj, name, x, y, z) – nicht obj.kopie()); für Möbel gibt es fertige Einzeiler wie tisch(), stuhl(), lampe(). Beginne neue Modelle mit neu(); arbeite in mehreren kleinen Schritten (jeder Aufruf aktualisiert die Live-Ansicht); speichere am Ende mit speichern("name.blend"). Gespeichert wird in AIRIS/3D (im Benutzerordner).`, {
     skript: { type: 'string', description: 'Python-Code mit den Helfern, z. B. neu(); boden(); haus = kasten("Haus", 6, 4, 3, farbe="beige")' },
     datei: { type: 'string', description: 'Optional: vorhandene .blend in AIRIS/3D weiterbearbeiten, z. B. "haus.blend"' },
   }, ['skript']),
@@ -453,7 +453,7 @@ export async function fuehreAus(name: string, args: Record<string, any>, ctx: We
         const r = await blenderAusfuehren(String(args.skript ?? ''), datei, ordner);
         return { ok: r.ok, info: r.ok ? '🧊 3D-Modell aktualisiert (Live-Ansicht)' : '3D-Fehler', text: `${r.text}
 
-${r.ok ? 'Der Nutzer sieht das Modell jetzt live. Beschreibe kurz, was zu sehen ist, oder verbessere es mit einem weiteren Schritt.' : 'Korrigiere das Skript und versuche es erneut (nur echte Helfer/bpy-Befehle).'}` };
+${r.ok ? 'Der Nutzer sieht das Modell jetzt live. Beschreibe kurz, was zu sehen ist, oder verbessere es mit einem weiteren Schritt.' : `Korrigiere das Skript und RUFE modell_3d SOFORT erneut auf (nicht nur ankündigen). ${dreiDHinweis(String(r.text))}`}` };
       }
       case 'dauerlauf_starten': {
         const ordner = pfadVon(String(args.ordner ?? ''));

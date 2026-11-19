@@ -59,3 +59,20 @@ Das Gleiche ist in BauBot 4.1.0 eingebaut (`panel/gpuverbund.js`, Seite „GPU-V
 ## Messung
 
 Vorher/Nachher auf dem Pop!_OS-Server mit dem Skript `/root/gpu-verbund-messung.py`. Die Ergebnisse stehen in `/root/GPU-VERBUND-BENCHMARK.md`.
+
+# 0.18.1 – Korrekturen aus dem Funktionstest auf Pop!_OS (19./20.11.2026)
+
+Getestet auf 4× RX 580, i5-6500, 8 GB RAM, COSMIC/Wayland. Der Bericht liegt beim Nutzer unter `~/Downloads/AIRIS-Test-Screenshots/TESTBERICHT.md`.
+
+- **Bilder auf AMD/Intel:** Bei 1024×1024 wurde das fertige Bild ein graues Kachelmuster, obwohl die Vorschau richtig war. Die VAE-Dekodierung der RX 580 (Vulkan) geht ab ~1 Megapixel kaputt. `vaeKacheln()` (hardwareLogik) setzt jetzt bei Nicht-NVIDIA-Karten ab 512×512 `--vae-tiling`. Gemessen: mit Kacheln einwandfrei, ~10 s langsamer.
+- **Bildschirmfoto unter COSMIC:** `grim` kann nur wlroots-Compositors und meldet unter COSMIC „compositor doesn't support wlr-screencopy“. `BILDSCHIRMFOTO_LINUX` (pc.ts) probiert jetzt nacheinander grim, cosmic-screenshot, gnome-screenshot und import.
+- **3D:**
+  - Die Live-Ansicht bekam einen 404: Der Chat legt Modelle in `~/AIRIS/3D` ab, `/api/datei` erlaubte aber nur `~/AIRIS/Dokumente`. Jetzt ist der ganze AIRIS-Ordner erlaubt.
+  - Das 9B-Modell rief Helfer als Methode auf (`obj.kopie()`) und kündigte danach nur noch an, ohne das Werkzeug aufzurufen. Die Werkzeugbeschreibung und der neue `dreiDHinweis()` erklären jetzt die Funktionsform und die fertigen Möbel (`tisch()`, `stuhl()` …) und verlangen den sofortigen neuen Aufruf.
+- **Vorlesen ohne NVIDIA:** Qwen3-TTS 1.7B belegte in float32 auf dem Prozessor 5,3 GB RAM. Der Rechner lief in den Swap, und deshalb scheiterte auch eine gleichzeitige „Hey AIRIS“-Aufgabe (`ede_diagnostic`).
+  - `ttsModell()` wählt jetzt das 0.6B-Modell, wenn keine NVIDIA-Karte da ist und der RAM unter 24 GB liegt.
+  - `ttsPasstInRam()` startet die Stimme nur mit genug freiem Speicher (MemAvailable) und meldet es sonst klar.
+- „Hey AIRIS“-Aufgabe mit freiem RAM nachgestellt: erledigt (Datei mit Datum angelegt).
+- Tests: `ui/src/lib/fixes0181.test.ts`, 9 Tests.
+
+Server-Einstellungen (nicht im Repo): Die Auslagerungsdatei auf der NVMe ist abgeschaltet (nur noch zram), dazu `earlyoom`. Viel Swap-Verkehr ließ die angeschlagene 970 EVO wieder vom Bus fallen, mit Kernel-Panic.

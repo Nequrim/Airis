@@ -6,7 +6,7 @@
 // Vor jedem Bild/Video werden die Ollama-Modelle aus dem VRAM entladen, damit alles in 12 GB passt.
 import { spawn, execFile } from 'node:child_process';
 import { createWriteStream, existsSync, mkdirSync, readdirSync, renameSync, rmSync, statSync, statfsSync, writeFileSync } from 'node:fs';
-import { platzFehler, videoRamFehler } from './hardwareLogik.js';
+import { platzFehler, vaeKacheln, videoRamFehler } from './hardwareLogik.js';
 import { totalmem } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { Readable } from 'node:stream';
@@ -315,6 +315,8 @@ export async function erzeugeBild(o: { prompt: string; breite?: number; hoehe?: 
     ...(o.startbild && existsSync(o.startbild) ? ['-i', o.startbild, '--strength', String(Math.max(0.1, Math.min(0.95, o.staerke ?? 0.6)))] : []),
     // Zwischenbild nach jedem Schritt (128 px, praktisch ohne Zeitverlust) – die UI lässt das Bild daraus „entstehen“
     '--preview', 'proj', '--preview-interval', '1', '--preview-path', VORSCHAU,
+    // AMD/Intel (Vulkan): VAE in Kacheln – sonst wird das fertige Bild ab ~1 MP ein graues Muster (siehe vaeKacheln)
+    ...(vaeKacheln(W, H, bildUmgebung().nvidia) ? ['--vae-tiling'] : []),
   ];
   mkdirSync(dirname(VORSCHAU), { recursive: true });
   return fuehreAus(exe, args, ziel, schritte, o.startbild ? 'Bearbeiten' : 'Bild', VORSCHAU);

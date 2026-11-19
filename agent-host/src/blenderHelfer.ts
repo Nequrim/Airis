@@ -533,4 +533,17 @@ def pruefen():
 `;
 
 /** Kurzreferenz für Werkzeugbeschreibung und Skill. */
+/**
+ * Hinweis für die KI nach einem fehlgeschlagenen 3D-Skript. Kleine Modelle (Qwen3.5 9B) rufen Helfer gern als Methode
+ * am Objekt auf („obj.kopie()“ → AttributeError) oder bauen Möbel von Hand, obwohl es fertige Helfer gibt (Test 19.11.2026).
+ */
+export function dreiDHinweis(fehler: string): string {
+  const h: string[] = [];
+  const methode = /AttributeError: '[^']*' object has no attribute '([a-z_]+)'/.exec(fehler)?.[1];
+  if (methode) h.push(`Die Helfer sind FUNKTIONEN, keine Methoden am Objekt: statt obj.${methode}(…) schreibe ${methode}(obj, …), z. B. kopie(bein, "Bein_2", x=0.6, y=0, z=0).`);
+  if (/NameError: name '[A-Za-z_]+' is not defined/.test(fehler)) h.push('Nutze nur die Helfer aus der Liste (oder bpy).');
+  h.push('Fertige Möbel und Szenen gibt es als Einzeiler: tisch(), stuhl(), lampe(), zaun(), baum(), felsen() – z. B. neu(); tisch("Holztisch", breite=1.4, tiefe=0.8); speichern("tisch.blend").');
+  return h.join(' ');
+}
+
 export const HELFER_KURZ = 'Szenen: gelaende(), hoehe_bei(g, x, y), baum(art="tanne"), streuen(vorlage, flaeche, anzahl), loeschen(obj), tisch(), stuhl(), lampe(), zaun(), felsen(), verbinden(teile, name). Formen: drehkoerper(name, [(radius, hoehe)…]), rohr(name, punkte, radius), text3d(name, "Text"), extrudieren(obj, laenge, "oben"). Aussehen: material_preset(obj, "holz"|"metall"|"gold"|"glas"|…), leuchten(obj). Render: licht_studio(), kamera("schraeg"), rendern("bild.png"), video_rendern("film.mp4"), animiere(obj, "location", [werte]), drehen_animation(obj). Physik: starrkoerper(obj), simulieren(frames), stoff(obj). Prüfen: pruefen(). Grundlagen: neu(), tuer(haus, breite=1, hoehe=2.1, versatz=0, seite="vorne"), fenster(haus, versatz=0, unten=1, breite=1, hoehe=1, seite="vorne"), kasten(name, breite, tiefe, hoehe, x, y, z=None, farbe), zylinder(name, radius, hoehe, x, y, z, ecken, farbe), kegel(…), kugel(name, radius, x, y, z, farbe), satteldach(name, breite, tiefe, hoehe, x, y, z, ueberstand, farbe), pyramidendach(…), loch(ziel, breite, tiefe, hoehe, x, y, z), form(name, punkte, flaechen, farbe), drehen(obj, x, y, z), verschieben(obj, x, y, z), kopie(obj, name, x, y, z), reihe(obj, anzahl, abstand_x, abstand_y), abrunden(obj), glaetten(obj), boden(groesse, farbe), faerben(obj, farbe), material(farbe, rau, metall, glas), gruppe(name, objekte), speichern("datei.blend"), abmessungen(). Farben: rot, gruen, blau, gelb, weiss, grau, schwarz, braun, holz, glas, gold … oder "#rrggbb".';

@@ -213,7 +213,8 @@ function sucheDateien(cwd: string, query: string): string[] {
 /** Bild-/Dateivorschau: nur Dateien innerhalb registrierter Projekte oder ~/.airis. */
 function erlaubteDatei(pfad: string): string | null {
   const p = resolve(pfad);
-  const basen = [...getProjects(), DATA_DIR, dokumentOrdner()].map((b) => resolve(b).toLowerCase() + sep);
+  // AIRIS-Ordner im Benutzerordner (Dokumente, 3D, Bilder …): der Chat legt 3D-Modelle in ~/AIRIS/3D ab – vorher 404 in der Live-Ansicht
+  const basen = [...getProjects(), DATA_DIR, dokumentOrdner(), dirname(dokumentOrdner())].map((b) => resolve(b).toLowerCase() + sep);
   return basen.some((b) => p.toLowerCase().startsWith(b)) && existsSync(p) && statSync(p).isFile() ? p : null;
 }
 

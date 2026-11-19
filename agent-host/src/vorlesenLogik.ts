@@ -67,3 +67,19 @@ export function stapel<T>(liste: T[], groesse = 4): T[][] {
   for (let i = 0; i < liste.length; i += groesse) aus.push(liste.slice(i, i + groesse));
   return aus;
 }
+
+/**
+ * Welches Stimmenmodell? Ohne NVIDIA rechnet Qwen3-TTS auf dem Prozessor in float32: das 1.7B-Modell belegt dann ~5–7 GB
+ * Arbeitsspeicher (gemessen Pop!_OS, 8 GB RAM, 4× RX 580: 5,3 GB, nach 10 min noch „Stimme wird vorbereitet“, der ganze
+ * Rechner im Swap). Darum dort das 0.6B-Modell (~2,5 GB), solange weniger als 24 GB RAM da sind. AIRIS_TTS_MODELL gewinnt immer.
+ */
+export function ttsModell(nvidia: boolean, ramBytes: number, fest?: string): string {
+  if (fest) return fest;
+  return !nvidia && ramBytes < 24e9 ? 'Qwen/Qwen3-TTS-12Hz-0.6B-Base' : 'Qwen/Qwen3-TTS-12Hz-1.7B-Base';
+}
+
+/** Reicht der freie Arbeitsspeicher für die Stimme auf dem Prozessor? (Modell + Puffer; sonst lieber eine klare Meldung) */
+export function ttsPasstInRam(nvidia: boolean, freiBytes: number, modell: string): boolean {
+  if (nvidia) return true;
+  return freiBytes >= (/0\.6B/.test(modell) ? 3e9 : 7.5e9);
+}

@@ -1,7 +1,7 @@
 // Chat liest vor: Qwen3-TTS 1.7B (lokal) klont die feste AIRIS-Anime-Stimme – je Sprache eine eigene Referenz,
 // damit Deutsch ohne Akzent klingt. Ein dauerhafter Python-Dienst hält das Modell geladen und spricht im Stapel.
 import { spawn, type ChildProcess } from 'node:child_process';
-import { existsSync, mkdirSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { randomUUID } from 'node:crypto';
@@ -9,7 +9,8 @@ import { DATA_DIR, OLLAMA } from './env.js';
 import { katalogVram, GROSS_AB_GB } from './katalog.js';
 import { hatNvidia } from './plattform.js';
 import { stimmenBereit, stimmenStapel, tonInstallieren, ttsPython, umgebung } from './anime/ton.js';
-import { saetze, spracheVon, stapel } from './vorlesenLogik.js';
+import { saetze, spracheVon, stapel, ttsModell, ttsPasstInRam } from './vorlesenLogik.js';
+import { freemem, totalmem } from 'node:os';
 
 const ORDNER = join(DATA_DIR, 'vorlesen');
 /** Anime-Mädchen, tiefer und weicher (vom Nutzer freigegeben, Stimme v3). Gilt nur, falls die mitgelieferte Referenz fehlt. */
@@ -119,8 +120,12 @@ async function starte(): Promise<void> {
   if (bereit && dienst) return bereit;
   if (knapp()) await sprachmodelleEntladen();
   if (bereit && dienst) return bereit;                          // ein paralleler Aufruf war schneller
+  // Ohne NVIDIA rechnet die Stimme auf dem Prozessor: kleines Modell bei wenig RAM, und nur starten, wenn genug frei ist
+  const modell = ttsModell(hatNvidia(), totalmem(), process.env.AIRIS_TTS_MODELL);
+  // Linux zählt den Seiten-Cache nicht als frei – freemem() unterschätzt; /proc/meminfo MemAvailable ist genauer
+  if (!ttsPasstInRam(hatNvidia(), verfuegbarerRam(), modell)) throw new Error(`Zu wenig freier Arbeitsspeicher für die Stimme (${(verfuegbarerRam() / 1e9).toFixed(1)} GB frei, nötig ~${/0\.6B/.test(modell) ? 3 : 7.5} GB) – ohne NVIDIA-Grafikkarte rechnet sie auf dem Prozessor. Schließe andere Programme oder rüste RAM auf.`);
   bereit = new Promise((ok, fehler) => {
-    dienst = spawn(ttsPython(), [skript()], { env: umgebung(), windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
+    dienst = spawn(ttsPython(), [skript()], { env: { ...umgebung(), AIRIS_TTS_MODELL: modell }, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
     let puffer = '';
     dienst.stdout!.on('data', (d) => {
       puffer += d;
@@ -179,6 +184,12 @@ export async function stimmeVorbereiten() {
   await referenz('de');
   await starte();
   vorlesenStoppen();
+}
+
+/** Wirklich verfügbarer Arbeitsspeicher (Linux: MemAvailable inkl. freigebbarem Cache). */
+function verfuegbarerRam(): number {
+  try { const m = /MemAvailable:\s+(\d+) kB/.exec(readFileSync('/proc/meminfo', 'utf8')); if (m) return Number(m[1]) * 1024; } catch { /* kein Linux */ }
+  return freemem();
 }
 
 let laufNr = 0;

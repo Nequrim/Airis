@@ -214,6 +214,15 @@ export function bildVerteilung(anzahl: number, nvidia = false): string | null {
   return `diffusion=${k(0)}&${k(3)},te=${k(1)},vae=${k(2)}`;
 }
 
+/**
+ * VAE in Kacheln dekodieren? Auf AMD/Intel (Vulkan) rechnet die RX 580 die VAE ab ~1 Megapixel falsch: Die Vorschau stimmt,
+ * das fertige Bild ist ein graues Kachelmuster (Pop!_OS, 4× RX 580, Z-Image Turbo 1024×1024 – gemessen 19.11.2026;
+ * 512×512 ohne Kacheln einwandfrei, 1024×1024 mit --vae-tiling einwandfrei, nur ~10 s langsamer). NVIDIA: wie bisher.
+ */
+export function vaeKacheln(breite: number, hoehe: number, nvidia: boolean): boolean {
+  return !nvidia && breite * hoehe > 512 * 512;
+}
+
 /** Reicht der freie Speicherplatz für einen Download (1 GB Reserve fürs System)? Sonst eine verständliche Meldung. */
 export function platzFehler(freiBytes: number, noetigBytes: number): string | null {
   if (!(noetigBytes > 0) || !(freiBytes >= 0)) return null;
