@@ -136,6 +136,8 @@ export class Vad {
   }
 
   zuruecksetzen() { this.aktiv = false; this.dauer = this.sprache = this.stille = 0; }
+  /** Grundrauschen neu lernen (z. B. sobald AIRIS zu sprechen beginnt: ihr Rest-Echo zählt dann als Rauschen). */
+  neuLernen() { this.zuruecksetzen(); this.gelernt = 0; }
 }
 
 // ---------- Audio → WAV (16 kHz, mono, 16 bit) ----------
@@ -176,4 +178,52 @@ export function alsWav(daten: Float32Array, rate = 16_000): ArrayBuffer {
     v.setInt16(44 + i * 2, x < 0 ? x * 0x8000 : x * 0x7fff, true);
   }
   return buf;
+}
+
+// ---------- Unterbrechen, während AIRIS spricht ----------
+
+/** Während sie spricht: höhere Schwelle, das Rest-Echo ihrer Stimme wird als „Rauschen“ gelernt. */
+export const VAD_BEIM_SPRECHEN: VadOptionen = { stilleMs: 550, maxMs: 8000, minSpracheMs: 350, minSchwelle: 0.03, faktor: 2.5, einlernenMs: 300 };
+
+const STOPP_KERN = String.raw`(?:stopp?|halt|warte|wart|moment|ruhe|still|sei\s+(?:mal\s+)?still|hör\s+auf|hoer\s+auf|aufhören|genug|schon\s+gut|pause|abbrechen|lass\s+(?:es|gut\s+sein)|nein)`;
+const STOPP_WORT = new RegExp(String.raw`^(?:(?:nein|ne|nee|okay|ok|ja|äh|ähm)\s+)?${STOPP_KERN}(?:\s+${STOPP_KERN})*(?:\s+(?:mal|bitte|kurz|airis|doch|jetzt|danke|das\s+reicht))*$`, 'u');
+/** Typische Whisper-Halluzinationen bei Geräuschen – nie als Unterbrechung werten */
+const HALLUZINATION = /^(?:untertitel|vielen dank(?: fürs zuschauen)?|danke(?: fürs zuschauen)?|copyright|swr|zdf|ard)\b/u;
+
+const woerterVon = (t: string) => glaetten(t).split(' ').filter((w) => w.length >= 2);
+/** Wortstamm grob (erste 5 Buchstaben) – „öffne“/„öffnen“, „Rechner“/„Rechners“ gelten als gleich */
+const stamm = (w: string) => w.slice(0, 5);
+
+/** Anteil der gehörten Wörter, die auch in ihrem gerade gesprochenen Text vorkommen (0–1). */
+export function echoAnteil(gehoert: string, ihrText: string): number {
+  const g = woerterVon(gehoert);
+  if (!g.length || !ihrText) return 0;
+  const ihre = new Set(woerterVon(ihrText).map(stamm));
+  return g.filter((w) => ihre.has(stamm(w))).length / g.length;
+}
+
+export type Unterbrechung =
+  | { art: 'echo' }
+  | { art: 'nichts' }
+  | { art: 'stopp'; text: string }
+  | { art: 'weckwort' }
+  | { art: 'neu'; befehl: string };
+
+/**
+ * Was bedeutet eine Äußerung, die das Mikrofon hörte, WÄHREND AIRIS spricht?
+ * – ähnelt ihrem eigenen Satz → Echo (Lautsprecher), ignorieren
+ * – „Stopp/Warte/Moment/Nein …“ → aufhören
+ * – „Hey AIRIS“ (allein) → aufhören und zuhören; „Hey AIRIS, …“ → aufhören und das Neue tun
+ * – eigener Inhalt (≥ 3 Wörter, kaum Überlappung) → aufhören und darauf reagieren
+ */
+export function istUnterbrechung(text: string, ihrText: string): Unterbrechung {
+  const g = glaetten(text ?? '');
+  if (!g || HALLUZINATION.test(g)) return { art: 'nichts' };
+  if (echoAnteil(text, ihrText) >= 0.6) return { art: 'echo' };
+  const befehl = befehlAus(text);
+  if (befehl !== null) return STOPP_WORT.test(glaetten(befehl)) ? { art: 'stopp', text: befehl } : { art: 'neu', befehl };
+  if (istNurWeckwort(text)) return { art: 'weckwort' };
+  if (STOPP_WORT.test(g)) return { art: 'stopp', text: text.trim() };
+  if (woerterVon(text).length >= 3 && echoAnteil(text, ihrText) < 0.34) return { art: 'neu', befehl: text.trim() };
+  return { art: 'nichts' };
 }

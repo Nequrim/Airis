@@ -5,7 +5,7 @@ import { useApp } from '../shell/app';
 import { useUi } from '../lib/ui';
 import { IMikro } from '../ui/icons';
 import { socket } from '../lib/socket';
-import { abonniereHoeren, hoertZu, merkeSprachsteuerung, sprachsteuerungGemerkt, starteZuhoeren, stoppeZuhoeren, type HoerStand, type Rueckmeldung } from '../lib/sprachsteuerung';
+import { abonniereHoeren, hoertZu, merkeSprachsteuerung, setzeUnterbrechen, sprachsteuerungGemerkt, starteZuhoeren, stoppeZuhoeren, type HoerStand, type Rueckmeldung } from '../lib/sprachsteuerung';
 
 const TEXT: Record<HoerStand['zustand'], string> = {
   aus: 'Sprachsteuerung aus',
@@ -28,6 +28,7 @@ export function SprachsteuerungKnopf() {
     const b = m.einstellungen.begleiter;
     const hoert = !!b?.an && b.hoeren !== false;
     setzeHoerTon(b?.hoerTon !== false);
+    setzeUnterbrechen(b?.unterbrechen !== false);
     setFigurHoert(hoert);
     if (hoert) stoppeZuhoeren();
   }), []);

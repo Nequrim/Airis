@@ -147,6 +147,9 @@ export function vorlesen(id: string, text: string) {
   socket.send({ type: 'vorlesen', id, text });
 }
 
+/** Was sie gerade vorliest ('' wenn still) – zum Erkennen des eigenen Echos im Mikrofon. */
+export const gesprochenerText = () => (stand.id ? letzterText : '');
+
 export function stoppen() {
   schlange = [];
   satzSammlung = null;

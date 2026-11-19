@@ -15,7 +15,7 @@ import { kommentarErlaubt, offenSatz, zwischenKommentar } from '../../../agent-h
 import { RASTER_B, RASTER_H, WOLF_CSS, WolfFigur } from './WolfFigur';
 import { AirisModell, MODELL_CSS } from './AirisModell';
 import { Spiele } from './Spiele';
-import { abonniereHoeren, starteZuhoeren, stoppeZuhoeren, useSprachBestaetigung, type HoerStand } from '../lib/sprachsteuerung';
+import { abonniereHoeren, setzeUnterbrechen, starteZuhoeren, stoppeZuhoeren, useSprachBestaetigung, type HoerStand } from '../lib/sprachsteuerung';
 import { setzeHoerTon } from '../lib/hoerTon';
 import { IAbspielen, IChat, IGamepad, IMikro, INote, IPause, IStopp, IWeiter, IWellen, IX, IZurueck } from '../ui/icons';
 
@@ -162,6 +162,12 @@ export function Begleiter() {
     void starteZuhoeren({
       weckwort: () => { stimmungRef.current('freut', 1500); sagRef.current('Ja?', 6000); },
       befehl: () => {},
+      // Mitten im Satz unterbrochen: geplante „danach“-Aktion verwerfen, kurz aufhorchen (Kopf neigen) – die Stimme hält die Sprachsteuerung an
+      unterbrochen: (u) => {
+        r.current.nachSprechen = null; r.current.wartendeRede = null;
+        setAktion({ name: u.art === 'stopp' ? 'nicken' : 'kopfneigen', nr: Date.now() });
+        if (u.art === 'stopp' && !aufgabeRef.current) { stimmungRef.current('ruhe'); setBlase(''); }
+      },
       meldung: (t, fehler) => { if (fehler) sagRef.current(`Mikrofon: ${t}`, 6000); },
       // „Stopp!“/„Halt!“ ohne „Hey AIRIS“ zählt, solange eine Aufgabe läuft (in kurzen Sätzen verschluckt Whisper das
       // Weckwort manchmal – gemessen bei „Hey AIRIS, stopp.“)
@@ -193,7 +199,7 @@ export function Begleiter() {
   // ---------- Ereignisse von AIRIS ----------
   useEffect(() => socket.on((m: ServerMsg) => {
     switch (m.type) {
-      case 'einstellungen': setConf(m.einstellungen.begleiter ?? { an: false }); setzeHoerTon(m.einstellungen.begleiter?.hoerTon !== false); break;
+      case 'einstellungen': setConf(m.einstellungen.begleiter ?? { an: false }); setzeHoerTon(m.einstellungen.begleiter?.hoerTon !== false); setzeUnterbrechen(m.einstellungen.begleiter?.unterbrechen !== false); break;
       case 'medien': setMedien(m.stand); break;
       case 'figurAnimationen': setEigene(m.clips); break;
       case 'begleiterAktion': {

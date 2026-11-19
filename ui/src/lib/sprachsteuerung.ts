@@ -7,8 +7,8 @@
 import { hoerTon, tonKlingt } from './hoerTon';
 import { useEffect, useRef } from 'react';
 import { socket } from './socket';
-import { abonniere as vorleseAbo, autoVorlesen, vorlesen, type VorleseStand } from './vorlesen';
-import { alsWav, befehlAus, unsicher, bestaetigtPerSprache, herunterrechnen, istNurWeckwort, rms, Vad, verbinden } from './sprachsteuerungLogik';
+import { abonniere as vorleseAbo, autoVorlesen, gesprochenerText, stoppen as vorlesenStoppen, vorlesen, type VorleseStand } from './vorlesen';
+import { alsWav, befehlAus, unsicher, bestaetigtPerSprache, herunterrechnen, istNurWeckwort, istUnterbrechung, rms, Vad, VAD_BEIM_SPRECHEN, verbinden, type Unterbrechung } from './sprachsteuerungLogik';
 
 export const SPRACHBEFEHL = 'airis:sprachbefehl';
 export const BESTAETIGEN = 'airis:bestaetigen';
@@ -109,7 +109,13 @@ export interface Rueckmeldung {
   weckwort?: () => void;
   /** Optional: Äußerung OHNE Weckwort anbieten (z. B. „Stopp“, während eine Aufgabe läuft). true = angenommen. */
   ohneWeckwort?: (text: string) => boolean;
+  /** Optional: Sie wurde beim Sprechen unterbrochen (kommt VOR dem Anhalten der Stimme – geplante „danach“-Aktionen verwerfen). */
+  unterbrochen?: (u: Exclude<Unterbrechung, { art: 'echo' | 'nichts' }>) => void;
 }
+
+/** Unterbrechen erlaubt (Einstellung „Unterbrechen, während sie spricht“, Standard an) */
+let unterbrechenAn = true;
+export const setzeUnterbrechen = (an: boolean) => { unterbrechenAn = an; };
 
 const VORLAUF_MS = 400;          // so viel Ton vor dem Sprechbeginn behalten („AIRIS“ nicht abschneiden)
 const WECKWORT_FENSTER_MS = 8000; // nach „Hey AIRIS“ allein zählt die nächste Äußerung als Befehl
@@ -167,6 +173,21 @@ export function verarbeite(text: string, r: Rueckmeldung | null = rueck): 'besta
   return 'nichts';
 }
 
+/**
+ * Äußerung, die WÄHREND ihres Sprechens gehört wurde: Echo ignorieren, sonst Stimme anhalten und reagieren.
+ * (Auch ohne Mikrofon nutzbar, z. B. für Tests.)
+ */
+export function unterbrechungVerarbeiten(text: string, ihrText: string, r: Rueckmeldung | null = rueck): Unterbrechung['art'] {
+  const u = istUnterbrechung(text, ihrText);
+  if (u.art === 'echo' || u.art === 'nichts') return u.art;
+  r?.unterbrochen?.(u);
+  vorlesenStoppen();
+  if (u.art === 'stopp') r?.ohneWeckwort?.(u.text);
+  else if (u.art === 'weckwort') { weckwortBis = Date.now() + WECKWORT_FENSTER_MS; setze({ zustand: 'wartetAufBefehl' }); hoerTon(); r?.weckwort?.(); }
+  else { weckwortBis = Date.now() + WECKWORT_FENSTER_MS; verarbeite(u.befehl, r); }
+  return u.art;
+}
+
 const ruheZustand = (): HoerZustand => (!laufend ? 'aus' : aiSpricht ? 'spricht' : Date.now() < weckwortBis ? 'wartetAufBefehl' : 'hoert');
 
 export const hoertZu = () => !!laufend;
@@ -184,23 +205,28 @@ export async function starteZuhoeren(r: Rueckmeldung) {
   quelle.connect(proz); proz.connect(stumm); stumm.connect(ctx.destination);
 
   const vad = new Vad();
+  const vadSprechen = new Vad(VAD_BEIM_SPRECHEN);   // während sie spricht: eigene, höhere Schwelle (Rest-Echo = Rauschen)
+  let warSprechen = false;
+  let aufnahmeBeimSprechen = { an: false, ihrText: '' };
   const blockMs = (2048 / ctx.sampleRate) * 1000;
   const vorlauf: Float32Array[] = [];
   let aufnahme: Float32Array[] | null = null;
   let beschaeftigt = false;
 
   proz.onaudioprocess = (e) => {
-    // Während AIRIS spricht oder erkennt: nicht zuhören (sonst hört sie sich selbst).
-    if (aiSpricht || beschaeftigt || tonKlingt()) { if (vad.laeuft) vad.zuruecksetzen(); aufnahme = null; vorlauf.length = 0; return; }
+    // Während sie erkennt oder der Ton klingt: nicht zuhören. Während sie SPRICHT: nur mit eigener, höherer Schwelle
+    // (Unterbrechen) – das eigene Echo filtert danach der Textvergleich heraus.
+    if ((aiSpricht && !unterbrechenAn) || beschaeftigt || tonKlingt()) { if (vad.laeuft) vad.zuruecksetzen(); if (vadSprechen.laeuft) vadSprechen.zuruecksetzen(); aufnahme = null; vorlauf.length = 0; return; }
+    if (aiSpricht !== warSprechen) { warSprechen = aiSpricht; vad.zuruecksetzen(); vadSprechen.neuLernen(); aufnahme = null; vorlauf.length = 0; }
     const block = new Float32Array(e.inputBuffer.getChannelData(0));
-    const ereignis = vad.schritt(rms(block), blockMs);
+    const ereignis = (aiSpricht ? vadSprechen : vad).schritt(rms(block), blockMs);
     if (ereignis === 'ruhe') {
       vorlauf.push(block);
       while (vorlauf.length * blockMs > VORLAUF_MS) vorlauf.shift();
       if (stand.zustand === 'wartetAufBefehl' && Date.now() >= weckwortBis) setze({ zustand: ruheZustand() });
       return;
     }
-    if (ereignis === 'start') { aufnahme = [...vorlauf, block]; vorlauf.length = 0; setze({ zustand: 'nimmt' }); return; }
+    if (ereignis === 'start') { aufnahme = [...vorlauf, block]; vorlauf.length = 0; aufnahmeBeimSprechen = { an: aiSpricht, ihrText: aiSpricht ? gesprochenerText() : '' }; setze({ zustand: 'nimmt' }); return; }
     if (ereignis === 'spricht') { aufnahme?.push(block); return; }
     const teile = aufnahme; aufnahme = null;
     if (ereignis === 'verworfen' || !teile) { setze({ zustand: ruheZustand() }); return; }
@@ -208,6 +234,14 @@ export async function starteZuhoeren(r: Rueckmeldung) {
     teile.push(block);
     beschaeftigt = true; setze({ zustand: 'erkennt' });
     const wav = alsWav(herunterrechnen(verbinden(teile), ctx.sampleRate));
+    if (aufnahmeBeimSprechen.an) {
+      const ihrText = aufnahmeBeimSprechen.ihrText;
+      void erkennen(wav, 'klein')
+        .then((text) => { setze({ letzterText: text, fehler: undefined }); if (text) unterbrechungVerarbeiten(text, ihrText); })
+        .catch(() => { /* beim Unterbrechen still scheitern – sie spricht einfach weiter */ })
+        .finally(() => { beschaeftigt = false; if (laufend) setze({ zustand: ruheZustand() }); });
+      return;
+    }
     const imFenster = Date.now() < weckwortBis || offeneBestaetigungen() > 0;
     void (async () => {
       let text = await erkennen(wav, imFenster ? 'gross' : 'klein');
