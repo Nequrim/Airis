@@ -34,6 +34,20 @@ cpSync(join(root, 'kid'), join(stage, 'kid'), {
 cpSync(await pythonBereit(), join(stage, 'python'), { recursive: true, verbatimSymlinks: true });
 // Linux: stable-diffusion.cpp (Vulkan) wird im CI passend zur Distribution gebaut und mitgeliefert
 if (process.env.AIRIS_SD_BUILD && existsSync(process.env.AIRIS_SD_BUILD)) cpSync(process.env.AIRIS_SD_BUILD, join(stage, 'sd'), { recursive: true });
+// 1c) Fernzugriff-Host (Rust, stream/): Bildschirm per WebRTC mit Hardware-Encoder. Fehlt cargo, läuft AIRIS ohne Fernzugriff.
+try {
+  const ziel = process.env.CARGO_TARGET_DIR ?? join(root, 'stream', 'target');
+  run('cargo build --release', join(root, 'stream'));
+  const exe = process.platform === 'win32' ? 'airis-stream.exe' : 'airis-stream';
+  mkdirSync(join(stage, 'stream'), { recursive: true });
+  copyFileSync(join(ziel, 'release', exe), join(stage, 'stream', exe));
+  if (process.platform !== 'win32') chmodSync(join(stage, 'stream', exe), 0o755);
+} catch (e) {
+  console.warn('⚠ Fernzugriff-Host (stream/) nicht gebaut:', e.message);
+}
+// 1d) AIRIS-PC: Gast-Programm für Windows Sandbox / Hyper-V-VM (liegt mit im Ressourcen-Ordner stream/)
+mkdirSync(join(stage, 'stream'), { recursive: true });
+copyFileSync(join(root, 'vm', 'diener.ps1'), join(stage, 'stream', 'diener.ps1'));
 
 // 2) Backend bündeln (eigener Code in eine Datei, Pakete bleiben extern)
 run(`npx esbuild src/server.ts --bundle --platform=node --format=esm --target=node22 --outfile="${join(side, 'server.mjs')}" --external:@anthropic-ai/* --external:ws`, host);

@@ -7,11 +7,14 @@ Lokaler KI-Arbeitsplatz (Tauri-Desktop-App) mit Ollama-Modellen. Zielplattform i
 - `agent-host/`: Node/TypeScript-Backend (`server.ts`, Port 4317). Es enthält Chat und Werkzeuge (`chat.ts`, `chatWerkzeuge.ts`), den Code-Agenten über `@anthropic-ai/claude-agent-sdk` mit lokalen Modellen (`proxy.ts`, `session.ts`), Bild-KI, Video/Anime (`anime/`), Vorlesen (Qwen3-TTS, `anime/tts_dienst.py`), Hardware/Ollama-Einrichtung und Updates.
   - Muster: `xyz.ts` (Seiteneffekte) + `xyzLogik.ts` (reine Logik, testbar).
 - `ui/`: React 19 + Vite + Tailwind 4. Die Tabs sind Chat, Code, Bilder, KID, Vorschau und Einstellungen. Die Tests liegen in `ui/src/lib/*.test.ts` und decken auch Backend-Logik ab.
+- `stream/`: AIRIS STREAM (Rust, `airis-stream`), der Fernzugriff: Bildschirm per WebRTC mit Hardware-Encoder in den Browser, Eingaben, Ton, Controller. AIRIS steuert ihn über `agent-host/src/fern.ts`. Details: `docs/STREAM-ARCHITEKTUR.md`. Tests: `cd stream && cargo test` (eigener `CARGO_TARGET_DIR` außerhalb des tiefen Workspace-Pfads, z. B. `~/airis-target/stream`).
 - `kid/`: AIRIS-KID, eine Python-App (lernende KI, VTuber-Avatar, Kamera). Auftrag: `kid/AUFTRAG_FUER_KI.md`, Selbsttest: `python kid/selbsttest.py`.
 - `skills/`: 45 Skill-Ordner (Blender, Godot, Dokumente …), immer alle aktiv.
 - `bench/`: Modell-Benchmarks. `scripts/`: stage, build, release, Python-Einbettung.
 - `agent-host/src/pruefstand*.ts`: Prüfstand (seit 0.12). AIRIS kopiert sich 1:1, startet die Kopie abgeschottet (`AIRIS_KLON=1`, unter Linux in bubblewrap) und lässt sie von einem Test-Agenten testen; Bericht als DOCX/PDF. Details: `docs/CHANGELOG-0.12.md`.
-- `docs/CHANGELOG-0.14.md`: der letzte Arbeitsstand (Agenten/Skills wie Claude Code, Mehr-GPU-Bild-KI, Härtetests, offene Punkte). **Zuerst lesen.** Davor: `CHANGELOG-0.13.md`, `CHANGELOG-0.12.md`, `TESTBERICHT-0.11.md`.
+- `vm/diener.ps1`: Gast-Programm für AIRIS' eigenen PC (Windows Sandbox/Hyper-V), gesteuert von `agent-host/src/vm.ts`.
+- „Hey AIRIS“-Aufgaben: `agent-host/src/aufgabe.ts` (+ `aufgabeLogik.ts`: Rechte, Reflexion), Zuhören `hoeren.ts`. Code-Harness: `codeHarness.ts` (Prüfung vor „fertig“, Schleifenschutz, Edit-Hilfe; Forschung in `docs/CODE-AGENT-FORSCHUNG.md`). Figur-Rig: `ui/src/begleiter/rig/`, eigene Bewegungen `agent-host/src/figur.ts`.
+- `docs/CHANGELOG-0.17.md`: Hey-AIRIS-Agent, Code-Harness, lebendige Figur, AIRIS-PC – **letzter veröffentlichter Stand**, mit Haupt-Avatar „AIRIS Cyber“ (`ui/public/figur/cyber`, Zerlegung `scripts/figur-zerlegen.py`). `docs/CHANGELOG-0.16.md`: Fernzugriff (mit 0.17.0 veröffentlicht). `docs/CHANGELOG-0.14.md` (enthält auch 0.15.0): Stand davor (Agenten/Skills wie Claude Code, Mehr-GPU-Bild-KI, Härtetests, offene Punkte). **Zuerst lesen.** Davor: `CHANGELOG-0.13.md`, `CHANGELOG-0.12.md`, `TESTBERICHT-0.11.md`.
 - Dateien der App landen in `~/AIRIS/…` (Dokumente, 3D, KID) – nie in „Documents“: Windows' überwachter Ordnerzugriff blockiert sonst node/python mit einer Sicherheitsmeldung.
 
 ## Prüfen
@@ -19,7 +22,8 @@ Lokaler KI-Arbeitsplatz (Tauri-Desktop-App) mit Ollama-Modellen. Zielplattform i
 cd agent-host && npm ci && npx tsc --noEmit -p .
 cd ui && npm ci && npx tsc --noEmit -p . && npx vitest run
 ```
-Stand 18.11.2026 (0.15.0) auf dem Windows-PC: beide Typprüfungen grün, 305/305 Tests grün.
+Stand 19.11.2026 (0.17.0) auf dem Windows-PC: beide Typprüfungen grün, 395/395 vitest grün, stream: 38/38 cargo test grün.
+- Agent-Benchmark mit/ohne Harness: `cd agent-host && npx tsx ../bench/harness.mts --models=qwen3.5 --runs=3 [--tasks=h]` (braucht `AIRIS_CLAUDE_EXE` mit kurzem Pfad, z. B. `~/airis-target/claude-dev/claude.exe`).
 - Updates: `update.ts` + `updateLogik.ts` wählen das neueste Release MIT Paket + `.sig` für das System (laufende Builds blockieren nicht).
 Für die App: `cd ui && npx vite build`, dann das Backend `cd agent-host && npx tsx src/server.ts` (die UI kommt aus `ui/dist`).
 

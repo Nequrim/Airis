@@ -1,0 +1,90 @@
+// Code-Agent-Harness (SDK-Hooks): Prüfung vor „fertig“, Schleifenschutz, Edit-Reparatur. Logik in codeHarnessLogik.ts.
+import { exec } from 'node:child_process';
+import { existsSync, readFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import type { HookCallbackMatcher, HookEvent } from '@anthropic-ai/claude-agent-sdk';
+import { aufrufSignatur, editHinweis, pruefBefehle, pruefMeldung, SCHLEIFE_AB, schleifenMeldung, wiederholungen, type ProjektInfo } from './codeHarnessLogik.js';
+
+const MAX_PRUEFRUNDEN = 3;
+const PRUEF_MS = 180_000;
+
+function projektInfo(cwd: string): ProjektInfo {
+  let packageJson: ProjektInfo['packageJson'] = null;
+  try { packageJson = JSON.parse(readFileSync(join(cwd, 'package.json'), 'utf8')); } catch { /* kein Node-Projekt */ }
+  return {
+    packageJson,
+    tsconfig: existsSync(join(cwd, 'tsconfig.json')),
+    cargo: existsSync(join(cwd, 'Cargo.toml')),
+    pyTests: (existsSync(join(cwd, 'pyproject.toml')) || existsSync(join(cwd, 'pytest.ini')) || existsSync(join(cwd, 'setup.py'))) && (existsSync(join(cwd, 'tests')) || existsSync(join(cwd, 'test'))),
+    goMod: existsSync(join(cwd, 'go.mod')),
+  };
+}
+
+function lauf(befehl: string, cwd: string): Promise<{ ok: boolean; aus: string }> {
+  return new Promise((ok) => {
+    exec(befehl, { cwd, timeout: PRUEF_MS, windowsHide: true, maxBuffer: 8_000_000, env: { ...process.env, CI: '1', FORCE_COLOR: '0' } },
+      (e, out, err) => ok({ ok: !e, aus: `${out ?? ''}\n${err ?? ''}` }));
+  });
+}
+
+/**
+ * Hooks für eine Agent-Sitzung.
+ * - pruefen: Hat der Agent Dateien geändert, laufen vor „fertig“ Typprüfung/Tests des Projekts (höchstens 3 Runden).
+ * - Schleifenschutz und Edit-Reparatur gelten immer.
+ */
+export function harnessHooks(o: { cwd: string; pruefen: boolean; melde?: (text: string) => void }): Partial<Record<HookEvent, HookCallbackMatcher[]>> {
+  const verlauf: string[] = [];
+  let geaendert = false;
+  let runden = 0;
+  return {
+    PreToolUse: [{
+      hooks: [async (input) => {
+        if (input.hook_event_name !== 'PreToolUse') return {};
+        const sig = aufrufSignatur(input.tool_name, input.tool_input);
+        const n = wiederholungen(verlauf, sig);
+        verlauf.push(sig);
+        if (verlauf.length > 20) verlauf.shift();
+        if (n >= SCHLEIFE_AB) {
+          return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: schleifenMeldung(input.tool_name) } };
+        }
+        return {};
+      }],
+    }],
+    PostToolUse: [{
+      matcher: 'Edit|Write|MultiEdit|NotebookEdit',
+      hooks: [async () => { geaendert = true; runden = 0; return {}; }],
+    }],
+    PostToolUseFailure: [{
+      matcher: 'Edit|MultiEdit',
+      hooks: [async (input) => {
+        if (input.hook_event_name !== 'PostToolUseFailure' || !/not found|nicht gefunden|did not match|no match/i.test(input.error)) return {};
+        const t = input.tool_input as { file_path?: string; old_string?: string; edits?: { old_string?: string }[] };
+        const alt = t.old_string ?? t.edits?.[0]?.old_string;
+        if (!t.file_path || !alt) return {};
+        try {
+          const h = editHinweis(readFileSync(resolve(o.cwd, t.file_path), 'utf8'), alt);
+          return h ? { hookSpecificOutput: { hookEventName: 'PostToolUseFailure', additionalContext: h } } : {};
+        } catch { return {}; }
+      }],
+    }],
+    Stop: [{
+      timeout: Math.ceil((PRUEF_MS * 3) / 1000) + 30,
+      hooks: [async () => {
+        if (!o.pruefen || !geaendert || runden >= MAX_PRUEFRUNDEN) return {};
+        const befehle = pruefBefehle(projektInfo(o.cwd));
+        if (!befehle.length) return {};
+        runden++;
+        for (const b of befehle) {
+          o.melde?.(`Prüfe vor dem Abschluss: ${b.befehl}`);
+          const r = await lauf(b.befehl, o.cwd);
+          if (!r.ok) {
+            geaendert = false; // erst nach der nächsten Änderung wieder prüfen
+            return { decision: 'block', reason: pruefMeldung(b, r.aus, runden, MAX_PRUEFRUNDEN) };
+          }
+        }
+        geaendert = false;
+        return {};
+      }],
+    }],
+  };
+}

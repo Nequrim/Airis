@@ -4,6 +4,8 @@ import { HardwareBereich } from '../einrichtung/Hardware';
 import { LorasBereich } from './Loras';
 import { KatalogBereich } from './Katalog';
 import { PcSteuerungBereich } from './PcSteuerung';
+import { FernzugriffBereich } from './Fernzugriff';
+import { AirisPcBereich } from './AirisPc';
 import { KontextBereich } from './Kontext';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { DesignEditor } from './DesignEditor';
@@ -39,6 +41,8 @@ const ABSCHNITTE: Abschnitt[] = [
   { id: 'katalog', titel: 'Modelle je Fenster', icon: '🧭', inhalt: <KatalogBereich /> },
   { id: 'hardware', titel: 'Hardware & GPUs', icon: '🖥️', inhalt: <HardwareBereich /> },
   { id: 'pc', titel: 'PC-Steuerung', icon: '🕹️', inhalt: <PcSteuerungBereich /> },
+  { id: 'fern', titel: 'Fernzugriff', icon: '🖥️', inhalt: <FernzugriffBereich /> },
+  { id: 'airispc', titel: 'AIRIS-PC', icon: '🧪', inhalt: <AirisPcBereich /> },
   { id: 'loras', titel: 'LoRAs', icon: '🧩', inhalt: <LorasBereich /> },
   { id: 'erwachsen', titel: '18+-Modus', icon: '🔞', inhalt: <ErwachsenBereich />, gefahr: true },
   { id: 'info', titel: 'Über AIRIS', icon: 'ℹ️', inhalt: <div className="text-sm space-y-1">

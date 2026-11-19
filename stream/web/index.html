@@ -1,0 +1,407 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>AIRIS Fernzugriff</title>
+<style>
+  :root { --bg:#0e0b14; --panel:#1a1522; --fg:#ece6f5; --mut:#9a90ab; --accent:#ff8fc8; --rand:#2c2438; --rot:#ff6b6b; --gruen:#5fd38d; }
+  * { box-sizing: border-box; }
+  html, body { margin:0; height:100%; background:var(--bg); color:var(--fg); font:15px/1.45 system-ui, "Segoe UI", sans-serif; }
+  .mitte { min-height:100%; display:flex; align-items:center; justify-content:center; padding:16px; }
+  .karte { width:100%; max-width:420px; background:var(--panel); border:1px solid var(--rand); border-radius:16px; padding:22px; }
+  h1 { font-size:20px; margin:0 0 4px; } h1 b { color:var(--accent); }
+  .mut { color:var(--mut); font-size:13px; }
+  label { display:block; margin:14px 0 4px; font-size:13px; color:var(--mut); }
+  input { width:100%; padding:10px 12px; border-radius:10px; border:1px solid var(--rand); background:var(--bg); color:var(--fg); font-size:16px; }
+  input.pin { letter-spacing:.4em; font-size:22px; text-align:center; font-variant-numeric:tabular-nums; }
+  button { cursor:pointer; border:0; border-radius:10px; padding:11px 16px; font-size:15px; font-weight:600; background:var(--accent); color:#1a0f1a; }
+  button.zweit { background:transparent; color:var(--fg); border:1px solid var(--rand); font-weight:500; }
+  .reihe { display:flex; gap:8px; margin-top:18px; flex-wrap:wrap; }
+  .reihe > * { flex:1; }
+  .fehler { color:var(--rot); margin-top:12px; font-size:14px; min-height:1em; }
+  #buehne { position:fixed; inset:0; background:#000; display:none; }
+  #buehne.an { display:block; }
+  video { width:100%; height:100%; object-fit:contain; background:#000; outline:none; cursor:default; }
+  #leiste { position:fixed; top:8px; left:50%; transform:translateX(-50%); display:flex; gap:6px; padding:6px; border-radius:12px;
+            background:rgba(20,15,28,.82); border:1px solid var(--rand); opacity:.15; transition:opacity .2s; z-index:5; }
+  #leiste:hover, #leiste.zeigen { opacity:1; }
+  #leiste button { padding:6px 10px; font-size:13px; }
+  #stat { position:fixed; left:8px; top:8px; z-index:4; font:12px/1.5 ui-monospace, Consolas, monospace; background:rgba(0,0,0,.72);
+          border:1px solid var(--rand); border-radius:10px; padding:8px 10px; white-space:pre; display:none; pointer-events:none; }
+  #stat.an { display:block; }
+  #hinweis { position:fixed; bottom:14px; left:50%; transform:translateX(-50%); background:rgba(20,15,28,.9); border:1px solid var(--rand);
+             padding:8px 14px; border-radius:10px; font-size:13px; z-index:6; display:none; }
+  .warten { display:inline-block; width:14px; height:14px; border:2px solid var(--mut); border-top-color:var(--accent); border-radius:50%; animation:dreh 1s linear infinite; vertical-align:-2px; margin-right:6px; }
+  @keyframes dreh { to { transform:rotate(360deg); } }
+</style>
+</head>
+<body>
+<div class="mitte" id="start">
+  <div class="karte">
+    <h1><b>AIRIS</b> Fernzugriff</h1>
+    <div class="mut" id="hostname">Verbinde …</div>
+
+    <div id="koppeln" style="display:none">
+      <p class="mut">Dieses Gerät ist noch nicht gekoppelt. Öffne am PC <b>AIRIS → Einstellungen → Fernzugriff → „Gerät koppeln“</b> und gib die angezeigte PIN ein.</p>
+      <label for="pin">PIN</label>
+      <input id="pin" class="pin" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="••••••">
+      <label for="geraetname">Name dieses Geräts</label>
+      <input id="geraetname" maxlength="40">
+      <div class="reihe"><button id="koppelKnopf">Koppeln</button></div>
+    </div>
+
+    <div id="bereit" style="display:none">
+      <p class="mut">Gekoppelt als <b id="meinName"></b>. Beim Verbinden muss die Verbindung am PC bestätigt werden (außer das Gerät ist dort als vertraut markiert).</p>
+      <div class="reihe">
+        <button id="verbindeKnopf">Verbinden</button>
+        <button class="zweit" id="entkoppeln">Entkoppeln</button>
+      </div>
+      <p class="mut" style="margin-top:14px">Im Stream: <b>Doppelklick</b> = Vollbild · <b>Strg+Alt+S</b> = Statistik · <b>Strg+Alt+M</b> = Maus fangen (Spiele) · <b>Esc lang</b> = Maus freigeben</p>
+    </div>
+    <div class="fehler" id="fehler"></div>
+  </div>
+</div>
+
+<div id="buehne">
+  <video id="bild" autoplay playsinline muted tabindex="0"></video>
+  <audio id="ton" autoplay></audio>
+  <div id="leiste">
+    <button class="zweit" id="kVoll" title="Vollbild (Doppelklick)">⛶ Vollbild</button>
+    <button class="zweit" id="kMaus" title="Maus fangen für Spiele (Strg+Alt+M)">🎯 Maus fangen</button>
+    <button class="zweit" id="kMikro" title="Mikrofon an den PC senden" style="display:none">🎤 Mikro aus</button>
+    <button class="zweit" id="kStat" title="Statistik (Strg+Alt+S)">📊</button>
+    <button id="kTrennen">Trennen</button>
+  </div>
+  <div id="stat"></div>
+</div>
+<div id="hinweis"></div>
+
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+const SPEICHER = "airis-fern";
+const lade = () => { try { return JSON.parse(localStorage.getItem(SPEICHER) || "null"); } catch { return null; } };
+const merke = (v) => { try { v ? localStorage.setItem(SPEICHER, JSON.stringify(v)) : localStorage.removeItem(SPEICHER); } catch {} };
+const fehler = (t) => { $("fehler").textContent = t || ""; };
+const hinweis = (t, ms = 2500) => { const h = $("hinweis"); h.textContent = t; h.style.display = "block"; clearTimeout(hinweis.t); hinweis.t = setTimeout(() => h.style.display = "none", ms); };
+
+async function api(pfad, daten) {
+  const r = await fetch(pfad, daten ? { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(daten) } : {});
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) { const e = new Error(j.fehler || ("Fehler " + r.status)); e.antwort = j; throw e; }
+  return j;
+}
+
+function zeigeStart() {
+  const k = lade();
+  $("koppeln").style.display = k ? "none" : "block";
+  $("bereit").style.display = k ? "block" : "none";
+  if (k) $("meinName").textContent = k.name;
+}
+
+(async () => {
+  try {
+    const i = await api("/api/info");
+    $("hostname").textContent = "PC: " + i.name + " · Encoder: " + i.encoder;
+    if (i.mikrofon) $("kMikro").style.display = "";
+  } catch (e) { $("hostname").textContent = e.message; }
+  const ua = navigator.userAgent;
+  $("geraetname").value = /Android/.test(ua) ? "Android" : /iPhone|iPad/.test(ua) ? "iPhone/iPad" : /Mac/.test(ua) ? "Mac" : /Linux/.test(ua) ? "Linux-PC" : "Windows-PC";
+  zeigeStart();
+})();
+
+$("koppelKnopf").onclick = async () => {
+  fehler();
+  try {
+    const j = await api("/api/koppeln", { pin: $("pin").value.trim(), name: $("geraetname").value.trim() });
+    merke({ token: j.token, name: j.name });
+    zeigeStart();
+  } catch (e) { fehler(e.message); }
+};
+$("pin").addEventListener("keydown", (e) => { if (e.key === "Enter") $("koppelKnopf").click(); });
+$("entkoppeln").onclick = () => { merke(null); zeigeStart(); };
+
+// ---------------- Verbindung ----------------
+let pc = null, eingabe = null, steuer = null, statTimer = null, pingTimer = null;
+let tonSender = null, mikroSpur = null;
+let uhrVersatz = null; // Host-Uhr minus eigene Uhr (ms)
+let hostStat = {};
+
+$("verbindeKnopf").onclick = verbinden;
+$("kTrennen").onclick = () => trennen("Getrennt.");
+
+async function verbinden() {
+  fehler();
+  const k = lade(); if (!k) return zeigeStart();
+  $("verbindeKnopf").innerHTML = '<span class="warten"></span>Warte auf Bestätigung am PC …';
+  $("verbindeKnopf").disabled = true;
+  pc = new RTCPeerConnection({ iceServers: [], bundlePolicy: "max-bundle" });
+  const tr = pc.addTransceiver("video", { direction: "recvonly" });
+  // Ton in beide Richtungen: PC → Gerät immer, Gerät → PC nur, wenn das Mikrofon eingeschaltet wird (replaceTrack, ohne Neuverhandlung)
+  tonSender = pc.addTransceiver("audio", { direction: "sendrecv" }).sender;
+  // Nur Codecs anbieten, die der PC kodieren kann: H.264 (überall), H.265 (nur wenn dieses Gerät es in Hardware kann), AV1.
+  // Welcher genommen wird, entscheidet der PC (Einstellung „Codec“, automatisch H.265 vor H.264).
+  try {
+    const caps = RTCRtpReceiver.getCapabilities("video");
+    const passt = caps.codecs.filter((c) => (/h264/i.test(c.mimeType) && /packetization-mode=1/.test(c.sdpFmtpLine || "")) || /h265|hevc|av1/i.test(c.mimeType));
+    if (passt.length) tr.setCodecPreferences(passt);
+  } catch {}
+  eingabe = pc.createDataChannel("eingabe", { ordered: false, maxRetransmits: 0 });
+  steuer = pc.createDataChannel("steuer");
+  eingabe.binaryType = "arraybuffer";
+  steuer.onmessage = (m) => steuerNachricht(m.data);
+  steuer.onopen = () => { ping(); pingTimer = setInterval(ping, 2000); };
+
+  pc.ontrack = (ev) => {
+    const r = ev.receiver;
+    if (ev.track.kind === "audio") {
+      // Eigener Stream ohne Bezug zum Video: der Browser verzögert das Bild nicht für Lippensynchronität
+      const a = $("ton"); a.srcObject = new MediaStream([ev.track]); a.play().catch(() => hinweis("Für Ton einmal ins Bild klicken"));
+      return;
+    }
+    // Kein Ausgleichspuffer: jedes Bild sofort zeigen (niedrigste Latenz)
+    try { r.jitterBufferTarget = 0; } catch {}
+    try { r.playoutDelayHint = 0; } catch {}
+    const v = $("bild");
+    v.srcObject = new MediaStream([ev.track]);
+    v.play().catch(() => {});
+  };
+  pc.onconnectionstatechange = () => {
+    if (pc && (pc.connectionState === "failed" || pc.connectionState === "closed")) trennen("Verbindung verloren.");
+    // „disconnected“ kann sich wieder fangen – nach 3 s ohne Besserung aufgeben
+    clearTimeout(verbinden.weg);
+    if (pc && pc.connectionState === "disconnected") verbinden.weg = setTimeout(() => { if (pc && pc.connectionState !== "connected") trennen("Verbindung verloren."); }, 3000);
+    if (pc && pc.connectionState === "connected") {
+      $("start").style.display = "none";
+      $("buehne").classList.add("an");
+      $("bild").focus();
+      hinweis("Verbunden – Doppelklick für Vollbild", 3000);
+      statTimer = setInterval(statistik, 1000);
+    }
+  };
+
+  try {
+    const offer = await pc.createOffer();
+    await pc.setLocalDescription(offer);
+    const j = await api("/api/verbinden", { token: k.token, offer: { type: "offer", sdp: pc.localDescription.sdp } });
+    await pc.setRemoteDescription(j.answer);
+  } catch (e) {
+    if (e.antwort && e.antwort.neuKoppeln) merke(null);
+    trennen(e.message);
+  }
+}
+
+async function mikroUmschalten() {
+  if (!tonSender) return;
+  if (mikroSpur) {
+    await tonSender.replaceTrack(null);
+    mikroSpur.stop(); mikroSpur = null;
+    $("kMikro").textContent = "🎤 Mikro aus"; $("kMikro").classList.add("zweit");
+    return;
+  }
+  try {
+    // Echo-Unterdrückung an: der Ton des PCs läuft beim Gerät aus dem Lautsprecher
+    const s = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+    mikroSpur = s.getAudioTracks()[0];
+    await tonSender.replaceTrack(mikroSpur);
+    $("kMikro").textContent = "🎤 Mikro an"; $("kMikro").classList.remove("zweit");
+    hinweis("Mikrofon geht an den PC", 2500);
+  } catch (e) { hinweis("Kein Zugriff aufs Mikrofon: " + e.message, 5000); }
+}
+$("kMikro").onclick = () => void mikroUmschalten();
+
+function trennen(grund) {
+  if (mikroSpur) { mikroSpur.stop(); mikroSpur = null; $("kMikro").textContent = "🎤 Mikro aus"; $("kMikro").classList.add("zweit"); }
+  tonSender = null;
+  try { if (eingabe && eingabe.readyState === "open") eingabe.send(new Uint8Array([6])); } catch {}
+  clearInterval(statTimer); clearInterval(pingTimer);
+  if (pc) { const p = pc; pc = null; p.close(); }
+  if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+  if (document.pointerLockElement) document.exitPointerLock();
+  $("buehne").classList.remove("an");
+  $("start").style.display = "flex";
+  $("verbindeKnopf").textContent = "Verbinden";
+  $("verbindeKnopf").disabled = false;
+  zeigeStart();
+  fehler(grund && grund !== "Getrennt." ? grund : "");
+}
+
+function ping() { if (steuer && steuer.readyState === "open") steuer.send(JSON.stringify({ t: "ping", c: performance.timeOrigin + performance.now() })); }
+function steuerNachricht(d) {
+  let m; try { m = JSON.parse(d); } catch { return; }
+  if (m.t === "pong") {
+    const jetzt = performance.timeOrigin + performance.now();
+    const rtt = jetzt - m.c;
+    const versatz = m.h - (m.c + rtt / 2);
+    uhrVersatz = uhrVersatz === null ? versatz : uhrVersatz * 0.8 + versatz * 0.2;
+  } else if (m.t === "stat") hostStat = m;
+  else if (m.t === "ende") trennen(m.grund || "Vom PC getrennt.");
+  else if (m.t === "hinweis") hinweis(m.text, 9000);
+}
+
+// ---------------- Statistik ----------------
+let alt = null;
+let latenzen = [];
+const v = $("bild");
+if ("requestVideoFrameCallback" in HTMLVideoElement.prototype) {
+  const beiBild = (_jetzt, md) => {
+    // captureTime (abs-capture-time vom Host) = Zeitpunkt, an dem das Bild aus dem Encoder kam, in eigener Uhr
+    if (md.captureTime && md.expectedDisplayTime) latenzen.push(md.expectedDisplayTime - md.captureTime);
+    if (latenzen.length > 120) latenzen.shift();
+    v.requestVideoFrameCallback(beiBild);
+  };
+  v.requestVideoFrameCallback(beiBild);
+}
+async function statistik() {
+  if (!pc) return;
+  const s = await pc.getStats();
+  let ein = null, paar = null;
+  s.forEach((r) => {
+    if (r.type === "inbound-rtp" && r.kind === "video") ein = r;
+    if (r.type === "candidate-pair" && r.nominated && r.state === "succeeded") paar = r;
+  });
+  if (!ein) return;
+  const z = {
+    t: ein.timestamp, bytes: ein.bytesReceived, dec: ein.totalDecodeTime || 0, nDec: ein.framesDecoded || 0,
+    jb: ein.jitterBufferDelay || 0, nJb: ein.jitterBufferEmittedCount || 0, verl: ein.packetsLost || 0, pak: ein.packetsReceived || 0,
+  };
+  let text = "";
+  if (alt) {
+    const sek = (z.t - alt.t) / 1000;
+    const kbps = ((z.bytes - alt.bytes) * 8) / sek / 1000;
+    const dec = z.nDec > alt.nDec ? ((z.dec - alt.dec) / (z.nDec - alt.nDec)) * 1000 : 0;
+    const jb = z.nJb > alt.nJb ? ((z.jb - alt.jb) / (z.nJb - alt.nJb)) * 1000 : 0;
+    const pakete = z.pak - alt.pak + (z.verl - alt.verl);
+    const verlust = pakete > 0 ? ((z.verl - alt.verl) / pakete) * 100 : 0;
+    const rtt = paar && paar.currentRoundTripTime != null ? paar.currentRoundTripTime * 1000 : null;
+    const fps = ein.framesPerSecond || 0;
+    const anzeige = fps ? 1000 / fps / 2 : 0; // im Mittel halbe Bildzeit bis zur nächsten Bildwiederholung
+    const geschaetzt = (rtt != null ? rtt / 2 : 0) + jb + dec + anzeige;
+    const gemessen = latenzen.length ? latenzen.slice().sort((a, b) => a - b)[Math.floor(latenzen.length / 2)] : null;
+    const f = (x, n = 1) => (x == null || isNaN(x) ? "–" : x.toFixed(n));
+    text =
+      `Bild       ${ein.frameWidth || "?"}×${ein.frameHeight || "?"} @ ${f(fps, 0)} fps (Host ${hostStat.fps ?? "–"})\n` +
+      `Codec      ${hostStat.codec ?? "?"}${hostStat.adaptiv ? `   Ziel ${f((hostStat.ziel ?? 0) / 1000, 1)} Mbit/s (automatisch, ${hostStat.wechsel ?? 0}× angepasst)` : ""}\n` +
+      `Bitrate    ${f(kbps / 1000, 1)} Mbit/s${hostStat.mikro ? "   🎤 Mikro aktiv" : ""}\n` +
+      `Ping/RTT   ${f(rtt)} ms\n` +
+      `Verlust    ${f(verlust, 2)} %   Jitter ${f((ein.jitter || 0) * 1000)} ms\n` +
+      `Puffer     ${f(jb)} ms\n` +
+      `Dekodieren ${f(dec)} ms   (${ein.decoderImplementation || "?"}${ein.powerEfficientDecoder ? ", Hardware" : ""})\n` +
+      `Gesamt ≈   ${f(geschaetzt)} ms geschätzt` + (gemessen != null ? `\nab Encoder ${f(gemessen)} ms gemessen` : "") +
+      (uhrVersatz != null ? `` : ``);
+  }
+  alt = z;
+  $("stat").textContent = text || "Messe …";
+}
+
+// ---------------- Eingaben ----------------
+const sende = (bytes) => { if (eingabe && eingabe.readyState === "open") eingabe.send(bytes); };
+function bewegung(e) {
+  if (document.pointerLockElement === v) {
+    const b = new DataView(new ArrayBuffer(5)); b.setUint8(0, 1);
+    b.setInt16(1, Math.max(-32768, Math.min(32767, Math.round(e.movementX))), true);
+    b.setInt16(3, Math.max(-32768, Math.min(32767, Math.round(e.movementY))), true);
+    sende(b.buffer); return;
+  }
+  // Absolute Position über den tatsächlich sichtbaren Bildbereich (object-fit: contain)
+  const r = v.getBoundingClientRect();
+  const vb = v.videoWidth || r.width, vh = v.videoHeight || r.height;
+  const s = Math.min(r.width / vb, r.height / vh);
+  const w = vb * s, h = vh * s, ox = r.left + (r.width - w) / 2, oy = r.top + (r.height - h) / 2;
+  const x = (e.clientX - ox) / w, y = (e.clientY - oy) / h;
+  if (x < 0 || y < 0 || x > 1 || y > 1) return;
+  const b = new DataView(new ArrayBuffer(5)); b.setUint8(0, 2);
+  b.setUint16(1, Math.round(x * 65535), true); b.setUint16(3, Math.round(y * 65535), true);
+  sende(b.buffer);
+}
+v.addEventListener("pointermove", (e) => {
+  // Gefangene Maus: jede Teilbewegung zählt (Spiele). Freie Maus: nur die letzte Position.
+  if (document.pointerLockElement === v && e.getCoalescedEvents) { const t = e.getCoalescedEvents(); for (const x of (t.length ? t : [e])) bewegung(x); }
+  else bewegung(e);
+});
+const KNOPF = { 0: 0, 1: 1, 2: 2, 3: 3, 4: 4 };
+v.addEventListener("pointerdown", (e) => { v.focus(); $("ton").play().catch(() => {}); bewegung(e); if (e.button in KNOPF) sende(new Uint8Array([3, KNOPF[e.button], 1])); e.preventDefault(); });
+v.addEventListener("pointerup", (e) => { if (e.button in KNOPF) sende(new Uint8Array([3, KNOPF[e.button], 0])); e.preventDefault(); });
+v.addEventListener("contextmenu", (e) => e.preventDefault());
+v.addEventListener("wheel", (e) => {
+  const faktor = e.deltaMode === 1 ? 40 : e.deltaMode === 2 ? 800 : 1; // Zeilen/Seiten → Pixel
+  const dy = Math.round((e.deltaY * faktor * 120) / 100), dx = Math.round((e.deltaX * faktor * 120) / 100);
+  const b = new DataView(new ArrayBuffer(5)); b.setUint8(0, 4);
+  b.setInt16(1, Math.max(-32768, Math.min(32767, dy)), true); b.setInt16(3, Math.max(-32768, Math.min(32767, dx)), true);
+  sende(b.buffer); e.preventDefault();
+}, { passive: false });
+v.addEventListener("dblclick", vollbild);
+
+function taste(e, unten) {
+  if (!$("buehne").classList.contains("an")) return;
+  if (unten && e.ctrlKey && e.altKey && e.code === "KeyS") { $("stat").classList.toggle("an"); e.preventDefault(); return; }
+  // Qualität ändern: Strg+Alt+↑/↓ (±30 %, nie über die Einstellung am PC; der Wechsel ist nahtlos)
+  if (unten && e.ctrlKey && e.altKey && (e.code === "ArrowUp" || e.code === "ArrowDown")) {
+    const jetzt = hostStat.ziel || 20000;
+    const kbps = Math.round(e.code === "ArrowUp" ? jetzt * 1.3 : jetzt * 0.7);
+    if (steuer && steuer.readyState === "open") steuer.send(JSON.stringify({ t: "bitrate", kbps }));
+    hinweis(`Qualität: ${(kbps / 1000).toFixed(1)} Mbit/s (höchstens wie am PC eingestellt)`, 2000);
+    e.preventDefault(); return;
+  }
+  if (unten && e.ctrlKey && e.altKey && e.code === "KeyM") { mausFangen(); e.preventDefault(); return; }
+  const code = new TextEncoder().encode(e.code);
+  const b = new Uint8Array(2 + code.length); b[0] = 5; b[1] = unten ? 1 : 0; b.set(code, 2);
+  sende(b); e.preventDefault();
+}
+document.addEventListener("keydown", (e) => taste(e, true));
+document.addEventListener("keyup", (e) => taste(e, false));
+window.addEventListener("blur", () => sende(new Uint8Array([6]))); // Fenster verlassen → nichts bleibt gedrückt
+
+async function vollbild() {
+  try {
+    if (!document.fullscreenElement) {
+      await $("buehne").requestFullscreen({ navigationUI: "hide" });
+      // Im Vollbild auch Alt+Tab/Win/Esc an den PC schicken (Chrome/Edge)
+      if (navigator.keyboard && navigator.keyboard.lock) await navigator.keyboard.lock().catch(() => {});
+    } else await document.exitFullscreen();
+  } catch {}
+}
+function mausFangen() {
+  if (document.pointerLockElement === v) document.exitPointerLock();
+  else v.requestPointerLock({ unadjustedMovement: true }).catch(() => v.requestPointerLock());
+}
+$("kVoll").onclick = vollbild;
+$("kMaus").onclick = mausFangen;
+$("kStat").onclick = () => $("stat").classList.toggle("an");
+// ---------------- Controller (Gamepad API, Standard-Belegung → XInput) ----------------
+// Knopf-Index (Standard-Mapping) → XInput-Bit
+const PAD_BITS = { 0: 0x1000, 1: 0x2000, 2: 0x4000, 3: 0x8000, 4: 0x0100, 5: 0x0200, 8: 0x0020, 9: 0x0010, 10: 0x0040, 11: 0x0080, 12: 0x0001, 13: 0x0002, 14: 0x0004, 15: 0x0008, 16: 0x0400 };
+const padAlt = {}; // nr → { sig, zeit }
+const achse = (v) => Math.max(-32768, Math.min(32767, Math.round((Math.abs(v) < 0.08 ? 0 : v) * 32767)));
+function padsAbfragen() {
+  if (!pc || !eingabe || eingabe.readyState !== "open" || !navigator.getGamepads) return;
+  const jetzt = performance.now();
+  const da = new Set();
+  for (const g of navigator.getGamepads()) {
+    if (!g || g.index > 3) continue;
+    da.add(g.index);
+    let bits = 0;
+    for (const [i, bit] of Object.entries(PAD_BITS)) if (g.buttons[i] && g.buttons[i].pressed) bits |= bit;
+    const lt = Math.round(((g.buttons[6] && g.buttons[6].value) || 0) * 255), rt = Math.round(((g.buttons[7] && g.buttons[7].value) || 0) * 255);
+    const ax = g.axes;
+    // Browser: Y nach unten positiv → XInput: nach oben positiv
+    const werte = [achse(ax[0] || 0), -achse(ax[1] || 0), achse(ax[2] || 0), -achse(ax[3] || 0)];
+    const sig = [bits, lt, rt, ...werte].join(",");
+    const alt = padAlt[g.index];
+    if (alt && alt.sig === sig && jetzt - alt.zeit < 100) continue; // nur bei Änderung, sonst alle 100 ms (Paketverlust ausgleichen)
+    padAlt[g.index] = { sig, zeit: jetzt };
+    const b = new DataView(new ArrayBuffer(14));
+    b.setUint8(0, 7); b.setUint8(1, g.index); b.setUint16(2, bits, true); b.setUint8(4, lt); b.setUint8(5, rt);
+    werte.forEach((w, i) => b.setInt16(6 + i * 2, w, true));
+    sende(b.buffer);
+  }
+  for (const nr of Object.keys(padAlt)) if (!da.has(Number(nr))) { delete padAlt[nr]; sende(new Uint8Array([8, Number(nr)])); }
+}
+setInterval(padsAbfragen, 4); // ~250 Hz; requestAnimationFrame wäre im Hintergrund gedrosselt
+window.addEventListener("gamepadconnected", (e) => hinweis("Controller erkannt: " + e.gamepad.id.slice(0, 40)));
+
+document.addEventListener("pointerlockchange", () => hinweis(document.pointerLockElement ? "Maus gefangen – Esc gedrückt halten zum Freigeben" : "Maus frei"));
+</script>
+</body>
+</html>

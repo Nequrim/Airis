@@ -1,0 +1,2 @@
+# AIRIS Fernzugriff: der angemeldete Nutzer darf virtuelle Maus/Tastatur/Controller anlegen (uinput)
+KERNEL=="uinput", SUBSYSTEM=="misc", TAG+="uaccess", OPTIONS+="static_node=uinput"

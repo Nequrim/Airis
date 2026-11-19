@@ -5,7 +5,7 @@ import { readFileSync, existsSync, realpathSync } from 'node:fs';
 import { resolve, dirname, join, basename } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { claudeEnv, TOOLS, LOCAL_PROMPT_APPEND, DATA_DIR } from './env.js';
-import { claudeProgramm } from './plattform.js';
+import { claudeProgramm, WIN } from './plattform.js';
 import { KATALOG } from './katalog.js';
 import { kontextVon, nurDiesesModell } from './system.js';
 import { airisTools } from './tools.js';
@@ -17,6 +17,10 @@ import { werkzeugPfade } from './werkzeuge.js';
 import { skillHinweis } from './skilltreeLogik.js';
 import { platzFuerSprachmodell } from './vorlesen.js';
 import { pcRisiko, istPcAktion, type PcArgs } from './pcLogik.js';
+import { aufgabeBeschreibung, aufgabeRisiko } from './aufgabeLogik.js';
+import { homedir } from 'node:os';
+import { harnessHooks } from './codeHarness.js';
+import { einstellungen } from './einstellungen.js';
 import { befehlGefaehrlich, imProjekt } from './dauerlaufLogik.js';
 import { pruefstandWerkzeugSperre } from './pruefstandLogik.js';
 import { AGENTEN_ORDNER, EIGENE_SKILLS_ORDNER, eigeneAgenten, eigeneMcp, eigenePlugins, MCP_DATEI, projektSkills } from './agenten.js';
@@ -114,11 +118,15 @@ export class SessionManager {
   /** pro Chat-Schlüssel: Tools, die "für diese Sitzung" freigegeben wurden */
   private allowed = new Map<string, Set<string>>();
 
+  /** Wird gerufen, wenn der Nutzer bei einer „Hey AIRIS“-Aufgabe eine Aktion ablehnt (Schlüssel der Sitzung). */
+  beiAblehnung?: (key: string) => void;
+  private abgelehnt = new Set<string>();
+
   constructor(private send: Send) {}
 
   isRunning(key: string) { return this.running.has(key); }
 
-  async run(opts: { key: string; cwd: string; text: string; model: string; mode: PermissionMode; resume?: string; effort?: Aufwand; erwachsen?: boolean; nurAeste?: string[]; unbeaufsichtigt?: boolean | 'befehle' | 'pruefstand'; mcp?: Record<string, ReturnType<typeof airisTools>> }): Promise<{ text: string; fehler?: string }> {
+  async run(opts: { key: string; cwd: string; text: string; model: string; mode: PermissionMode; resume?: string; effort?: Aufwand; erwachsen?: boolean; nurAeste?: string[]; unbeaufsichtigt?: boolean | 'befehle' | 'pruefstand' | 'aufgabe'; mcp?: Record<string, ReturnType<typeof airisTools>> }): Promise<{ text: string; fehler?: string }> {
     const { key } = opts;
     // echte Fenstergröße für Claude Code + Grafikspeicher fürs aktive Modell freiräumen (vor der Laufprüfung: keine await-Lücke danach)
     const ctx = await kontextVon(opts.model);
@@ -136,7 +144,8 @@ export class SessionManager {
     // Prüfstand: abgeschottet – keine Plugins, keine eigenen MCP-Server
     const offen = opts.unbeaufsichtigt !== 'pruefstand';
     // Rückfrage mit Auswahlknöpfen (wie Claudes AskUserQuestion, aber nachsichtig: lokale Modelle schicken die Fragen oft als Text)
-    const rueckfrage = opts.unbeaufsichtigt ? undefined : createSdkMcpServer({
+    const aufgabe = opts.unbeaufsichtigt === 'aufgabe';
+    const rueckfrage = opts.unbeaufsichtigt && !aufgabe ? undefined : createSdkMcpServer({
       name: 'nutzer', version: '1.0.0',
       tools: [tool('rueckfrage', 'Stellt dem Nutzer 1–4 Fragen mit Auswahlknöpfen und wartet auf seine Antwort. Benutzen, wenn eine Entscheidung wirklich beim Nutzer liegt (Sprache, Design, Variante). Jede Frage: question, header (kurz), options (2–4, je label + description), multiSelect.',
         { fragen: z.any().describe('Liste der Fragen: [{"question": "…?", "header": "…", "options": [{"label": "…", "description": "…"}], "multiSelect": false}]') },
@@ -155,20 +164,24 @@ export class SessionManager {
       options: {
         cwd: opts.cwd,
         model: opts.model,
-        env: claudeEnv(opts.model, opts.effort === 'niedrig', werkzeugPfade(), ctx),
+        // Aufgaben unter Windows: echtes PowerShell-Werkzeug statt Git-Bash (gemessen: in Git-Bash mischte das Modell
+        // PowerShell-Befehle mit Bash-Pipes, scheiterte und zog daraus falsche Schlüsse)
+        env: { ...claudeEnv(opts.model, opts.effort === 'niedrig', werkzeugPfade(), ctx), ...(aufgabe && WIN ? { CLAUDE_CODE_USE_POWERSHELL_TOOL: '1' } : {}) },
         resume: opts.resume,
         permissionMode: opts.mode,
         // Prüfstand: nichts automatisch erlauben – jede Nutzung läuft durch pruefstandErlaubt (Pfadgrenze auch fürs Lesen)
         allowedTools: opts.unbeaufsichtigt === 'pruefstand' ? [] : [...READ_ONLY, ...LESEND, ...(rueckfrage ? ['mcp__nutzer__rueckfrage'] : [])],
         // Werkzeuge wie in Claude Code: dazu Notebooks, Webseiten holen, Hintergrund-Befehle beenden
-        tools: [...TOOLS, 'NotebookEdit', 'WebFetch', 'TaskStop', 'Skill', 'ExitPlanMode', ...(mitAgent ? ['Agent'] : [])],
+        tools: [...(aufgabe && WIN ? TOOLS.map((t) => (t === 'Bash' ? 'PowerShell' : t)) : TOOLS), 'NotebookEdit', 'WebFetch', 'TaskStop', 'Skill', 'ExitPlanMode', ...(mitAgent ? ['Agent'] : [])],
         ...(mitUnteragenten ? { agents: UNTERAGENTEN as unknown as Record<string, { description: string; prompt: string; tools?: string[]; model?: 'inherit' }> } : {}),
         // alle Skills (mitgelieferte, eigene, Projekt- und Plugin-Skills); im Dauerlauf mit Ast-Auswahl nur die gewählten
         skills: opts.nurAeste?.length ? [...sk.skills, ...projektSkills(opts.cwd)] : 'all',
         ...(offen && eigenePlugins().length ? { plugins: eigenePlugins() } : {}),
         strictMcpConfig: true,
-        mcpServers: { ...(offen ? eigeneMcp() : {}), airis: airisTools(() => opts.cwd, sk.werkzeuge), ...(rueckfrage ? { nutzer: rueckfrage } : {}), ...opts.mcp } as Record<string, any>,
+        mcpServers: { ...(offen ? eigeneMcp() : {}), airis: airisTools(() => opts.cwd, aufgabe ? undefined : sk.werkzeuge), ...(rueckfrage ? { nutzer: rueckfrage } : {}), ...opts.mcp } as Record<string, any>,
         settingSources: ['user', 'project'],
+        // Harness für lokale Modelle: Prüfung vor „fertig“ (nicht im Prüfstand/bei Aufgaben auf dem PC), Schleifenschutz, Edit-Hilfe
+        hooks: harnessHooks({ cwd: opts.cwd, pruefen: !aufgabe && opts.unbeaufsichtigt !== 'pruefstand' && einstellungen().codePruefen !== false }),
         includePartialMessages: true,
         abortController: abort,
         maxTurns: 150,
@@ -178,7 +191,10 @@ export class SessionManager {
         ...(opts.effort === 'niedrig' ? { thinking: { type: 'disabled' as const } }
           : opts.effort ? { maxThinkingTokens: DENKBUDGET[opts.effort] } : {}),
         systemPrompt: { type: 'preset', preset: 'claude_code', append: [LOCAL_PROMPT_APPEND, erweiterbar(), ...(opts.erwachsen ? [ERWACHSEN_SYSTEM] : [])].join('\n') },
-        canUseTool: (toolName, input, { signal }) => opts.unbeaufsichtigt === 'pruefstand'
+        canUseTool: (toolName, input, { signal }) => aufgabe
+          // „Hey AIRIS“-Aufgabe auf dem echten PC: Lesen frei, Ändern fragt (Karte an der Figur), Gefährliches nie
+          ? this.aufgabeFrage(key, opts.cwd, toolName, input, signal)
+          : opts.unbeaufsichtigt === 'pruefstand'
           ? Promise.resolve(pruefstandErlaubt(toolName, input, opts.cwd))
           : opts.unbeaufsichtigt === 'befehle'
           // Dauerlauf mit Befehlen: alles im Projekt erlaubt, gefährliche Shell-Befehle und Dateien außerhalb nie
@@ -208,6 +224,23 @@ export class SessionManager {
       this.send({ type: 'turnEnd', key, error });
     }
     return { text: ergebnisText, fehler: error };
+  }
+
+  private aufgabeFrage(key: string, cwd: string, toolName: string, input: Record<string, unknown>, signal: AbortSignal): Promise<PermissionResult> {
+    const r = aufgabeRisiko(toolName, input, homedir());
+    if (r === 'frei') return Promise.resolve({ behavior: 'allow', updatedInput: input });
+    // Nach einem „Nein“: keine weiteren Rückfragen und keine Umwege mehr – nur noch zusammenfassen
+    if (this.abgelehnt.has(key)) return Promise.resolve({ behavior: 'deny', message: 'Der Nutzer hat schon Nein gesagt. Keine weiteren Aktionen: beende JETZT mit dem, was du schon herausgefunden hast, und der ERGEBNIS-Zeile.' });
+    if (r === 'nie') return Promise.resolve({ behavior: 'deny', message: 'Das macht AIRIS nie (Passwörter, Bankdaten, Sicherheitsfunktionen abschalten, Datenträger/Bootloader). Finde einen anderen Weg oder sag dem Nutzer ehrlich, dass er das selbst tun muss.' });
+    // Jede Änderung einzeln bestätigen (kein „für die Sitzung erlauben“ bei Aufgaben auf dem echten PC)
+    return this.ask(key, cwd, toolName, { ...input, beschreibung: aufgabeBeschreibung(toolName, input) }, signal)
+      .then((x) => {
+        if (x.behavior === 'allow') return { behavior: 'allow', updatedInput: input };
+        // „Nein“ heißt nein: kein Umweg, kein weiterer Versuch (gemessen: sonst suchte der Agent 13 Minuten nach Umwegen)
+        this.abgelehnt.add(key);
+        this.beiAblehnung?.(key);
+        return { behavior: 'deny', message: 'Der Nutzer hat NEIN gesagt. Versuche keinen Umweg. Beende jetzt mit dem, was du schon herausgefunden hast, und der ERGEBNIS-Zeile.' };
+      });
   }
 
   private ask(key: string, cwd: string, toolName: string, input: Record<string, unknown>, signal: AbortSignal): Promise<PermissionResult> {

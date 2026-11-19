@@ -7,7 +7,7 @@
 import { useEffect, useRef } from 'react';
 import { socket } from './socket';
 import { abonniere as vorleseAbo, autoVorlesen, vorlesen, type VorleseStand } from './vorlesen';
-import { alsWav, befehlAus, bestaetigtPerSprache, herunterrechnen, istNurWeckwort, rms, Vad, verbinden } from './sprachsteuerungLogik';
+import { alsWav, befehlAus, unsicher, bestaetigtPerSprache, herunterrechnen, istNurWeckwort, rms, Vad, verbinden } from './sprachsteuerungLogik';
 
 export const SPRACHBEFEHL = 'airis:sprachbefehl';
 export const BESTAETIGEN = 'airis:bestaetigen';
@@ -102,6 +102,10 @@ export interface Rueckmeldung {
   /** Befehl erkannt – Oberfläche soll in den Chat wechseln; `angenommen` = ChatTab hat gesendet. */
   befehl: (text: string, angenommen: boolean) => void;
   meldung: (text: string, fehler?: boolean) => void;
+  /** Optional (Desktop-Figur): Befehl selbst ausführen statt an den Chat zu schicken. true = angenommen. */
+  ausfuehren?: (text: string) => boolean;
+  /** Optional: „Hey AIRIS“ allein gehört – die Figur reagiert („Ja?“). */
+  weckwort?: () => void;
 }
 
 const VORLAUF_MS = 400;          // so viel Ton vor dem Sprechbeginn behalten („AIRIS“ nicht abschneiden)
@@ -115,7 +119,20 @@ let rueck: Rueckmeldung | null = null;
 let aiSpricht = false;
 let weckwortBis = 0;
 
-async function erkennen(wav: ArrayBuffer): Promise<string> {
+/**
+ * Zweistufig: „klein“ (Whisper small, bleibt geladen) prüft jede Äußerung schnell aufs Weckwort,
+ * „gross“ (large-v3-turbo) erkennt danach den Befehl genau. Alte Backends ohne /api/hoeren: Diktat.
+ */
+let letzteSicherheit: number | undefined;
+async function erkennen(wav: ArrayBuffer, stufe: 'klein' | 'gross' = 'gross'): Promise<string> {
+  letzteSicherheit = undefined;
+  const h = await fetch(`/api/hoeren?stufe=${stufe}`, { method: 'POST', body: new Blob([wav], { type: 'audio/wav' }), headers: { 'x-airis-token': window.AIRIS_TOKEN ?? '' } }).catch(() => null);
+  if (h && h.status !== 404) {
+    const j = await h.json() as { text?: string; fehler?: string; sicher?: number };
+    if (j.fehler) throw new Error(j.fehler);
+    letzteSicherheit = j.sicher;
+    return (j.text ?? '').trim();
+  }
   const antwort = await fetch('/api/diktat?sprache=de', { method: 'POST', body: new Blob([wav], { type: 'audio/wav' }), headers: { 'x-airis-token': window.AIRIS_TOKEN ?? '' } });
   const j = await antwort.json() as { text?: string; fehler?: string };
   if (j.fehler) throw new Error(j.fehler);
@@ -133,11 +150,12 @@ export function verarbeite(text: string, r: Rueckmeldung | null = rueck): 'besta
   if (!befehl && Date.now() < weckwortBis && !istNurWeckwort(text)) befehl = text.trim();
   if (befehl) {
     weckwortBis = 0;
+    if (r?.ausfuehren) { r.befehl(befehl, r.ausfuehren(befehl)); return 'befehl'; }
     const id = befehlSenden(befehl);
     r?.befehl(befehl, !!id);
     return 'befehl';
   }
-  if (istNurWeckwort(text)) { weckwortBis = Date.now() + WECKWORT_FENSTER_MS; setze({ zustand: 'wartetAufBefehl' }); return 'weckwort'; }
+  if (istNurWeckwort(text)) { weckwortBis = Date.now() + WECKWORT_FENSTER_MS; setze({ zustand: 'wartetAufBefehl' }); r?.weckwort?.(); return 'weckwort'; }
   return 'nichts';
 }
 
@@ -182,7 +200,17 @@ export async function starteZuhoeren(r: Rueckmeldung) {
     teile.push(block);
     beschaeftigt = true; setze({ zustand: 'erkennt' });
     const wav = alsWav(herunterrechnen(verbinden(teile), ctx.sampleRate));
-    void erkennen(wav)
+    const imFenster = Date.now() < weckwortBis || offeneBestaetigungen() > 0;
+    void (async () => {
+      let text = await erkennen(wav, imFenster ? 'gross' : 'klein');
+      // Weckwort mit Befehl: war das kleine Modell unsicher, den Befehl vom großen genau erkennen lassen
+      // (gemessen: klein ≈ 1,4 s, groß ≈ 5 s auf der CPU – darum nur bei Bedarf)
+      if (!imFenster && befehlAus(text) && unsicher(letzteSicherheit)) {
+        const genau = await erkennen(wav, 'gross').catch(() => '');
+        if (befehlAus(genau)) text = genau;
+      }
+      return text;
+    })()
       .then((text) => { setze({ letzterText: text, fehler: undefined }); verarbeite(text); })
       .catch((err: Error) => { setze({ fehler: err.message }); rueck?.meldung(err.message, true); })
       .finally(() => { beschaeftigt = false; if (laufend) setze({ zustand: ruheZustand() }); });

@@ -46,6 +46,7 @@ export function baue() {
         [`${fwd(join(stage, 'sidecar'))}/`]: 'sidecar/', [`${fwd(join(stage, 'ui'))}/`]: 'ui/',
         [`${fwd(join(stage, 'python'))}/`]: 'python/', [`${fwd(join(stage, 'kid'))}/`]: 'kid/',
         ...(existsSync(join(stage, 'sd')) ? { [`${fwd(join(stage, 'sd'))}/`]: 'sd/' } : {}),
+        ...(existsSync(join(stage, 'stream')) ? { [`${fwd(join(stage, 'stream'))}/`]: 'stream/' } : {}),
       },
     },
   };

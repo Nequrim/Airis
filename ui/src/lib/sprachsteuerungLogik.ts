@@ -39,6 +39,12 @@ export function istNurWeckwort(text: string): boolean {
   return !!text && WECKWORT.test(glaetten(text)) && befehlAus(text) === null;
 }
 
+/**
+ * War die schnelle Erkennung unsicher? (Whisper: schlechteste mittlere Log-Wahrscheinlichkeit eines Abschnitts.)
+ * Ohne Wert (altes Backend) gilt sie als unsicher → genaue Erkennung.
+ */
+export const unsicher = (sicher: number | undefined, grenze = -0.45) => sicher === undefined || sicher < grenze;
+
 const JA = [
   /^(?:ja\s+)?(?:bitte\s+)?bestätig(?:e|en|t)?(?:\s+bitte)?$/u,
   /^(?:ja\s+)?bestätigung$/u,

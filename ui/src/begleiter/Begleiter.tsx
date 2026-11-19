@@ -4,12 +4,20 @@
 // und Bild-KI und schläft ein, wenn lange nichts passiert.
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { socket } from '../lib/socket';
-import { abonniere, vorlesen } from '../lib/vorlesen';
+import { abonniere, mundAnalyseAn, mundPegel, vorlesen } from '../lib/vorlesen';
+import { RigFigur } from './rig/RigFigur';
+import type { Clip } from './rig/rigLogik';
+import { ohneTags } from './rig/sprachGesten';
 import type { BegleiterEinstellung, ServerMsg } from '../../../agent-host/src/protocol';
 import { blasenText, EINSCHLAFEN_MS, fallSchritte, landePosition, werkzeugText, type Stimmung } from './begleiterLogik';
 import { RASTER_B, RASTER_H, WOLF_CSS, WolfFigur } from './WolfFigur';
 import { AirisModell, MODELL_CSS } from './AirisModell';
 import { Spiele } from './Spiele';
+import { abonniereHoeren, starteZuhoeren, stoppeZuhoeren, useSprachBestaetigung, type HoerStand } from '../lib/sprachsteuerung';
+import { istHandlung } from '../../../agent-host/src/aufgabeLogik';
+
+/** „Hey AIRIS, stopp“ & Co. */
+const STOPP = /^(stopp?|halt|abbrechen|brich (das )?ab|hör auf|hoer auf|lass es)\b/i;
 
 // Tauri (withGlobalTauri) – im normalen Browser fehlt es, dann ist die Figur nur eine Vorschau
 type TauriWin = {
@@ -41,8 +49,15 @@ export function Begleiter() {
   const [herzen, setHerzen] = useState<number[]>([]);
   const [spiele, setSpiele] = useState(false);
   const [medien, setMedien] = useState<{ titel?: string; kuenstler?: string; app?: string; spielt: boolean } | null>(null);
+  const [hoer, setHoer] = useState<HoerStand>({ zustand: 'aus' });
+  const [karte, setKarte] = useState<{ id: string; text: string } | null>(null);
+  const [aufgabeLaeuft, setAufgabeLaeuft] = useState(false);
+  const [aktion, setAktion] = useState<{ name: string; nr: number } | null>(null);
+  const [eigene, setEigene] = useState<Record<string, Clip>>({});
+  const [rede, setRede] = useState<{ text: string; nr: number } | null>(null);
+  const [auftritt, setAuftritt] = useState<{ richtung: 1 | -1; nr: number } | null>(null);
   const player = !!medien?.titel && !spiele;
-  const r = useRef({ zuletzt: Date.now(), sitzt: false, perch: null as [number, number, number, number] | null, beschaeftigt: false, antwort: '', sichtbar: false, blaseZeit: 0, spricht: false, player: false });
+  const r = useRef({ wartendeRede: null as string | null, zuletzt: Date.now(), sitzt: false, perch: null as [number, number, number, number] | null, beschaeftigt: false, antwort: '', sichtbar: false, blaseZeit: 0, spricht: false, player: false });
   r.current.player = player;
   const groesse = conf.groesse ?? 1;
 
@@ -53,12 +68,15 @@ export function Begleiter() {
     if (dauerMs) window.setTimeout(() => setStimmungRoh((jetzt) => (jetzt === s ? (r.current.beschaeftigt ? 'arbeitet' : 'ruhe') : jetzt)), dauerMs);
   }, []);
   const sag = useCallback((text: string, ms = 9000, laut = false) => {
-    const t = blasenText(text);
+    const t = blasenText(ohneTags(text));
     setBlase(t); r.current.blaseZeit = Date.now();
     const zeit = r.current.blaseZeit;
     if (ms) window.setTimeout(() => { if (r.current.blaseZeit === zeit && !tippt) setBlase(''); }, ms);
-    if (laut && conf.laut && t) vorlesen(`begleiter-${Date.now()}`, t);
-  }, [conf.laut, tippt]);
+    // Hört sie auf „Hey AIRIS“, antwortet sie auch laut (wer mit ihr spricht, schaut nicht auf die Sprechblase)
+    const stimme = laut && (conf.laut || (conf.an && conf.hoeren !== false)) && !!t;
+    // Mimik und Gesten zum Gesagten: mit Stimme ab dem ersten gesprochenen Satz, sonst sofort
+    if (stimme) { r.current.wartendeRede = t; vorlesen(`begleiter-${Date.now()}`, t); } else if (t) setRede({ text: t, nr: Date.now() });
+  }, [conf.laut, conf.an, conf.hoeren, tippt]);
 
   // ---------- Fenster: Größe, Sichtbarkeit, Landen ----------
   const landen = useCallback(async (sanft = true) => {
@@ -80,6 +98,8 @@ export function Begleiter() {
     document.body.style.background = 'transparent';
     socket.start();
     socket.send({ type: 'einstellungen' });
+    socket.send({ type: 'figurAnimationen' });
+    mundAnalyseAn(); // Lippen folgen der echten Lautstärke der Stimme
   }, []);
 
   useEffect(() => {
@@ -97,26 +117,63 @@ export function Begleiter() {
         if (arbeit) await fenster.setPosition(physisch(arbeit.x + arbeit.b - gr.width - 40, arbeit.y + Math.round(arbeit.h * 0.2)));
         // Windows: ein unsichtbar angelegtes, rahmenloses Fenster kommt sonst minimiert (−32000/−32000) zurück
         await fenster.unminimize().catch(() => {});
+        if ((conf.modell ?? 'cyber') === 'cyber') setAuftritt({ richtung: 1, nr: Date.now() });
         await fenster.show();
         await landen(true);
         setStimmung('winkt', 2500); sag('Hallo! Ich bin jetzt auf deinem Desktop.', 5000);
       })();
-    } else if (!conf.an && r.current.sichtbar) { r.current.sichtbar = false; void fenster.hide(); }
+    } else if (!conf.an && r.current.sichtbar) {
+      r.current.sichtbar = false;
+      if ((conf.modell ?? 'cyber') === 'cyber') { setAuftritt({ richtung: -1, nr: Date.now() }); window.setTimeout(() => { if (!r.current.sichtbar) void fenster.hide(); }, 2400); }
+      else void fenster.hide();
+    }
     void fenster.setIgnoreCursorEvents(!!conf.durchklicken);
   }, [conf.an, conf.durchklicken, landen, sag, setStimmung]);
+
+  // ---------- „Hey AIRIS“: dauerhaft zuhören, solange die Figur da ist ----------
+  const sagRef = useRef(sag); sagRef.current = sag;
+  const stimmungRef = useRef(setStimmung); stimmungRef.current = setStimmung;
+  useEffect(() => abonniereHoeren(setHoer), []);
+  useEffect(() => {
+    if (!conf.an || conf.hoeren === false) { stoppeZuhoeren(); return; }
+    void starteZuhoeren({
+      weckwort: () => { stimmungRef.current('freut', 1500); sagRef.current('Ja?', 6000); },
+      befehl: () => {},
+      meldung: (t, fehler) => { if (fehler) sagRef.current(`Mikrofon: ${t}`, 6000); },
+      ausfuehren: (text) => {
+        if (STOPP.test(text.trim())) { socket.send({ type: 'aufgabeStoppen' }); stimmungRef.current('ruhe'); sagRef.current('Okay, ich höre auf.', 4000, true); return true; }
+        r.current.antwort = '';
+        stimmungRef.current('denkt');
+        if (istHandlung(text)) { sagRef.current(`„${text}“ – mach ich!`, 5000); socket.send({ type: 'aufgabeStarten', ziel: text, quelle: 'sprache' }); }
+        else { setBlase('…'); socket.send({ type: 'chatSenden', id: CHAT, text, modell: 'auto', aufwand: 'mittel' }); }
+        return true;
+      },
+    }).catch(() => sagRef.current('Ich komme nicht ans Mikrofon – erlaubst du es mir?', 8000));
+    return () => stoppeZuhoeren();
+  }, [conf.an, conf.hoeren]);
+
+  // Bestätigung per Sprache („Ja, bestätigen“) für die Karte der laufenden Aufgabe
+  const karteAntwort = useCallback((ja: boolean) => {
+    setKarte((k) => { if (k) socket.send({ type: 'permissionResponse', id: k.id, decision: ja ? 'allow' : 'deny', ...(ja ? {} : { message: 'Der Nutzer hat das abgelehnt. Such einen anderen Weg ohne diese Aktion oder hör auf.' }) }); return null; });
+    setStimmung(ja ? 'arbeitet' : 'ruhe');
+  }, [setStimmung]);
+  useSprachBestaetigung(!!karte, () => karteAntwort(true));
 
   // ---------- Ereignisse von AIRIS ----------
   useEffect(() => socket.on((m: ServerMsg) => {
     switch (m.type) {
       case 'einstellungen': setConf(m.einstellungen.begleiter ?? { an: false }); break;
       case 'medien': setMedien(m.stand); break;
+      case 'figurAnimationen': setEigene(m.clips); break;
       case 'begleiterAktion': {
         const a = m.aktion;
         if (a === 'sagen') { setStimmung('spricht', 3000); sag(m.text ?? '', 10000, true); }
         else if (a === 'winken' || a === 'tanzen' || a === 'freuen' || a === 'glitch') setStimmung(a === 'winken' ? 'winkt' : a === 'tanzen' ? 'tanzt' : a === 'freuen' ? 'freut' : 'glitch', a === 'tanzen' ? 6000 : 2500);
         else if (a === 'schlafen') setStimmungRoh('schlaeft');
         else if (a === 'aufwachen') setStimmung('freut', 1500);
-        if (m.text && a !== 'sagen') sag(m.text);
+        else if (a === 'zeigen' && (conf.modell ?? 'cyber') === 'cyber') setAuftritt({ richtung: 1, nr: Date.now() });
+        else if (a === 'animation' && m.text) { aktiv(); setStimmungRoh('ruhe'); setAktion({ name: m.text, nr: Date.now() }); }
+        if (m.text && a !== 'sagen' && a !== 'animation') sag(m.text);
         break;
       }
       // eigener Chat der Figur: Antwort in der Sprechblase
@@ -143,16 +200,39 @@ export function Begleiter() {
           const werkzeug = msg.message?.content?.find((b) => b.type === 'tool_use');
           r.current.beschaeftigt = true;
           setStimmungRoh('arbeitet');
-          if (werkzeug?.name) sag(`Code-Agent: ${werkzeugText(werkzeug.name, werkzeug.input)}`, 6000);
+          if (werkzeug?.name) sag(m.key.startsWith('aufgabe-') ? werkzeugText(werkzeug.name, werkzeug.input) : `Code-Agent: ${werkzeugText(werkzeug.name, werkzeug.input)}`, m.key.startsWith('aufgabe-') ? 0 : 6000);
           aktiv();
         }
         break;
       }
+      // „Hey AIRIS“-Aufgabe: Fortschritt, Nachdenken, Ergebnis
+      case 'aufgabe': {
+        const a = m.aufgabe;
+        if (a.status === 'laeuft') {
+          setAufgabeLaeuft(true); r.current.beschaeftigt = true; setStimmungRoh(a.schritt?.startsWith('Hat nicht') ? 'denkt' : 'arbeitet');
+          if (a.schritt) sag(a.gedanke && a.versuch > 0 ? `${a.schritt}\n(${a.gedanke})` : a.schritt, 0, a.versuch > 0 && !a.schritt.startsWith('Hat nicht'));
+        } else {
+          setAufgabeLaeuft(false); r.current.beschaeftigt = false; setKarte(null);
+          setStimmung(a.status === 'erledigt' ? 'freut' : a.status === 'gescheitert' ? 'glitch' : 'ruhe', 2500);
+          sag(a.antwort ?? '', 14000, true);
+        }
+        break;
+      }
+      case 'aufgabeFehler': setStimmung('wartet', 3000); sag(m.text, 8000, true); break;
+      case 'permissionCancelled': setKarte((k) => (k?.id === m.id ? null : k)); break;
       case 'permissionRequest':
+        if (m.key.startsWith('aufgabe-')) {
+          const text = String(m.input.beschreibung ?? m.toolName);
+          setKarte({ id: m.id, text });
+          setStimmungRoh('wartet');
+          sag(`Darf ich das? ${text}`, 0, true);
+          break;
+        }
         setStimmungRoh('wartet');
         sag(m.toolName === 'AskUserQuestion' ? 'Der Code-Agent hat eine Frage an dich.' : m.toolName === 'ExitPlanMode' ? 'Der Plan ist fertig – schau ihn dir an.' : 'Der Code-Agent braucht deine Freigabe.', 0, true);
         break;
       case 'turnEnd':
+        if (m.key.startsWith('aufgabe-')) break;   // Ergebnis meldet die Aufgabe selbst (nach der Prüfung)
         r.current.beschaeftigt = false;
         if (m.error) { setStimmung('glitch', 2000); sag('Beim Code-Agenten ging etwas schief.', 8000); }
         else { setStimmung('freut', 2000); sag('Der Code-Agent ist fertig!', 6000, true); }
@@ -213,7 +293,10 @@ export function Begleiter() {
   };
 
   // Mund bewegt sich, solange die Stimme spricht oder Text hereinkommt
-  useEffect(() => abonniere((s) => { r.current.spricht = !!s.id && s.status !== 'fertig'; }), []);
+  useEffect(() => abonniere((s) => {
+    r.current.spricht = !!s.id && s.status !== 'fertig';
+    if (r.current.wartendeRede && (/^Satz 1\//.test(s.status) || s.status === 'System-Stimme' || s.fehler)) { setRede({ text: r.current.wartendeRede, nr: Date.now() }); r.current.wartendeRede = null; }
+  }), []);
   useEffect(() => {
     const t = window.setInterval(() => setMund((m) => (stimmung === 'spricht' || r.current.spricht ? !m : false)), 140);
     return () => clearInterval(t);
@@ -311,7 +394,18 @@ export function Begleiter() {
       `}</style>
       {spiele && <div className="mb-6 mr-2"><Spiele kommentar={(t, st) => { if (st) setStimmung(st, 2500); sag(t, 5000); }} schliessen={() => void spieleUmschalten(false)} /></div>}
       <div style={{ width: BREITE * groesse, display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
-      {(blase || tippt) && (
+      {karte && (
+        <div className="blase relative rounded-xl px-3 py-2 text-[13px] leading-snug mb-2 max-w-[260px]" onPointerDown={(e) => e.stopPropagation()}>
+          <div className="font-medium mb-1">Darf ich das?</div>
+          <div className="mb-2 break-words">{karte.text}</div>
+          <div className="flex gap-1.5">
+            <button className="fknopf !w-auto px-2.5 text-[12px]" onClick={() => karteAntwort(true)}>Ja</button>
+            <button className="fknopf !w-auto px-2.5 text-[12px]" onClick={() => karteAntwort(false)}>Nein</button>
+          </div>
+          <div className="text-[11px] opacity-70 mt-1">oder sag „Ja, bestätigen“</div>
+        </div>
+      )}
+      {!karte && (blase || tippt) && (
         <div className="blase relative rounded-xl px-3 py-2 text-[13px] leading-snug mb-2 max-w-[250px]" style={{ fontSize: 13 * Math.min(1.3, groesse) }}>
           {tippt ? (
             <input autoFocus value={eingabe} onChange={(e) => setEingabe(e.target.value)} placeholder="Sag mir was …"
@@ -321,9 +415,24 @@ export function Begleiter() {
         </div>
       )}
       <div className={`relative ${medien?.spielt ? 'musik' : ''}`} onPointerDown={runter} onPointerMove={(e) => void bewegt(e)} onPointerUp={hoch} style={{ cursor: 'grab', touchAction: 'none' }}>
+        {hoer.zustand !== 'aus' && (
+          <span className="absolute left-1 top-[14%] text-[15px] select-none" style={{ opacity: hoer.zustand === 'spricht' ? 0.35 : 0.9 }}
+            title={hoer.zustand === 'wartetAufBefehl' ? 'Ja? Sag deinen Befehl' : hoer.zustand === 'nimmt' ? 'Ich höre …' : hoer.zustand === 'erkennt' ? 'Ich verstehe …' : 'Ich höre auf „Hey AIRIS“'}>
+            {hoer.zustand === 'nimmt' || hoer.zustand === 'wartetAufBefehl' ? '🎙️' : hoer.zustand === 'erkennt' ? '💭' : '👂'}
+          </span>
+        )}
+        {aufgabeLaeuft && (
+          <button className="fknopf absolute left-0 bottom-[8%] !w-auto px-2 text-[11px]" title="Aufgabe abbrechen (oder „Hey AIRIS, stopp“)" onPointerDown={(e) => e.stopPropagation()} onClick={() => socket.send({ type: 'aufgabeStoppen' })}>■ Stopp</button>
+        )}
         {herzen.map((h, i) => <span key={h} className="herz text-lg" style={{ left: `${40 + i * 12}%`, top: -10 }}>♥</span>)}
-        {(conf.modell ?? 'airis') === 'airis'
-          ? <AirisModell stimmung={stimmung} hoehe={Math.round(270 * groesse)} mundOffen={mund} themeFarben={conf.themeFarben === true} />
+        {(conf.modell ?? 'cyber') === 'cyber'
+          ? <RigFigur profil="cyber" stimmung={stimmung} hoehe={Math.round(270 * groesse)} sprechPegel={mundPegel} spricht={stimmung === 'spricht' || r.current.spricht} musik={!!medien?.spielt}
+              aktion={aktion} rede={rede} auftritt={auftritt} eigene={eigene} nutzerWeg={() => (Date.now() - r.current.zuletzt) / 1000} erfinden={() => socket.send({ type: 'figurErfinden' })} />
+          : (conf.modell ?? 'cyber') === 'airis'
+          ? (conf.lebendig !== false && !conf.themeFarben
+            ? <RigFigur profil="klassisch" rede={rede} stimmung={stimmung} hoehe={Math.round(270 * groesse)} sprechPegel={mundPegel} spricht={stimmung === 'spricht' || r.current.spricht} musik={!!medien?.spielt}
+                aktion={aktion} eigene={eigene} nutzerWeg={() => (Date.now() - r.current.zuletzt) / 1000} erfinden={() => socket.send({ type: 'figurErfinden' })} />
+            : <AirisModell stimmung={stimmung} hoehe={Math.round(270 * groesse)} mundOffen={mund} themeFarben={conf.themeFarben === true} />)
           : <WolfFigur stimmung={stimmung} pixel={pixel} mundOffen={mund} />}
         <div className={`leiste absolute right-0 top-[18%] flex flex-col gap-1 ${tippt ? 'an' : ''}`} onPointerDown={(e) => e.stopPropagation()}>
           <button className="fknopf" title="Mit AIRIS schreiben" onClick={() => { setTippt(true); aktiv(); }}>💬</button>

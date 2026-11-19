@@ -87,6 +87,7 @@ jobs:
           if (-not $ok) { Get-Content backend.log, backend.err; exit 1 }
           & (Join-Path $stage 'python\python.exe') -c "import numpy, PIL, docx; print('Python OK')"
           if (-not (Test-Path (Join-Path $stage 'sidecar\node_modules\@anthropic-ai\claude-agent-sdk-win32-x64\claude.exe'))) { Write-Error 'claude.exe fehlt'; exit 1 }
+          if (-not (Test-Path (Join-Path $stage 'stream\airis-stream.exe'))) { Write-Error 'Fernzugriff-Host airis-stream.exe fehlt'; exit 1 }
           Write-Output 'Rauchtest OK'
 
       - name: Installationstest (Setup installieren, AIRIS starten, Backend antwortet)

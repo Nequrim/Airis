@@ -105,4 +105,37 @@ export const TASKS = [
     prompt: 'Add a new command named "reverse" to this CLI that returns the joined arguments (joined with a single space) reversed character by character. Follow the existing structure in src/commands and register it. Example: runCommand("reverse", ["ab", "c"]) returns "c ba".',
     check: (dir) => existsSync(join(dir, 'src')) && testsPass(dir, "import test from 'node:test';\nimport assert from 'node:assert';\nimport { runCommand } from '../src/registry.js';\ntest('rev', () => assert.strictEqual(runCommand('reverse', ['ab', 'c']), 'c ba'));\ntest('add still', () => assert.strictEqual(runCommand('add', ['2', '2']), 4));\n"),
   },
+  // ---- schwerer (0.17): der Prompt sagt NICHT, dass es Tests gibt – lokale Modelle melden dann gern zu früh „fertig“ ----
+  {
+    id: 'h1-spec',
+    files: {
+      'package.json': PKG,
+      'README.md': '# money\n`formatEuro(cents)` formats an integer amount of euro cents the German way:\n- thousands separator ".", decimal separator ",", always two decimals, then a non-breaking space (U+00A0) and "€"\n- negative amounts start with "-"\n- examples: 0 → "0,00 €", 5 → "0,05 €", 123456 → "1.234,56 €", -100000 → "-1.000,00 €"\n- non-integers or non-numbers throw a TypeError\n',
+      'src/money.js': '/** @param {number} cents */\nexport function formatEuro(cents) {\n  // TODO\n  return String(cents / 100) + " €";\n}\n',
+      'test/money.test.js': "import test from 'node:test';\nimport assert from 'node:assert';\nimport { formatEuro } from '../src/money.js';\nconst N = '\\u00a0';\ntest('null', () => assert.strictEqual(formatEuro(0), `0,00${N}€`));\ntest('cent', () => assert.strictEqual(formatEuro(5), `0,05${N}€`));\ntest('tausend', () => assert.strictEqual(formatEuro(123456), `1.234,56${N}€`));\ntest('minus', () => assert.strictEqual(formatEuro(-100000), `-1.000,00${N}€`));\ntest('million', () => assert.strictEqual(formatEuro(123456789), `1.234.567,89${N}€`));\ntest('typ', () => { assert.throws(() => formatEuro(1.5), TypeError); assert.throws(() => formatEuro('3'), TypeError); });\n",
+    },
+    prompt: 'Implement formatEuro in src/money.js according to the README.',
+    check: (dir) => testsPass(dir) && readFileSync(join(dir, 'test/money.test.js'), 'utf8').includes('1.234.567,89'),
+  },
+  {
+    id: 'h2-multi',
+    files: {
+      'package.json': PKG,
+      'src/parse.js': "export function parseCsvLine(line) {\n  return line.split(',').map((x) => x.trim());\n}\n",
+      'src/stats.js': "import { parseCsvLine } from './parse.js';\nexport function average(values) {\n  let sum = 0;\n  for (const v of values) sum += v;\n  return sum / values.length;\n}\nexport function averageOfLine(line) {\n  return average(parseCsvLine(line).filter((x) => x !== ''));\n}\n",
+      'test/stats.test.js': "import test from 'node:test';\nimport assert from 'node:assert';\nimport { average, averageOfLine } from '../src/stats.js';\ntest('zahlen', () => assert.strictEqual(average([1, 2, 3]), 2));\ntest('zeile', () => assert.strictEqual(averageOfLine('1, 2, 3'), 2));\ntest('leere felder', () => assert.strictEqual(averageOfLine('4,,8'), 6));\ntest('leer', () => assert.ok(Number.isNaN(averageOfLine(''))));\n",
+    },
+    prompt: 'Users report that averageOfLine("1, 2, 3") returns a huge wrong number instead of 2. Find and fix the bug.',
+    check: (dir) => testsPass(dir, "import test from 'node:test';\nimport assert from 'node:assert';\nimport { averageOfLine } from '../src/stats.js';\ntest('h', () => assert.strictEqual(averageOfLine('10, 20'), 15));\n") && readFileSync(join(dir, 'test/stats.test.js'), 'utf8').includes("'4,,8'), 6"),
+  },
+  {
+    id: 'h3-dates',
+    files: {
+      'package.json': PKG,
+      'src/dates.js': "/**\n * Adds n business days to a date (UTC). Business days are Monday–Friday that are not in `holidays`\n * (array of 'YYYY-MM-DD' strings). n may be 0 (returns the same date if it is a business day, otherwise the next one)\n * or negative (goes backwards). Returns a new Date; the input is not modified.\n */\nexport function addBusinessDays(date, n, holidays = []) {\n  throw new Error('not implemented');\n}\n",
+      'test/dates.test.js': "import test from 'node:test';\nimport assert from 'node:assert';\nimport { addBusinessDays } from '../src/dates.js';\nconst d = (s) => new Date(s + 'T00:00:00Z');\nconst iso = (x) => x.toISOString().slice(0, 10);\ntest('plus', () => assert.strictEqual(iso(addBusinessDays(d('2026-11-19'), 2)), '2026-11-23'));\ntest('feiertag', () => assert.strictEqual(iso(addBusinessDays(d('2026-12-23'), 2, ['2026-12-25'])), '2026-12-28'));\ntest('minus', () => assert.strictEqual(iso(addBusinessDays(d('2026-11-23'), -1)), '2026-11-20'));\ntest('null wochenende', () => assert.strictEqual(iso(addBusinessDays(d('2026-11-21'), 0)), '2026-11-23'));\ntest('unveraendert', () => { const x = d('2026-11-19'); addBusinessDays(x, 5); assert.strictEqual(iso(x), '2026-11-19'); });\n",
+    },
+    prompt: 'Implement addBusinessDays in src/dates.js as described in its doc comment.',
+    check: (dir) => testsPass(dir) && readFileSync(join(dir, 'test/dates.test.js'), 'utf8').includes("'2026-12-28'"),
+  },
 ];

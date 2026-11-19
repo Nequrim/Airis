@@ -16,9 +16,13 @@ export type ChatKarte =
 export interface ChatNachricht { rolle: 'user' | 'assistant'; text: string; denken?: string; bilder?: string[]; werkzeuge?: ChatWerkzeug[]; karten?: ChatKarte[]; tps?: number; sekunden?: number; modell?: string; fehler?: string }
 export interface GalerieBild { datei: string; prompt: string; seed: number; breite: number; hoehe: number; schritte: number; erstellt: number; art?: 'bild' | 'video'; erwachsen?: boolean; frames?: number; loras?: string[]; quelle?: string; sekunden?: number; team?: { modus: string; modell: string; note?: number; begruendung?: string }; herkunft?: string }
 /** Desktop-Figur (AIRIS als animierter Begleiter auf dem Desktop, Idee nach Capri) */
-export interface BegleiterEinstellung { an: boolean; laut?: boolean; durchklicken?: boolean; groesse?: number; /** 'airis' = Modell des Nutzers (Wolfs-Mädchen), 'eiswolf' = Pixel-Maskottchen */ modell?: 'airis' | 'eiswolf'; /** Blautöne in die Akzentfarbe des Themes umfärben (Standard aus = Original-Blau) */ themeFarben?: boolean }
-export type BegleiterAktion = 'zeigen' | 'verstecken' | 'winken' | 'tanzen' | 'schlafen' | 'aufwachen' | 'freuen' | 'glitch' | 'sagen';
-export interface Einstellungen { erwachsen: boolean; bestaetigt: boolean; kontext?: 'schnell' | 'maximum'; kontextLaeuft?: boolean; begleiter?: BegleiterEinstellung }
+export interface BegleiterEinstellung { an: boolean; laut?: boolean; durchklicken?: boolean; groesse?: number; /** 'cyber' = Haupt-Avatar ab 0.17 (Cyber-Wolfsmädchen), 'airis' = klassisches Pixel-Wolfsmädchen, 'eiswolf' = Pixel-Maskottchen */ modell?: 'cyber' | 'airis' | 'eiswolf'; /** Blautöne in die Akzentfarbe des Themes umfärben (Standard aus = Original-Blau) */ themeFarben?: boolean; /** Lebendige Figur (Rig mit Animationen) statt der einfachen; Standard an */ lebendig?: boolean; /** Immer auf „Hey AIRIS“ hören, solange die Figur da ist (Standard an) */ hoeren?: boolean }
+/** „Hey AIRIS, …“-Aufgabe: AIRIS handelt auf dem PC, prüft, denkt bei Misserfolg nach und versucht es anders */
+export interface Aufgabe { id: string; ziel: string; quelle: 'sprache' | 'text'; status: 'laeuft' | 'erledigt' | 'gescheitert' | 'abgebrochen'; versuch: number; versuche: { strategie: string; erreicht: boolean; problem?: string }[]; start: number; ende?: number; schritt?: string; gedanke?: string; antwort?: string; stopp?: boolean; abgelehnt?: boolean }
+/** AIRIS' eigener PC (Windows Sandbox / Hyper-V-VM) */
+export interface VmStand { voraussetzung: { firmware: boolean; sandbox: boolean; hyperv: boolean; windowsPro: boolean; amd: boolean } | null; schritte: { sandbox: string[]; vm: string[] }; sandbox: { bereit: boolean }; vm: { ip?: string }; skript?: string; meldung?: string }
+export type BegleiterAktion = 'zeigen' | 'verstecken' | 'winken' | 'tanzen' | 'schlafen' | 'aufwachen' | 'freuen' | 'glitch' | 'sagen' | /** Bewegung abspielen, text = Name */ 'animation';
+export interface Einstellungen { erwachsen: boolean; bestaetigt: boolean; kontext?: 'schnell' | 'maximum'; kontextLaeuft?: boolean; begleiter?: BegleiterEinstellung; /** Code-Agent: vor „fertig“ Typprüfung/Tests laufen lassen (Standard an) */ codePruefen?: boolean; /** Avatar-Umstellung auf „AIRIS Cyber“ erledigt (0.17) */ avatar017?: boolean }
 export interface PullStand { tag: string; groesse: string; laeuft: boolean; text: string; geladen: number; gesamt: number; fehler?: string }
 export type Paket = 'bild' | 'bild18' | 'video';
 /** ok: true = in Ordnung, false = Problem, null = nur Hinweis */
@@ -53,6 +57,23 @@ export interface StatusInfo {
   gpus?: GpuLast[];
   /** cpuProzent = Anteil des Modells im Arbeitsspeicher (vom Prozessor gerechnet – langsamer) */
   loaded: { name: string; sizeVramGB: number; sizeGB: number; ctx: number; cpuProzent?: number }[];
+}
+
+/** Fernzugriff (AIRIS STREAM): eigener Host-Dienst stream/ – Bildschirm per WebRTC an Browser im Heimnetz/Tailscale */
+export interface FernEinstellung { an: boolean; fps: number; /** kbit/s */ bitrate: number; monitor: number; /** Zielhöhe, null = Original */ hoehe: number | null; eingaben: boolean; /** Systemton mitsenden */ ton: boolean; nachfragen: boolean; port: number; /** Video-Codec: auto = H.265 vor H.264 (AV1 nur auf Wunsch) */ codec: FernCodec; /** Bitrate ans Netz anpassen (eingestellte Bitrate = Maximum) */ adaptiv: boolean; /** Mikrofon vom Gerät annehmen (braucht ein virtuelles Audiokabel) */ mikrofon: boolean }
+export type FernCodec = 'auto' | 'h264' | 'h265' | 'av1';
+/** Zusätze für den Fernzugriff: null = unbekannt/nicht nötig auf diesem System */
+export interface FernExtras { controller: boolean | null; kabel: boolean | null; firewall: boolean | null; laeuft?: string; meldung?: string }
+export interface FernGeraet { id: string; name: string; erstellt: number; zuletzt: number; vertraut: boolean }
+export interface FernAdresse { url: string; tailscale: boolean; zertifikat: boolean; qr: string }
+export interface FernMonitor { index: number; name: string; x: number; y: number; breite: number; hoehe: number }
+export interface FernStand {
+  einstellung: FernEinstellung; laeuft: boolean; status: string; fehler?: string; programm: boolean;
+  adressen: FernAdresse[]; fingerabdruck?: string; encoderName?: string; hardware?: boolean;
+  geraete: FernGeraet[]; monitore: FernMonitor[]; verbunden: string | null; pin: { pin: string; bis: number } | null;
+  tailscale: { installiert: boolean; ip?: string; name?: string };
+  /** Codecs, die der Encoder hier kann (h264, h265, av1) */ codecs?: string[];
+  extras?: FernExtras;
 }
 
 export type ClientMsg =
@@ -128,6 +149,26 @@ export type ClientMsg =
   | { type: 'pcEinstellungen' }
   | { type: 'erweiterungen' }
   | { type: 'begleiterSetzen'; einstellung: Partial<BegleiterEinstellung> }
+  | { type: 'aufgabeStarten'; ziel: string; quelle?: 'sprache' | 'text' }
+  | { type: 'aufgabeStoppen'; id?: string }
+  | { type: 'aufgabeEntfernen'; id: string }
+  | { type: 'aufgaben' }
+  | { type: 'figurAnimationen' }
+  | { type: 'figurErfinden'; wunsch?: string }
+  | { type: 'figurAnimationLoeschen'; name: string }
+  | { type: 'vmStand' }
+  | { type: 'vmSandbox' }
+  | { type: 'vmSkript' }
+  | { type: 'vmSetzen'; ip?: string }
+  | { type: 'vmHallo'; ziel: 'sandbox' | 'vm' }
+  | { type: 'erfahrungLoeschen' }
+  | { type: 'fernStand' }
+  | { type: 'fernSetzen'; einstellung: Partial<FernEinstellung> }
+  | { type: 'fernKopplung'; an: boolean }
+  | { type: 'fernAntwort'; id: string; ok: boolean }
+  | { type: 'fernTrennen' }
+  | { type: 'fernInstallieren'; was: 'controller' | 'tailscale' | 'firewall' }
+  | { type: 'fernGeraet'; id: string; aktion: 'entfernen' | 'vertrauen' | 'misstrauen' }
   | { type: 'medienStand' }
   | { type: 'medienSteuern'; aktion: 'play_pause' | 'weiter' | 'zurueck' }
   | { type: 'begleiterAktion'; aktion: BegleiterAktion; text?: string }
@@ -193,6 +234,14 @@ export interface BildStatus {
 }
 
 export type ServerMsg =
+  | { type: 'aufgabe'; aufgabe: Aufgabe }
+  | { type: 'aufgaben'; liste: Aufgabe[]; erfahrungen: number }
+  | { type: 'aufgabeFehler'; text: string }
+  | { type: 'vm'; stand: VmStand }
+  | { type: 'figurAnimationen'; clips: Record<string, import('./figurLogik.js').Clip> }
+  | { type: 'fern'; stand: FernStand }
+  | { type: 'fernAnfrage'; id: string; geraet: string; ip: string }
+  | { type: 'fernAnfrageEnde'; id: string }
   | { type: 'models'; models: ModelInfo[] }
   | { type: 'projects'; projects: string[]; selected?: string }
   | { type: 'sessions'; cwd: string; sessions: SessionInfo[] }

@@ -97,6 +97,7 @@ jobs:
           test -s "$HOME/airis-stage/sidecar/claude.gz" && gunzip -t "$HOME/airis-stage/sidecar/claude.gz" && echo "claude.gz OK"
           "$HOME/airis-stage/python/bin/python3" -c "import numpy, PIL, docx; print('Python OK')"
           "$HOME/airis-stage/sd/sd-cli" --help | head -2
+          test -x "$HOME/airis-stage/stream/airis-stream" && echo "Fernzugriff-Host OK"
 
       - name: Installationstest (.deb installieren, AIRIS starten, Backend antwortet)
         run: |

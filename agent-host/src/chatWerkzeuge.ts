@@ -1,6 +1,7 @@
 // Werkzeuge, die das Sprachmodell im Chat selbst aufrufen kann (Ollama-Tool-Calling).
 // Der Chat kann alles: Bilder, Videos, Videoschnitt, Anime, Training, Web, Dateien, Gedächtnis, Unteragenten.
 // Lange Aufträge (Anime-Produktion, Training, Videos > 1 min) starten erst nach Klick auf „Starten“ (Bestätigungs-Karte).
+import { figurErfinden } from './figur.js';
 import { readFileSync, readdirSync, statSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { agentSpeichern, EIGENE_SKILLS_ORDNER } from './agenten.js';
 import { begleiterAktion } from './einstellungen.js';
@@ -156,9 +157,9 @@ const PRUEF_WERKZEUGE = [
 ];
 
 /** AIRIS als animierte Figur auf dem Desktop (Idee nach Capri) – nur angeboten, wenn es darum geht. */
-const FIGUR_WERKZEUG = fn('desktop_figur', 'Steuert deine animierte Figur (Pixel-Eiswolf) auf dem Desktop des Nutzers: zeigen (auftauchen), verstecken, winken, tanzen, schlafen, aufwachen, freuen, glitch, oder sagen (Sprechblase auf dem Desktop).', {
-  aktion: { type: 'string', description: 'Was die Figur tun soll', enum: ['zeigen', 'verstecken', 'winken', 'tanzen', 'schlafen', 'aufwachen', 'freuen', 'glitch', 'sagen'] },
-  text: { type: 'string', description: 'Nur bei sagen: kurzer Satz für die Sprechblase' },
+const FIGUR_WERKZEUG = fn('desktop_figur', 'Steuert deine animierte Figur auf dem Desktop des Nutzers: zeigen (auftauchen), verstecken, winken, tanzen, schlafen, aufwachen, freuen, glitch, sagen (Sprechblase), bewegung (eine Bewegung vorführen: gaehnen, umschauen, zeigen, erschrecken, nachdenken … oder eine selbst erfundene) oder neue_bewegung (du erfindest selbst eine neue Bewegung nach dem Wunsch des Nutzers, sie wird gespeichert und vorgeführt).', {
+  aktion: { type: 'string', description: 'Was die Figur tun soll', enum: ['zeigen', 'verstecken', 'winken', 'tanzen', 'schlafen', 'aufwachen', 'freuen', 'glitch', 'sagen', 'bewegung', 'neue_bewegung'] },
+  text: { type: 'string', description: 'bei sagen: kurzer Satz; bei bewegung: Name der Bewegung; bei neue_bewegung: was sie tun soll (z. B. „ein kleiner Siegestanz“)' },
 }, ['aktion']);
 /** Musik steuern (Idee nach Capri: sie spielt dir Songs vor und zeigt sie im Mini-Player) */
 const MUSIK_WERKZEUG = fn('musik', 'Laufende Musik am PC (Spotify, Browser …): status = was läuft gerade, play_pause, weiter (nächstes Lied), zurueck.', {
@@ -499,8 +500,19 @@ ${r.ok ? 'Der Nutzer sieht das Modell jetzt live. Beschreibe kurz, was zu sehen 
         return { ok: true, info: `⏰ Erinnerung ${wannText(e.zeit)}`, text: `Erinnerung gespeichert (${wannText(e.zeit)}): „${e.text}“. Zur Zeit taucht die Figur auf dem Desktop auf und sagt es.` };
       }
       case 'desktop_figur': {
+        const roh = String(args.aktion ?? '').toLowerCase();
+        if (roh === 'neue_bewegung') {
+          const r = await figurErfinden(args.text ? String(args.text).slice(0, 300) : undefined);
+          return { ok: r.ok, info: r.ok ? `🐺 Neue Bewegung „${r.name}“` : 'Bewegung nicht erfunden', text: r.text };
+        }
+        if (roh === 'bewegung') {
+          const name = String(args.text ?? '').trim().toLowerCase();
+          if (!name) return { ok: false, info: 'Name fehlt', text: 'Gib bei bewegung den Namen in text an.' };
+          begleiterAktion('animation', name);
+          return { ok: true, info: `🐺 Figur: ${name}`, text: `Die Figur führt „${name}“ vor.` };
+        }
         const erlaubt = ['zeigen', 'verstecken', 'winken', 'tanzen', 'schlafen', 'aufwachen', 'freuen', 'glitch', 'sagen'] as const;
-        const aktion = erlaubt.find((a) => a === String(args.aktion ?? '').toLowerCase());
+        const aktion = erlaubt.find((a) => a === roh);
         if (!aktion) return { ok: false, info: 'Unbekannte Aktion', text: `Erlaubt: ${erlaubt.join(', ')}` };
         begleiterAktion(aktion, args.text ? String(args.text).slice(0, 300) : undefined);
         const was = { zeigen: 'erscheint auf dem Desktop', verstecken: 'ist versteckt', winken: 'winkt', tanzen: 'tanzt', schlafen: 'schläft', aufwachen: 'ist wach', freuen: 'freut sich', glitch: 'glitcht', sagen: 'sagt etwas' }[aktion];

@@ -5,7 +5,9 @@ import { medienStand, medienSteuern } from './medien.js';
 import { AGENTEN_ORDNER, eigeneBefehle, agentLoeschen, agentSpeichern, eigeneAgenten, eigeneMcp, eigenePlugins, eigeneSkillsListe, EIGENE_SKILLS_ORDNER, MCP_DATEI, mcpSpeichern, mcpText, PLUGIN_ORDNER, skillLoeschen } from './agenten.js';
 import { agentDateiText, parseAgentDatei } from './agentenLogik.js';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
-import { readFileSync, writeFileSync, existsSync, statSync, readdirSync, createReadStream, copyFileSync, mkdirSync, type Dirent } from 'node:fs';
+import { readFileSync, writeFileSync, existsSync, statSync, readdirSync, createReadStream, copyFileSync, mkdirSync, mkdtempSync, rmSync, type Dirent } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { hoeren } from './hoeren.js';
 import { execFile } from 'node:child_process';
 import { basename } from 'node:path';
 import { chatListe, chatVerlauf, chatSenden, chatStopp, chatUmbenennen, chatLoeschen } from './chat.js';
@@ -40,6 +42,9 @@ import { randomBytes } from 'node:crypto';
 import { WebSocketServer, type WebSocket } from 'ws';
 import { listSessions, getSessionMessages, renameSession, deleteSession } from '@anthropic-ai/claude-agent-sdk';
 import { SessionManager } from './session.js';
+import { figurAnimationen, figurAnimationLoeschen, figurErfinden, figurEvents, figurVerbinden } from './figur.js';
+import { vmEvents, vmStand, vmPruefen, sandboxStarten, vmSkriptErzeugen, vmSetzen, vmHallo } from './vm.js';
+import { aufgabeAbgelehnt, aufgabeEvents, aufgabeVerbinden, aufgabeStarten, aufgabeStoppen, aufgabeEntfernen, aufgaben, erfahrungAnzahl, erfahrungLoeschen } from './aufgabe.js';
 import { listModels, modellInventar, modellLoeschen, ollamaSicherstellen, variantenPruefen, status, warmup, getProjects, setProjects, pickFolder, pickFile } from './system.js';
 import type { ClientMsg, ServerMsg } from './protocol.js';
 import { liveEvents } from './blender.js';
@@ -59,6 +64,7 @@ import { setzeVram } from './katalog.js';
 import { pcAusfuehren, pcMerkeBestaetigt, pcEinstellungen, pcEinstellungenAnzeige, setzePcEinstellungen, type PcEinstellungen } from './pc.js';
 import { istPcAktion, pcRisiko, type PcArgs } from './pcLogik.js';
 import { dauerlaufVerbinden, dauerlaufStarten, dauerlaufStoppen, dauerlaufEntfernen, dauerlaeufe, dauerEvents } from './dauerlauf.js';
+import { fernEvents, fernStand, fernSetzen, fernKopplung, fernTrennen, fernAntwort, fernGeraet, fernAnfragenOffen, fernAutostart, fernStoppen, fernExtrasPruefen, fernInstallieren } from './fern.js';
 
 const PORT = Number(process.env.AIRIS_PORT ?? 4317);
 /** Dauerhafter Schlüssel (überlebt Neustarts → OBS-Link bleibt gültig). */
@@ -125,6 +131,18 @@ const http = createServer(async (req, res) => {
         for await (const c of req) { n += (c as Buffer).length; if (n > 25_000_000) return json(res, 413, { fehler: 'Aufnahme zu lang' }); chunks.push(c as Buffer); }
         const r = await diktat(Buffer.concat(chunks), url.searchParams.get('sprache') || undefined);
         return json(res, r.ok ? 200 : 400, r.ok ? { text: r.text } : { fehler: r.text });
+      }
+      if (p === '/api/hoeren' && req.method === 'POST') {
+        // Dauerhaftes Zuhören: WAV (16 kHz mono) – stufe=klein prüft das Weckwort schnell, stufe=gross erkennt den Befehl genau
+        const chunks: Buffer[] = []; let n = 0;
+        for await (const c of req) { n += (c as Buffer).length; if (n > 5_000_000) return json(res, 413, { fehler: 'Aufnahme zu lang' }); chunks.push(c as Buffer); }
+        const wav = Buffer.concat(chunks);
+        const dir = mkdtempSync(join(tmpdir(), 'airis-hoeren-'));
+        try {
+          const datei = join(dir, 'a.wav'); writeFileSync(datei, wav);
+          const r = await hoeren(wav, datei, url.searchParams.get('stufe') === 'gross' ? 'gross' : 'klein');
+          return json(res, r.ok ? 200 : 400, r.ok ? { text: r.text, sicher: r.sicher } : { fehler: r.text });
+        } finally { rmSync(dir, { recursive: true, force: true }); }
       }
       if (p === '/api/datei') {
         const f = erlaubteDatei(url.searchParams.get('pfad') ?? '');
@@ -221,6 +239,9 @@ einstellungsEvents.on('aenderung', einstellungenMelden);
 einstellungsEvents.on('begleiter', (aktion: BegleiterAktion, text?: string) => broadcast({ type: 'begleiterAktion', aktion, ...(text ? { text } : {}) }));
 einstellungsEvents.on('pull', () => broadcast({ type: 'einstellungen', einstellungen: einstellungen(), modelle18: {}, pulls: pullStaende(), alles18: alles18Stand() }));
 einstellungsEvents.on('modelle', () => { variantenPruefen(); einstellungenMelden(); void listModels().then((models) => broadcast({ type: 'models', models })); });
+fernEvents.on('stand', (stand) => broadcast({ type: 'fern', stand }));
+fernEvents.on('anfrage', (a: { id: string; geraet: string; ip: string }) => broadcast({ type: 'fernAnfrage', ...a }));
+fernEvents.on('anfrageEnde', (id: string) => broadcast({ type: 'fernAnfrageEnde', id }));
 const baumNachricht = (): ServerMsg => ({ type: 'skillBaum', ...skillBaum(), werkzeuge: werkzeugStaende() });
 let baumTimer: NodeJS.Timeout | undefined;
 const baumMelden = () => { clearTimeout(baumTimer); baumTimer = setTimeout(() => broadcast(baumNachricht()), 200); };
@@ -244,6 +265,8 @@ hardwareEvents.on('aenderung', () => broadcast(hardwareNachricht()));
 einrichtungEvents.on('aenderung', () => broadcast({ type: 'einrichtung', stand: einrichtungStand() }));
 hardwareStarten();
 erinnerungenStarten();
+if (!IST_KLON) fernAutostart(); // Fernzugriff nie in der Prüfstand-Kopie
+process.on('exit', () => fernStoppen());
 const EINGEBAUTE_AGENTEN = ['erkunder', 'tester', 'pruefer', 'planer', 'rechercheur'];
 const mitgelieferteSkills = () => new Set(skillBaum().skills.map((x) => x.id));
 function erweiterungenNachricht(meldung?: string): ServerMsg {
@@ -263,6 +286,16 @@ dauerlaufVerbinden(async (o) => {
   const model = await katalogModell('code', o.effort, o.modell || AUTO);
   return sessions.run({ key: o.key, cwd: o.cwd, text: o.text, model, mode: 'acceptEdits', effort: o.effort, erwachsen: einstellungen().erwachsen, unbeaufsichtigt: o.befehle ? 'befehle' : true });
 }, (key) => { void sessions.interrupt(key); });
+aufgabeVerbinden(async (o) => {
+  const model = await katalogModell('code', o.effort);
+  return sessions.run({ key: o.key, cwd: o.cwd, text: o.text, model, mode: 'default', effort: o.effort, unbeaufsichtigt: 'aufgabe' });
+}, (key) => { void sessions.interrupt(key); }, (aufwand) => katalogModell('chat', aufwand));
+sessions.beiAblehnung = aufgabeAbgelehnt;
+figurVerbinden(() => katalogModell('chat', 'mittel'));
+figurEvents.on('liste', () => broadcast({ type: 'figurAnimationen', clips: figurAnimationen() }));
+vmEvents.on('stand', (stand) => broadcast({ type: 'vm', stand }));
+aufgabeEvents.on('stand', (aufgabe) => broadcast({ type: 'aufgabe', aufgabe }));
+aufgabeEvents.on('liste', () => broadcast({ type: 'aufgaben', liste: aufgaben(), erfahrungen: erfahrungAnzahl() }));
 dauerEvents.on('aenderung', () => broadcast({ type: 'dauerlaeufe', liste: dauerlaeufe() }));
 pruefstandVerbinden(async (o) => {
   const model = await katalogModell('code', o.effort, o.modell || AUTO);
@@ -278,6 +311,7 @@ wss.on('connection', (ws) => {
   clients.add(ws);
   ws.on('close', () => clients.delete(ws));
   const reply = (m: ServerMsg) => ws.send(JSON.stringify(m));
+  for (const a of fernAnfragenOffen()) reply({ type: 'fernAnfrage', ...a }); // offene Verbindungs-Anfragen auch nach Neuladen zeigen
   ws.on('message', async (raw) => {
     let m: ClientMsg;
     try { m = JSON.parse(raw.toString()); } catch { return; }
@@ -383,6 +417,26 @@ wss.on('connection', (ws) => {
         case 'medienStand': return reply({ type: 'medien', stand: await medienStand() });
         case 'medienSteuern': await medienSteuern(m.aktion); await new Promise((r) => setTimeout(r, 400)); return broadcast({ type: 'medien', stand: await medienStand() });
         case 'begleiterAktion': begleiterAktion(m.aktion, m.text); return;
+        case 'aufgabeStarten': try { aufgabeStarten(m.ziel, m.quelle ?? 'sprache'); } catch (e) { reply({ type: 'aufgabeFehler', text: String((e as Error).message) }); } return;
+        case 'aufgabeStoppen': aufgabeStoppen(m.id); return;
+        case 'aufgabeEntfernen': aufgabeEntfernen(m.id); return;
+        case 'aufgaben': return reply({ type: 'aufgaben', liste: aufgaben(), erfahrungen: erfahrungAnzahl() });
+        case 'figurAnimationen': return reply({ type: 'figurAnimationen', clips: figurAnimationen() });
+        case 'figurErfinden': void figurErfinden(m.wunsch); return;
+        case 'figurAnimationLoeschen': figurAnimationLoeschen(m.name); return;
+        case 'vmStand': void vmPruefen().then(() => reply({ type: 'vm', stand: vmStand() })); return;
+        case 'vmSandbox': void sandboxStarten(); return;
+        case 'vmSkript': void vmSkriptErzeugen(); return;
+        case 'vmSetzen': vmSetzen({ ip: m.ip }); return;
+        case 'vmHallo': void vmHallo(m.ziel); return;
+        case 'erfahrungLoeschen': erfahrungLoeschen(); return reply({ type: 'aufgaben', liste: aufgaben(), erfahrungen: 0 });
+        case 'fernStand': void fernExtrasPruefen(); return reply({ type: 'fern', stand: fernStand() });
+        case 'fernInstallieren': void fernInstallieren(m.was); return;
+        case 'fernSetzen': await fernSetzen(m.einstellung); return;
+        case 'fernKopplung': fernKopplung(m.an); return;
+        case 'fernAntwort': fernAntwort(m.id, m.ok); return;
+        case 'fernTrennen': fernTrennen(); return;
+        case 'fernGeraet': fernGeraet(m.id, m.aktion); return;
         case 'eigeneBefehle': return reply({ type: 'eigeneBefehle', cwd: m.cwd, befehle: eigeneBefehle(m.cwd) });
         case 'modellInventar': return reply({ type: 'modellInventar', modelle: await modellInventar(), freiGB: (await scanne()).freiGB });
         case 'modellLoeschen': {

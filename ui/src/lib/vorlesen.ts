@@ -14,9 +14,37 @@ let schlange: string[] = [];
 let spielt: HTMLAudioElement | null = null;
 let letzterText = '';
 
+// ---------- Lippen der Desktop-Figur: Lautstärke der Stimme messen ----------
+let mundCtx: AudioContext | null = null;
+let mundAnalyse: AnalyserNode | null = null;
+const mundPuffer = new Float32Array(512);
+/** Für die Figur: ab jetzt den Pegel der Stimme mitmessen. */
+export function mundAnalyseAn() {
+  if (mundCtx) return;
+  try {
+    mundCtx = new AudioContext();
+    mundAnalyse = mundCtx.createAnalyser();
+    mundAnalyse.fftSize = 512;
+    mundAnalyse.connect(mundCtx.destination);
+    void mundCtx.resume().catch(() => {});
+  } catch { mundCtx = null; mundAnalyse = null; }
+}
+/** Aktueller Sprechpegel 0–1 (0, wenn nichts spielt oder nicht gemessen wird). */
+export function mundPegel(): number {
+  if (!mundAnalyse || !spielt) return 0;
+  mundAnalyse.getFloatTimeDomainData(mundPuffer);
+  let s = 0;
+  for (let i = 0; i < mundPuffer.length; i++) s += mundPuffer[i] * mundPuffer[i];
+  return Math.min(1, Math.sqrt(s / mundPuffer.length) * 5);
+}
+
 function weiter() {
   if (spielt || !schlange.length || !stand.id) return;
   const a = new Audio(dateiUrl(schlange.shift()!));
+  // Nur über den Analysator leiten, wenn der Audio-Kontext wirklich läuft – sonst wäre die Stimme stumm
+  if (mundCtx && mundAnalyse && mundCtx.state === 'running') {
+    try { mundCtx.createMediaElementSource(a).connect(mundAnalyse); } catch { /* dann eben ohne Lippen-Pegel */ }
+  }
   spielt = a;
   let wache: number | undefined;
   const ende = () => {

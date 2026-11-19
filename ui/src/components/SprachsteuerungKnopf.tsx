@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import { useApp } from '../shell/app';
 import { useUi } from '../lib/ui';
 import { IMikro } from '../ui/icons';
+import { socket } from '../lib/socket';
 import { abonniereHoeren, hoertZu, merkeSprachsteuerung, sprachsteuerungGemerkt, starteZuhoeren, stoppeZuhoeren, type HoerStand, type Rueckmeldung } from '../lib/sprachsteuerung';
 
 const TEXT: Record<HoerStand['zustand'], string> = {
@@ -19,6 +20,15 @@ export function SprachsteuerungKnopf() {
   const ui = useUi();
   const [st, setSt] = useState<HoerStand>({ zustand: 'aus' });
   useEffect(() => abonniereHoeren(setSt), []);
+  // Hört die Desktop-Figur schon zu, schweigt das Hauptfenster (sonst würde jeder Befehl doppelt ausgeführt)
+  const [figurHoert, setFigurHoert] = useState(false);
+  useEffect(() => socket.on((m) => {
+    if (m.type !== 'einstellungen') return;
+    const b = m.einstellungen.begleiter;
+    const hoert = !!b?.an && b.hoeren !== false;
+    setFigurHoert(hoert);
+    if (hoert) stoppeZuhoeren();
+  }), []);
 
   const rueck: Rueckmeldung = {
     befehl: (text, angenommen) => {
@@ -40,6 +50,12 @@ export function SprachsteuerungKnopf() {
     if (sprachsteuerungGemerkt() && !hoertZu()) void starteZuhoeren(rueck).catch(() => merkeSprachsteuerung(false));
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
+  if (figurHoert) {
+    return (
+      <button type="button" disabled aria-label="Sprachsteuerung (Desktop-Figur)" title="Die Desktop-Figur hört zu – sag „Hey AIRIS, …“. Einstellungen → Desktop-Figur."
+        className="rundknopf relative text-accent opacity-70"><IMikro groesse={17} /></button>
+    );
+  }
   const aktiv = st.zustand !== 'aus';
   const tipp = `${TEXT[st.zustand]}\n${aktiv ? 'Klick: ausschalten' : 'Klick: einschalten – „AIRIS, …“ oder „Hey AIRIS, …“ steuert den Chat, „Ja, bestätigen“ bestätigt'}\n`
     + 'Alles bleibt lokal: Mikrofon und Spracherkennung laufen nur auf diesem PC.'

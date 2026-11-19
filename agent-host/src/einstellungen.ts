@@ -15,6 +15,13 @@ export const einstellungsEvents = new EventEmitter();
 export const einstellungen = () => stand;
 setzeKontextModus(stand.kontext ?? 'schnell');
 
+// 0.17: „AIRIS Cyber“ wird einmalig der Haupt-Avatar (Wunsch des Nutzers) – auch wenn bisher „airis“ gespeichert war.
+// Nur in der installierten App (AIRIS_VERSION gesetzt), damit Entwicklungs-/Testläufe die Einstellungen nicht verändern.
+if (process.env.AIRIS_VERSION && !stand.avatar017 && stand.begleiter?.modell === 'airis') {
+  stand = { ...stand, avatar017: true, begleiter: { ...stand.begleiter, modell: 'cyber' } };
+  try { writeFileSync(DATEI, JSON.stringify({ ...stand, kontextLaeuft: undefined }, null, 2)); } catch { /* egal */ }
+}
+
 /** Kontext-Modus umschalten: Varianten (lc-*, lc18-*) werden neu angelegt. */
 export async function setzeKontext(modus: 'schnell' | 'maximum') {
   stand = { ...stand, kontext: modus, kontextLaeuft: true };

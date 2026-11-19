@@ -17,6 +17,8 @@ import { WIN } from './plattform.js';
 import { dauerlaufStarten } from './dauerlauf.js';
 import { pcAusfuehren } from './pc.js';
 import { PC_AKTIONEN, type PcAktion } from './pcLogik.js';
+import { installBefehl } from './aufgabeLogik.js';
+import { vmAuftrag, vmBildschirm } from './vm.js';
 import { programmeText, programmAusfuehren, unityAusfuehren, godotAusfuehren, unrealAusfuehren } from './programme.js';
 
 const text = (t: string, fehler = false) => ({ content: [{ type: 'text' as const, text: t }], isError: fehler });
@@ -173,6 +175,23 @@ export function airisTools(cwd: () => string, erlaubt?: Set<string>) {
             const p = await erzeugeBild({ prompt: erw ? a.prompt + ERWACHSEN_ZUSATZ : a.prompt, datei: resolve(cwd(), a.datei), breite: a.breite, hoehe: a.hoehe, erwachsen: erw && bildStatus().erwachsenBereit });
             return text(`✅ Bild gespeichert: ${p}`);
           } catch (e) { return text(String((e as Error).message), true); }
+        }),
+      tool('airis_pc', 'Arbeitet auf AIRIS\' EIGENEM PC (Windows Sandbox = Wegwerf-PC, oder Hyper-V-VM „AIRIS-PC“) statt auf dem PC des Nutzers. Dort ist alles erlaubt: installieren, ausprobieren, löschen. Aktionen: befehl (PowerShell-Code im Gast, Ausgabe zurück), bildschirm (PNG, danach mit Read ansehen), hallo (läuft er?). Nimm ihn für riskante oder unbekannte Experimente und wenn der Nutzer „auf deinem PC“ sagt.',
+        { aktion: z.enum(['befehl', 'bildschirm', 'hallo']), ziel: z.enum(['sandbox', 'vm']).optional().describe('Standard: sandbox'), befehl: z.string().optional().describe('PowerShell-Code für aktion=befehl'), sekunden: z.number().optional() },
+        async (a) => {
+          const ziel = a.ziel ?? 'sandbox';
+          if (a.aktion === 'bildschirm') { const r = await vmBildschirm(ziel); return text(r.ok ? `${r.text}\nBild: ${r.pfad}` : r.text, !r.ok); }
+          if (a.aktion === 'befehl' && !a.befehl) return text('befehl fehlt', true);
+          const r = await vmAuftrag(ziel, a.aktion === 'hallo' ? { art: 'hallo' } : { art: 'befehl', befehl: a.befehl, sekunden: Math.min(Math.max(a.sekunden ?? 120, 5), 1800) }, (Math.min(a.sekunden ?? 120, 1800) + 30) * 1000);
+          return text(r.text || (r.ok ? '(keine Ausgabe)' : 'Fehler'), !r.ok);
+        }),
+      tool('programm_installieren', `Installiert ein Programm über den Paketmanager (${WIN ? 'winget – Paket-Id wie VideoLAN.VLC, Mozilla.Firefox, 7zip.7zip; Id vorher mit „winget search <name>“ finden' : 'Flatpak/Flathub – App-Id wie org.videolan.VLC'}). Der Nutzer bestätigt vorher. Gibt die Ausgabe zurück.`,
+        { paket: z.string().describe(WIN ? 'winget-Paket-Id, z. B. VideoLAN.VLC' : 'Flatpak-App-Id, z. B. org.videolan.VLC') },
+        async (a) => {
+          const b = installBefehl(a.paket, WIN ? 'windows' : process.platform === 'linux' ? 'linux' : 'mac');
+          if (!b) return text('Ungültige Paket-Id (nur Buchstaben, Ziffern, . _ + -).', true);
+          const r = await programmAusfuehren({ programm: b.programm, argumente: b.argumente, sekunden: 900 }, cwd());
+          return text(r.text, !r.ok);
         }),
       ...extra,
     ],

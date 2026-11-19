@@ -1,6 +1,7 @@
 // Haupt-Hülle im Stil der Claude-App: Titelzeile mit Modus-Umschalter (Chat · Code · Bilder – Anime und Videoschnitt laufen über den Chat), einklappbare
 // Seitenleiste, Bereiche (AIRIS-KID, Vorschau, Einstellungen, Artefakte). Alles bleibt gemountet (Antworten laufen weiter).
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { FernWache } from './components/FernWache';
 import CodeTab, { Palette, type PaletteEintrag } from './App';
 import { ChatTab } from './chat/ChatTab';
 import { BilderTab } from './bilder/BilderTab';
@@ -106,6 +107,7 @@ function Huelle() {
         </main>
       </div>
       <Einrichtung />
+      <FernWache />
       {suche && <Palette eintraege={eintraege} zu={() => setSuche(false)} platzhalter="Chats, Code-Sitzungen und Bilder durchsuchen …" />}
     </div>
   );

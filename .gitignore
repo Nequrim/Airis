@@ -3,6 +3,7 @@ dist/
 stage/
 release/
 src-tauri/target/
+stream/target/
 src-tauri/gen/
 bench/.claude-home/
 bench/results/

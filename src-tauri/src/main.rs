@@ -192,6 +192,10 @@ fn main() {
                 .env("AIRIS_PYTHON", python)
                 .env("AIRIS_SD_DIR", res.join("sd"))
                 .env("AIRIS_KID_DIR", res.join("kid"))
+                // Fernzugriff-Host (Rust, stream/) – liegt als Ressource bei
+                .env("AIRIS_STREAM", res.join("stream").join(if cfg!(windows) { "airis-stream.exe" } else { "airis-stream" }))
+                // AIRIS-PC: Gast-Programm für Sandbox/VM
+                .env("AIRIS_VM_DIENER", res.join("stream").join("diener.ps1"))
                 .env("AIRIS_VERSION", &version)
                 .env("AIRIS_EXE", std::env::current_exe().unwrap_or_default())
                 .stdin(Stdio::null());
@@ -232,7 +236,12 @@ fn main() {
                 .window("main")
                 .permission("core:app:allow-version")
                 .permission("process:allow-restart")
-                .permission("process:allow-exit");
+                .permission("process:allow-exit")
+                // Fernzugriff: bei einer Verbindungs-Anfrage das Fenster nach vorne holen
+                .permission("core:window:allow-unminimize")
+                .permission("core:window:allow-show")
+                .permission("core:window:allow-set-focus")
+                .permission("core:window:allow-request-user-attention");
             if mit_updater {
                 cap = cap.permission("updater:default");
             }
