@@ -19,7 +19,7 @@ import { abonniereHoeren, setzeUnterbrechen, starteZuhoeren, stoppeZuhoeren, use
 import { setzeHoerTon } from '../lib/hoerTon';
 import { IAbspielen, IAuge, IChat, IGamepad, IMikro, INote, IPause, IStopp, IWeiter, IWellen, IX, IZurueck } from '../ui/icons';
 import { useVerhalten } from './verhalten/useVerhalten';
-import { ausserhalb, bereichGeaendert, fensterAufMonitor, istEigenesFenster, istVollbild, rueckzugSchritt } from './desktopLogik';
+import { ausserhalb, bereichGeaendert, fensterAufMonitor, fensterUnterIhr, istEigenesFenster, istVollbild, perchWiederfinden, rueckzugSchritt, type StapelFenster } from './desktopLogik';
 
 /** „Hey AIRIS, stopp“ & Co. */
 const STOPP = /^(stopp?|halt|abbrechen|brich (das )?ab|hör auf|hoer auf|lass es)\b/i;
@@ -34,6 +34,8 @@ const T = (window as unknown as { __TAURI__?: any }).__TAURI__;
 const fenster: TauriWin | null = T?.window?.getCurrentWindow?.() ?? null;
 const physisch = (x: number, y: number) => new T.dpi.PhysicalPosition(Math.round(x), Math.round(y));
 const aktivesFenster = async (): Promise<[number, number, number, number] | null> => { try { return (await T?.core?.invoke('aktives_fenster')) ?? null; } catch { return null; } };
+/** Alle sichtbaren Fenster, oberstes zuerst (Windows; sonst leer → null = nicht verfügbar, alter Weg über das aktive Fenster) */
+const fensterStapel = async (): Promise<StapelFenster[] | null> => { try { const s = (await T?.core?.invoke('fenster_stapel')) as StapelFenster[] | undefined; return s?.length ? s : null; } catch { return null; } };
 /** Arbeitsbereich ihres Monitors (ohne Taskleiste) + der ganze Monitor (für die Vollbild-Erkennung). Steht sie auf keinem
  *  Monitor mehr (abgesteckt), gilt der Hauptmonitor – dann holt `landen` sie dorthin zurück. */
 async function arbeitsbereich() {
@@ -70,7 +72,7 @@ export function Begleiter() {
   const [auftritt, setAuftritt] = useState<{ richtung: 1 | -1; nr: number } | null>(null);
   const [richtung, setRichtung] = useState<1 | -1>(1);
   const player = !!medien?.titel && !spiele;
-  const r = useRef({ wartendeRede: null as string | null, zuletzt: Date.now(), sitzt: false, perch: null as [number, number, number, number] | null, antwort: '', sichtbar: false, blaseZeit: 0, spricht: false, player: false,
+  const r = useRef({ wartendeRede: null as string | null, zuletzt: Date.now(), sitzt: false, perch: null as [number, number, number, number] | null, perchRoh: null as [number, number, number, number] | null, antwort: '', sichtbar: false, blaseZeit: 0, spricht: false, player: false,
     // Dialog mit ihrem eigenen Modell: Antwort-Id, Nachschlagen, Ergebnis; „erst reden, dann handeln“
     dialogId: '', ergebnisId: '', nachschlagen: '', oeffnen: null as { id: string; ziel: string } | null, nachSprechen: null as (() => void) | null, sprachGestartet: false,
     kommentar: null as { zeit: number; anlass: string } | null, letzteEingabe: '', laeuft: false, laufStopp: false, pruefe: false,
@@ -107,13 +109,16 @@ export function Begleiter() {
   // ---------- Fenster: Größe, Sichtbarkeit, Landen ----------
   const landen = useCallback(async (sanft = true) => {
     if (!fenster) return;
-    const [pos, gr, arbeit, roh] = await Promise.all([fenster.outerPosition(), fenster.outerSize(), arbeitsbereich(), aktivesFenster()]);
+    const [pos, gr, arbeit, roh, stapel, skala] = await Promise.all([fenster.outerPosition(), fenster.outerSize(), arbeitsbereich(), aktivesFenster(), fensterStapel(), fenster.scaleFactor()]);
     if (!arbeit) return;
-    // nur Fenster auf ihrem Monitor – und nie ihr eigenes (nach Ziehen/Streicheln ist sie selbst vorn)
-    const akt = istEigenesFenster(roh, pos, gr) ? null : fensterAufMonitor(roh, arbeit);
-    const skala = await fenster.scaleFactor();
-    const ziel = landePosition({ x: pos.x, y: pos.y, b: gr.width, h: gr.height }, akt, arbeit, (FUSS + (r.current.player ? PLAYER_H : 0)) * skala * groesse);
+    const fuss = (FUSS + (r.current.player ? PLAYER_H : 0)) * skala * groesse;
+    // Zuerst das Fenster UNTER ihr (Windows, Stapel-Reihenfolge, Oberkante sichtbar) – sonst wie bisher das aktive.
+    // Nur Fenster auf ihrem Monitor – und nie ihr eigenes (nach Ziehen/Streicheln ist sie selbst vorn).
+    const unter = stapel ? fensterUnterIhr(stapel, pos.x + gr.width / 2, pos.y + gr.height - fuss, arbeit) : null;
+    const akt = unter?.fenster ?? (istEigenesFenster(roh, pos, gr) ? null : fensterAufMonitor(roh, arbeit));
+    const ziel = landePosition({ x: pos.x, y: pos.y, b: gr.width, h: gr.height }, akt, arbeit, fuss);
     r.current.sitzt = ziel.sitzt; r.current.perch = ziel.sitzt ? akt : null;
+    r.current.perchRoh = ziel.sitzt && unter && akt === unter.fenster ? unter.roh : null;
     if (sanft && ziel.y > pos.y + 4) {
       sende('AVATAR_POSITION_CHANGED', { art: 'faellt' });
       for (const y of fallSchritte(pos.y, ziel.y)) { await fenster.setPosition(physisch(ziel.x, y)); await new Promise((res) => setTimeout(res, 16)); }
@@ -454,6 +459,22 @@ export function Begleiter() {
         if (z.aktiv) return;
       } else if (r.current.rueckzug.aktiv) { r.current.rueckzug = { aktiv: false, zaehler: 0 }; await fenster.show(); }
       if (istEigenesFenster(roh, pos, gr)) return;                       // sie wurde angeklickt: nichts ändern
+      // Sitzt sie auf einem Fenster aus dem Stapel (Windows): genau dieses wiederfinden – auch wenn es nicht (mehr) das
+      // aktive ist. Verschoben → mitfahren; geschlossen/minimiert/maximiert/an ihrer Stelle verdeckt → fallen.
+      if (r.current.sitzt && r.current.perchRoh) {
+        const stapel = await fensterStapel();
+        if (stapel) {
+          const alt = r.current.perchRoh;
+          const w = perchWiederfinden(stapel, alt, pos.x + gr.width / 2);
+          if (!w) { r.current.sitzt = false; r.current.perchRoh = null; await landen(true); }
+          else if (w.verschoben) {
+            const skala = await fenster.scaleFactor();
+            r.current.perchRoh = w.fenster; r.current.perch = fensterAufMonitor(w.fenster, arbeit);
+            await fenster.setPosition(physisch(pos.x + (w.fenster[0] - alt[0]), w.fenster[1] - gr.height + (FUSS + (r.current.player ? PLAYER_H : 0)) * skala * groesse));
+          }
+          return;
+        }
+      }
       if (r.current.sitzt) {
         const akt = fensterAufMonitor(roh, arbeit);
         const alt = r.current.perch;
@@ -501,6 +522,13 @@ export function Begleiter() {
       return;
     }
     r.current.sitzt = angehalten ? r.current.sitzt && ziel.sitzt : ziel.sitzt; r.current.perch = r.current.sitzt ? akt : null;
+    // aufs Fenster hinaufgesprungen: dasselbe Fenster im Stapel merken (dann fährt sie mit, auch wenn es nicht mehr vorn ist)
+    r.current.perchRoh = null;
+    if (r.current.sitzt) {
+      const [p2, st] = await Promise.all([fenster.outerPosition(), fensterStapel()]);
+      const u = st ? fensterUnterIhr(st, p2.x + gr.width / 2, p2.y + gr.height - fuss, arbeit, 30) : null;
+      if (u) r.current.perchRoh = u.roh;
+    }
     // Angekommen: was sie danach tut (weiterarbeiten, ruhen), entscheidet die Engine aus dem Kontext
     sende('AVATAR_POSITION_CHANGED', { art: ziel.art === 'laufen' ? 'steht' : 'gelandet' });
     sende('DESKTOP_WINDOW_CHANGED', { sitztAuf: ziel.sitzt });

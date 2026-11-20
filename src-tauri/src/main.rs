@@ -31,7 +31,78 @@ mod fenster {
         pub fn IsZoomed(hwnd: isize) -> i32;
         pub fn IsIconic(hwnd: isize) -> i32;
         pub fn GetClassNameW(hwnd: isize, name: *mut u16, max: i32) -> i32;
+        pub fn EnumWindows(cb: unsafe extern "system" fn(isize, isize) -> i32, lparam: isize) -> i32;
+        pub fn IsWindowVisible(hwnd: isize) -> i32;
+        pub fn GetWindowLongW(hwnd: isize, index: i32) -> i32;
+        pub fn GetWindowTextW(hwnd: isize, text: *mut u16, max: i32) -> i32;
     }
+    #[link(name = "dwmapi")]
+    extern "system" {
+        pub fn DwmGetWindowAttribute(hwnd: isize, attr: u32, wert: *mut core::ffi::c_void, groesse: u32) -> i32;
+    }
+    /// Klassen, die nie ein Platz zum Sitzen sind (Desktop, Taskleisten)
+    pub const KEINE: [&str; 4] = ["Progman", "WorkerW", "Shell_TrayWnd", "Shell_SecondaryTrayWnd"];
+    pub unsafe extern "system" fn sammle(h: isize, liste: isize) -> i32 {
+        (*(liste as *mut Vec<isize>)).push(h);
+        1
+    }
+    pub unsafe fn klasse(h: isize) -> String {
+        let mut name = [0u16; 64];
+        let n = GetClassNameW(h, name.as_mut_ptr(), 64).max(0) as usize;
+        String::from_utf16_lossy(&name[..n])
+    }
+    /// Sichtbares Rechteck (ohne die unsichtbaren Ränder von Windows 10/11), sonst GetWindowRect
+    pub unsafe fn rechteck(h: isize) -> Option<Rect> {
+        let mut r = Rect { left: 0, top: 0, right: 0, bottom: 0 };
+        if DwmGetWindowAttribute(h, 9, &mut r as *mut Rect as *mut core::ffi::c_void, 16) == 0 || GetWindowRect(h, &mut r) != 0 {
+            return Some(r);
+        }
+        None
+    }
+}
+
+/// Alle sichtbaren Fenster in Stapel-Reihenfolge (oberstes zuerst) als [links, oben, rechts, unten, maximiert] – für
+/// „auf das Fenster unter ihr setzen“ und „ist die Oberkante verdeckt?“ (Logik in ui/src/begleiter/desktopLogik.ts).
+/// Ohne: die Figur selbst, Desktop/Taskleiste, minimierte, unsichtbare, auf anderen virtuellen Desktops versteckte
+/// (DWM „cloaked“) sowie durchsichtige Overlays und Werkzeugfenster. Unter Linux/macOS leer.
+#[tauri::command]
+fn fenster_stapel() -> Vec<[i32; 5]> {
+    #[cfg(windows)]
+    unsafe {
+        let mut alle: Vec<isize> = Vec::new();
+        fenster::EnumWindows(fenster::sammle, &mut alle as *mut Vec<isize> as isize);
+        let mut aus = Vec::new();
+        for h in alle {
+            if fenster::IsWindowVisible(h) == 0 || fenster::IsIconic(h) != 0 {
+                continue;
+            }
+            let ex = fenster::GetWindowLongW(h, -20) as u32; // GWL_EXSTYLE
+            if ex & 0x20 != 0 || ex & 0x80 != 0 {
+                continue; // WS_EX_TRANSPARENT (Overlays), WS_EX_TOOLWINDOW
+            }
+            let mut versteckt: u32 = 0;
+            fenster::DwmGetWindowAttribute(h, 14, &mut versteckt as *mut u32 as *mut core::ffi::c_void, 4); // DWMWA_CLOAKED
+            if versteckt != 0 || fenster::KEINE.contains(&fenster::klasse(h).as_str()) {
+                continue;
+            }
+            let mut titel = [0u16; 32];
+            let n = fenster::GetWindowTextW(h, titel.as_mut_ptr(), 32).max(0) as usize;
+            if String::from_utf16_lossy(&titel[..n]) == "AIRIS-Figur" {
+                continue;
+            }
+            if let Some(r) = fenster::rechteck(h) {
+                if r.right - r.left >= 50 && r.bottom - r.top >= 50 {
+                    aus.push([r.left, r.top, r.right, r.bottom, (fenster::IsZoomed(h) != 0) as i32]);
+                }
+            }
+            if aus.len() >= 200 {
+                break;
+            }
+        }
+        return aus;
+    }
+    #[cfg(not(windows))]
+    Vec::new()
 }
 
 /// Rechteck des Fensters im Vordergrund [links, oben, rechts, unten] in Bildschirm-Pixeln – None für Desktop,
@@ -198,7 +269,7 @@ fn main() {
     }
 
     let app = builder
-        .invoke_handler(tauri::generate_handler![aktives_fenster])
+        .invoke_handler(tauri::generate_handler![aktives_fenster, fenster_stapel])
         .setup(move |app| {
             let res: PathBuf = normaler_pfad(app.path().resource_dir()?);
             let data: PathBuf = normaler_pfad(app.path().app_data_dir()?);

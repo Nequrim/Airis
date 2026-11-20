@@ -1,6 +1,6 @@
 // 0.19 Paket 6: Desktop & Fenster – mehrere Monitore, eigenes Fenster, Vollbild-Rücksicht, Auflösungswechsel.
 import { describe, expect, it } from 'vitest';
-import { ausserhalb, bereichGeaendert, fensterAufMonitor, istEigenesFenster, istVollbild, rueckzugSchritt, type FensterRect } from '../begleiter/desktopLogik';
+import { ausserhalb, bereichGeaendert, fensterAufMonitor, fensterUnterIhr, istEigenesFenster, istVollbild, perchWiederfinden, rueckzugSchritt, type FensterRect, type StapelFenster } from '../begleiter/desktopLogik';
 import { landePosition, naechstesZiel } from '../begleiter/begleiterLogik';
 
 // Zwei Monitore nebeneinander: links 1920×1080 (Taskleiste 48 px), rechts 2560×1440 ab x = 1920
@@ -61,5 +61,32 @@ describe('Vollbild, Auflösung, Monitor weg', () => {
     expect(bereichGeaendert(null, LINKS)).toBe(false);                           // erste Messung
     expect(ausserhalb({ x: 2500, y: 600 }, { width: 300, height: 480 }, LINKS)).toBe(true);   // stand auf dem abgesteckten rechten Monitor
     expect(ausserhalb({ x: 1500, y: 552 }, { width: 300, height: 480 }, LINKS)).toBe(false);
+  });
+});
+
+describe('Auf dem Fenster unter ihr sitzen (Stapel-Reihenfolge)', () => {
+  // oberstes zuerst: Editor vorn (rechts unten), dahinter Browser, ganz hinten ein maximiertes Fenster
+  const EDITOR: StapelFenster = [900, 600, 1500, 1000, 0], BROWSER: StapelFenster = [200, 300, 1300, 1000, 0], VOLL: StapelFenster = [0, 0, 1920, 1032, 1];
+  const stapel = [EDITOR, BROWSER, VOLL];
+
+  it('nach dem Ziehen: das Fenster unter den Füßen, auch wenn es nicht das aktive ist', () => {
+    expect(fensterUnterIhr(stapel, 500, 320, LINKS)).toEqual({ fenster: [200, 300, 1300, 1000], roh: [200, 300, 1300, 1000] });
+    expect(fensterUnterIhr(stapel, 1200, 610, LINKS)?.fenster).toEqual([900, 600, 1500, 1000]);   // vorderes zuerst
+  });
+  it('nicht auf verdeckte Oberkanten, maximierte, zu ferne oder fremde Monitore', () => {
+    expect(fensterUnterIhr([[100, 100, 1000, 900, 0], [300, 300, 800, 900, 0]], 500, 310, LINKS)).toBeNull();   // hinteres, Oberkante dort verdeckt
+    expect(fensterUnterIhr([VOLL], 500, 10, LINKS)).toBeNull();
+    expect(fensterUnterIhr(stapel, 500, 600, LINKS)).toBeNull();                                               // Füße 300 px unter der Kante
+    expect(fensterUnterIhr([[2100, 300, 3000, 900, 0]], 2400, 310, LINKS)).toBeNull();
+    // über zwei Monitore: nur ihr Teil, aber das rohe Rechteck bleibt fürs Wiederfinden
+    expect(fensterUnterIhr([[1500, 300, 2600, 900, 0]], 1700, 310, LINKS)).toEqual({ fenster: [1500, 300, 1920, 900], roh: [1500, 300, 2600, 900] });
+  });
+  it('wiederfinden: unverändert, verschoben (mitfahren), weg, maximiert oder an ihrer Stelle verdeckt', () => {
+    expect(perchWiederfinden(stapel, [200, 300, 1300, 1000], 500)).toEqual({ fenster: [200, 300, 1300, 1000], verschoben: false });
+    expect(perchWiederfinden([[260, 340, 1360, 1040, 0]], [200, 300, 1300, 1000], 500)).toEqual({ fenster: [260, 340, 1360, 1040], verschoben: true });
+    expect(perchWiederfinden([EDITOR], [200, 300, 1300, 1000], 500)).toBeNull();                               // geschlossen
+    expect(perchWiederfinden([[200, 300, 1300, 1000, 1]], [200, 300, 1300, 1000], 500)).toBeNull();           // maximiert
+    expect(perchWiederfinden([[300, 100, 900, 800, 0], [200, 300, 1300, 1000, 0]], [200, 300, 1300, 1000], 500)).toBeNull();   // ein anderes Fenster liegt jetzt darüber
+    expect(perchWiederfinden([[300, 100, 900, 800, 0], [200, 300, 1300, 1000, 0]], [200, 300, 1300, 1000], 1100)).not.toBeNull();   // daneben frei
   });
 });

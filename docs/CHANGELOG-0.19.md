@@ -449,3 +449,23 @@ Vorher konnten der Chat und der Code-Agent `fenster_liste` und `bildschirmfoto` 
 - **Lider:** etwas weiter vor der Fläche (0,01 statt 0,006) und breiter (×2,25 statt ×2,0), damit die gewölbte Augenfläche beim Drehen nicht am Rand durchsticht. In Blender von vorn und ±30° ohne Gelb; die „gelbe Ecke“ kam aus der App und wird dort beim App-Test geprüft.
 - **Neue Nahaufnahmen in `testposen()`:** Schulter mit hängenden Armen (seitlich und von hinten), Augen offen und zu (von vorn und ±30°).
 - **Tests:** 553/553 (+1: Morph-Gewichte in Ruhe 0); `figur3d.test.ts` prüft Knochen und Morphs gegen das neue GLB.
+
+## Auf dem Fenster UNTER ihr sitzen ✅ (Logik getestet, ⚠️ Rust-Befehl erst im App-Build)
+
+Vorher konnte sie nur auf dem **aktiven** Fenster sitzen. Nach dem Ziehen ist aber sie selbst vorn, und klickte man ein anderes Fenster an, fiel sie herunter.
+
+- **Rust `fenster_stapel()`** (`main.rs`, Windows):
+  - liefert alle sichtbaren Fenster in Stapel-Reihenfolge (oberstes zuerst) mit ihrem sichtbaren Rechteck (DWM ohne unsichtbare Ränder) und „maximiert“.
+  - **ohne:** die Figur selbst, Desktop/Taskleiste, minimierte Fenster, auf anderen virtuellen Desktops versteckte („cloaked“), durchsichtige Overlays und Werkzeugfenster.
+  - Unter Linux leer → dort wie bisher.
+- **Logik** (`desktopLogik.ts`, rein):
+  - `fensterUnterIhr`: das oberste Fenster, dessen Oberkante nah an ihren Füßen liegt, das horizontal unter ihr, nicht maximiert und auf ihrem Monitor ist, und dessen Oberkante an ihrer Stelle **nicht verdeckt** ist.
+  - `perchWiederfinden`: das Fenster, auf dem sie sitzt, im neuen Stapel wiederfinden (gleiche Lage oder gleiche Größe = verschoben → mitfahren). Ist es geschlossen, minimiert, maximiert oder an ihrer Stelle verdeckt, fällt sie.
+- **Figur:**
+  - `landen()` (nach Ziehen und Fallen) nimmt zuerst das Fenster unter ihr, sonst wie bisher das aktive.
+  - Beim Sitzen verfolgt sie *dieses* Fenster, auch wenn ein anderes aktiv wird.
+  - Springt sie beim Herumlaufen aufs aktive Fenster, merkt sie sich dasselbe Fenster im Stapel.
+- **Tests:** `desktop.test.ts` +3:
+  - Fenster unter ihr (auch nicht aktiv), vorderes zuerst
+  - verdeckte Oberkante, maximiert, zu fern, fremder Monitor, Fenster über zwei Monitore
+  - wiederfinden: unverändert, verschoben, geschlossen, maximiert, verdeckt bzw. daneben frei
