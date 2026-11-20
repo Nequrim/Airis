@@ -25,14 +25,14 @@ export const tonEvents = new EventEmitter();
 const stand: Record<TonPaket, { laeuft: boolean; text: string; fehler?: string }> = { stimmen: { laeuft: false, text: '' }, musik: { laeuft: false, text: '' } };
 export const tonStand = () => ({ stimmen: { ...stand.stimmen, bereit: stimmenBereit() }, musik: { ...stand.musik, bereit: musikBereit() } });
 
-const uvExe = () => [join(UV_ORDNER, exe('uv')), join(UV_ORDNER, 'uv-x86_64-unknown-linux-gnu', 'uv')].find((p) => existsSync(p)) ?? join(UV_ORDNER, exe('uv'));
+export const uvExe = () => [join(UV_ORDNER, exe('uv')), join(UV_ORDNER, 'uv-x86_64-unknown-linux-gnu', 'uv')].find((p) => existsSync(p)) ?? join(UV_ORDNER, exe('uv'));
 export const ttsPython = () => venvPython(TTS_ENV);
 export const stimmenBereit = () => existsSync(ttsPython()) && (existsSync(join(TTS_ENV, 'Lib', 'site-packages', 'qwen_tts'))
   || (() => { try { return readdirSync(join(TTS_ENV, 'lib')).some((v) => existsSync(join(TTS_ENV, 'lib', v, 'site-packages', 'qwen_tts'))); } catch { return false; } })());
 export const musikBereit = () => existsSync(venvPython(join(ACE_ORDNER, '.venv')));
 export const umgebung = () => ({ ...process.env, HF_HOME, UV_CACHE_DIR: join(WERKZEUG_ORDNER, 'uv-cache'), UV_PYTHON_INSTALL_DIR: join(WERKZEUG_ORDNER, 'uv-python'), PYTHONIOENCODING: 'utf-8', PYTHONUTF8: '1' });
 
-function lauf(exe: string, args: string[], cwd?: string, zeile?: (z: string) => void): Promise<void> {
+export function lauf(exe: string, args: string[], cwd?: string, zeile?: (z: string) => void): Promise<void> {
   return new Promise((res, rej) => {
     const p = spawn(exe, args, { cwd, env: umgebung(), windowsHide: true });
     let rest = '';
@@ -43,7 +43,7 @@ function lauf(exe: string, args: string[], cwd?: string, zeile?: (z: string) => 
   });
 }
 
-async function uvSicher(melde: (t: string) => void) {
+export async function uvSicher(melde: (t: string) => void) {
   if (existsSync(uvExe())) return;
   melde('uv wird geladen (15 MB) …');
   const zip = join(UV_ORDNER, archivName('uv', UV_URL));

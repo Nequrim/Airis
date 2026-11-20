@@ -9,7 +9,15 @@ import { existsSync, mkdirSync } from 'node:fs';
 import { PYTHON_EXE } from './env.js';
 import { PYLIB, WHISPER_MODELLE, installiert } from './werkzeuge.js';
 import { diktat } from './video.js';
-import { cudaOrdner, HOTWORD } from './hoerenLogik.js';
+import { cudaOrdner, HOTWORD, nurKlein, whisperThreads } from './hoerenLogik.js';
+import { cpus } from 'node:os';
+
+/** CPU-Erkennung: Threads und ob nur das kleine Modell läuft (siehe hoerenLogik.nurKlein). */
+function cpuEinstellung(cuda: string | null): Record<string, string> {
+  const kerne = cpus().length;
+  return { AIRIS_WHISPER_THREADS: String(whisperThreads(kerne)), AIRIS_NUR_KLEIN: nurKlein(kerne, !!cuda) ? '1' : '0' };
+}
+const geraetCuda = () => geraet === 'cuda';
 
 const DIENST_PY = String.raw`
 import sys, json, os, wave
@@ -25,7 +33,7 @@ modelle = {}
 geraet = "cpu"
 def cpu_modell(stufe):
     if stufe not in modelle:
-        modelle[stufe] = WhisperModel(NAMEN[stufe], device="cpu", compute_type="int8", cpu_threads=max(2, (os.cpu_count() or 4) // 2), download_root=os.environ["AIRIS_WHISPER"])
+        modelle[stufe] = WhisperModel(NAMEN[stufe], device="cpu", compute_type="int8", cpu_threads=int(os.environ.get("AIRIS_WHISPER_THREADS") or max(2, (os.cpu_count() or 4) // 2)), download_root=os.environ["AIRIS_WHISPER"])
     return modelle[stufe]
 def gpu_aus(grund):
     print(json.dumps({"gpuFehler": str(grund)[:300]}), flush=True)
@@ -49,7 +57,7 @@ for zeile in sys.stdin:
             audio = np.frombuffer(w.readframes(w.getnframes()), dtype=np.int16).astype(np.float32) / 32768.0
         # 0,3 s Vorlauf: beginnt die Aufnahme abrupt, verschluckt Whisper gern das erste Wort (gemessen: „Hey AIRIS, …“)
         audio = np.concatenate([np.zeros(4800, np.float32), audio, np.zeros(3200, np.float32)])
-        stufe = "gross" if geraet == "cuda" else a["stufe"]
+        stufe = "gross" if geraet == "cuda" else ("klein" if os.environ.get("AIRIS_NUR_KLEIN") == "1" else a["stufe"])
         m = modelle["gpu"] if geraet == "cuda" else cpu_modell(stufe)
         # Hotword statt initial_prompt: der Anfangs-Hinweis „Hey AIRIS.“ ließ genau diese Wörter am Satzanfang verschwinden
         try:
@@ -81,7 +89,7 @@ function starte(): ChildProcessWithoutNullStreams {
   if (dienst && dienst.exitCode === null) return dienst;
   mkdirSync(WHISPER_MODELLE, { recursive: true });
   const cuda = nurCpu ? null : cudaOrdner(process.env, process.platform, existsSync);
-  const p = spawn(PYTHON_EXE, ['-u', '-c', DIENST_PY], { windowsHide: true, env: { ...process.env, AIRIS_PYLIB: PYLIB, AIRIS_WHISPER: WHISPER_MODELLE, HF_HUB_DISABLE_SYMLINKS_WARNING: '1', PYTHONIOENCODING: 'utf-8', AIRIS_HOTWORD: HOTWORD, AIRIS_CUDA_DLLS: cuda ?? '' } });
+  const p = spawn(PYTHON_EXE, ['-u', '-c', DIENST_PY], { windowsHide: true, env: { ...process.env, AIRIS_PYLIB: PYLIB, AIRIS_WHISPER: WHISPER_MODELLE, HF_HUB_DISABLE_SYMLINKS_WARNING: '1', PYTHONIOENCODING: 'utf-8', AIRIS_HOTWORD: HOTWORD, AIRIS_CUDA_DLLS: cuda ?? '', ...cpuEinstellung(cuda) } });
   let puffer = '';
   p.stdout.setEncoding('utf8');
   p.stdout.on('data', (d: string) => {
@@ -123,7 +131,8 @@ export async function hoeren(wav: Buffer, datei: string, stufe: 'klein' | 'gross
     if (r.fehler === 'gpu' && nochmal) return hoeren(wav, datei, stufe, false);
     if (r.fehler) throw new Error(r.fehler);
     // genau = großes Modell hat erkannt (auf der GPU immer) → die Oberfläche braucht keinen zweiten Durchgang
-    return { ok: true, text: r.text ?? '', sicher: r.sicher, genau: r.stufe === 'gross' };
+    // Nur-klein-Modus (CPU mit wenigen Kernen): es gibt keinen genaueren zweiten Durchgang – die Oberfläche soll keinen anfragen
+    return { ok: true, text: r.text ?? '', sicher: r.sicher, genau: r.stufe === 'gross' || nurKlein(cpus().length, !!geraetCuda()) };
   } catch {
     return diktat(wav, 'de');
   }

@@ -89,7 +89,7 @@ export interface VadOptionen {
   einlernenMs: number;
 }
 // stilleMs: so lange Stille beendet eine Äußerung – 650 ms statt 800 ms (direkt spürbar schneller, Satzpausen bleiben drin)
-export const VAD_STANDARD: VadOptionen = { stilleMs: 650, maxMs: 15_000, minSpracheMs: 250, minSchwelle: 0.012, faktor: 3, einlernenMs: 500 };
+export const VAD_STANDARD: VadOptionen = { stilleMs: 650, maxMs: 15_000, minSpracheMs: 250, minSchwelle: 0.006, faktor: 3, einlernenMs: 500 };
 
 export type VadEreignis = 'ruhe' | 'start' | 'spricht' | 'ende' | 'verworfen';
 

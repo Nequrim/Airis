@@ -10,7 +10,8 @@ import { DATA_DIR, OLLAMA } from './env.js';
 import { katalogVram, GROSS_AB_GB } from './katalog.js';
 import { hatNvidia } from './plattform.js';
 import { stimmenBereit, stimmenStapel, tonInstallieren, ttsPython, umgebung } from './anime/ton.js';
-import { saetze, spracheVon, stapel, ttsModell, ttsPasstInRam } from './vorlesenLogik.js';
+import { saetze, spracheVon, stapel, stimmeArt, ttsModell, ttsPasstInRam } from './vorlesenLogik.js';
+import { piperBereit, piperInstallieren, piperSprechen, piperStoppen } from './piper.js';
 import { freemem, totalmem } from 'node:os';
 
 const ORDNER = join(DATA_DIR, 'vorlesen');
@@ -154,7 +155,7 @@ async function starte(): Promise<void> {
 
 /** Dienst ganz beenden (App-Ende, Einrichtung, 10 min ohne Vorlesen) – gibt die ≈4 GB Grafikspeicher frei. */
 /** Ganzen Baum beenden (venv-Starter unter Windows: .kill() ließ das echte Python mit dem TTS-Modell im Grafikspeicher zurück). */
-export function vorlesenStoppen() { clearTimeout(ruheTimer); baumBeenden(dienst); dienst = null; bereit = null; baumBeenden(strom); strom = null; stromBereit = null; }
+export function vorlesenStoppen() { clearTimeout(ruheTimer); piperStoppen(); baumBeenden(dienst); dienst = null; bereit = null; baumBeenden(strom); strom = null; stromBereit = null; }
 /** Nur das laufende Vorlesen abbrechen – der Dienst bleibt warm, das nächste Vorlesen startet sofort. */
 export function vorlesenAbbrechen() { laufNr++; merkeNutzung(); if (stromAktiv && strom) { strom.stdin!.write(JSON.stringify({ stopp: true }) + '\n'); stromAktiv = null; } }
 let ruheTimer: NodeJS.Timeout | undefined;
@@ -209,6 +210,8 @@ export async function vorlesen(text: string, melde: (teil: Teil) => void) {
   // Kurze Stücke (≤110 Zeichen ≈ 6 s): ein Stapel ist so schnell wie sein längstes Stück → erster Ton früher
   const stuecke = saetze(text, 110);
   if (!stuecke.length) return melde({ nr: 0, von: 0, fertig: true });
+  // Ohne NVIDIA: Piper (schnell auf der CPU, wenig RAM) statt Qwen3-TTS
+  if (stimmeArt(hatNvidia(), process.env.AIRIS_TTS) === 'piper') return vorlesenPiper(stuecke, nr, melde);
   try {
     if (!stimmenBereit()) {
       melde({ nr: 0, von: stuecke.length, status: 'Stimmen-KI wird einmalig installiert (mehrere GB) …' });
@@ -231,6 +234,27 @@ export async function vorlesen(text: string, melde: (teil: Teil) => void) {
       });
       if (antwort.fehler) throw new Error(antwort.fehler);
       for (const datei of antwort.ziele ?? [antwort.ziel!]) melde({ datei, nr: ++nrSatz, von: stuecke.length });
+    }
+    melde({ nr: stuecke.length, von: stuecke.length, fertig: true });
+  } catch (e) {
+    melde({ nr: 0, von: stuecke.length, fehler: String((e as Error).message) });
+  }
+}
+
+/** Piper: erster Satz allein (schnellster erster Ton), danach je zwei Sätze. */
+async function vorlesenPiper(stuecke: string[], nr: number, melde: (t: Teil) => void) {
+  try {
+    if (!piperBereit()) {
+      melde({ nr: 0, von: stuecke.length, status: 'Stimme wird einmalig eingerichtet (~90 MB) …' });
+      await piperInstallieren((t) => melde({ nr: 0, von: stuecke.length, status: t }));
+    }
+    mkdirSync(ORDNER, { recursive: true });
+    let nrSatz = 0;
+    for (const gruppe of [stuecke.slice(0, 1), ...stapel(stuecke.slice(1), 2)]) {
+      if (!gruppe.length) continue;
+      if (nr !== laufNr) return;
+      const ziele = gruppe.map(() => join(ORDNER, `${randomUUID().slice(0, 12)}.wav`));
+      for (const datei of await piperSprechen(gruppe, ziele)) melde({ datei, nr: ++nrSatz, von: stuecke.length });
     }
     melde({ nr: stuecke.length, von: stuecke.length, fertig: true });
   } catch (e) {

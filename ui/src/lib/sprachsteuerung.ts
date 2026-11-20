@@ -193,10 +193,20 @@ const ruheZustand = (): HoerZustand => (!laufend ? 'aus' : aiSpricht ? 'spricht'
 export const hoertZu = () => !!laufend;
 
 /** Dauerhaftes Zuhören starten. Wirft, wenn kein Mikrofon-Zugriff. */
+let startet: Promise<void> | null = null;
+let startNr = 0;
 export async function starteZuhoeren(r: Rueckmeldung) {
   rueck = r;
   if (laufend) return;
+  if (startet) return startet;
+  const nr = ++startNr;
+  startet = starteJetzt(nr).finally(() => { startet = null; });
+  return startet;
+}
+async function starteJetzt(nr: number) {
   const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+  // Während getUserMedia lief, wurde schon wieder gestoppt (Figur aus/an): dieses Mikrofon gleich wieder freigeben
+  if (nr !== startNr) { stream.getTracks().forEach((t) => t.stop()); return; }
   const ctx = new AudioContext();
   const quelle = ctx.createMediaStreamSource(stream);
   // ScriptProcessor ist veraltet, läuft aber überall (auch in WebView2) und braucht keine Zusatzdatei.
@@ -267,6 +277,7 @@ export async function starteZuhoeren(r: Rueckmeldung) {
 }
 
 export function stoppeZuhoeren() {
+  startNr++;   // ein noch laufender Start verwirft sein Mikrofon
   if (!laufend) return;
   const l = laufend; laufend = null;
   l.abVorlesen();

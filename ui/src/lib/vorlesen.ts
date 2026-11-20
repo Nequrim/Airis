@@ -137,10 +137,15 @@ function stueckAbspielen(b64: string, sr: number, nr: number) {
 
 function systemStimme(text: string) {
   const synth = window.speechSynthesis;
+  // WebKitGTK (Linux) hat keine System-Stimme: ohne diese Prüfung blieb „AIRIS spricht“ für immer stehen und die
+  // Sprachsteuerung hörte nichts mehr (Live-Test Pop!_OS 20.11.2026)
+  if (!synth || typeof SpeechSynthesisUtterance === 'undefined' || !synth.getVoices().length) { setze({ id: null, status: '' }); return; }
+  // Sicherheitsnetz: meldet die Stimme kein Ende, nach geschätzter Sprechdauer + 5 s selbst freigeben
+  const frist = window.setTimeout(() => setze({ id: null, status: '' }), Math.min(120_000, text.length * 90 + 5000));
   const u = new SpeechSynthesisUtterance(text.replace(/```[\s\S]*?```/g, ' (Code) ').replace(/\[([^\]]+)\]\([^)]+\)/g, '$1').replace(/https?:\/\/\S+/g, '').replace(/[*_#>`|]/g, ''));
   u.lang = /[぀-ヿ]/.test(text) ? 'ja-JP' : 'de-DE';
   const v = synth.getVoices().find((x) => x.lang.startsWith(u.lang.slice(0, 2))); if (v) u.voice = v;
-  u.onend = u.onerror = () => setze({ id: null, status: '' });
+  u.onend = u.onerror = () => { window.clearTimeout(frist); setze({ id: null, status: '' }); };
   synth.cancel(); synth.speak(u);
 }
 

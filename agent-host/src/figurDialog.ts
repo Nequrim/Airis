@@ -46,7 +46,7 @@ async function frage(system: string, nachrichten: { role: 'user' | 'assistant'; 
   if (!(await figurModellSicher())) return null;
   try {
     const r = await fetch(`${OLLAMA}/api/chat`, {
-      method: 'POST', signal: AbortSignal.timeout(20_000),
+      method: 'POST', signal: AbortSignal.timeout(180_000),
       body: JSON.stringify({ model: FIGUR_MODELL, stream: false, think: false, format: 'json', keep_alive: '30m',
         options: { num_ctx: KONTEXT, num_predict: maxToken }, messages: [{ role: 'system', content: system }, ...nachrichten] }),
     });

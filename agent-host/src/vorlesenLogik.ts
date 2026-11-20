@@ -83,3 +83,13 @@ export function ttsPasstInRam(nvidia: boolean, freiBytes: number, modell: string
   if (nvidia) return true;
   return freiBytes >= (/0\.6B/.test(modell) ? 3e9 : 7.5e9);
 }
+
+/**
+ * Welche Stimme? Mit NVIDIA die geklonte Anime-Stimme (Qwen3-TTS, schnell auf der GPU). Ohne NVIDIA Piper: Qwen3-TTS
+ * rechnet dort auf dem Prozessor (Minuten bis zum ersten Ton, 2,5–5 GB RAM), Piper spricht in Zehntelsekunden mit ~100 MB.
+ * AIRIS_TTS=qwen bzw. =piper erzwingt eine Stimme.
+ */
+export function stimmeArt(nvidia: boolean, fest?: string): 'qwen' | 'piper' {
+  if (fest === 'qwen' || fest === 'piper') return fest;
+  return nvidia ? 'qwen' : 'piper';
+}
