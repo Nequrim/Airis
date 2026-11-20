@@ -147,3 +147,57 @@ Vorher bewegte sich der Mund nur nach der Lautstärke: eine Ellipse, die größe
 **Grenzen:**
 - Die neuen Haltungen und Gefühle sind da, aber noch nicht an das Verhalten angeschlossen: wann sie sich hinsetzt, einschläft oder begrüßt, folgt in Paket 4.
 - Sitzen ist ein Hocken mit angewinkelten Beinen (das Bild zeigt sie stehend; echtes Sitzen von der Seite gibt das Bild nicht her).
+
+## 3D-AIRIS (Wunsch des Nutzers: „Blender-Modell als Haupt-Modell, 1:1 wie im Bild“) ✅ gebaut, ⚠️ nicht im echten Figurenfenster getestet
+
+**Weg dorthin (ehrlich):**
+- **Versuch 1:** Das Blender-Skript und die ZIP-Vorlage des Nutzers (`ice_wolf_tpose_model.glb`, 696 Dreiecke) erzeugen nur Grundformen. Mein daraus verfeinertes Skript-Modell fand der Nutzer „schrecklich“.
+- **Lösung:** Das 3D-Referenzbild stammt aus Gemini, es gibt also kein Modell dahinter. Darum macht **TRELLIS** (Microsoft, MIT, lokal, kostenlos) aus den drei Ansichten des Bildes ein texturiertes 3D-Modell.
+  - Windows-Fork mit fertigen Bausteinen, halbe Genauigkeit.
+  - Mit freier GPU: 27 s, höchstens 4,6 GB Grafikspeicher.
+  - Installiert in `~/.airis/werkzeuge/bild3d` (≈ 10,7 GB inklusive Modelle).
+- Ablauf und Skripte: `scripts/figur3d/README.md`.
+
+**Riggen** (`scripts/figur3d/aus_ki_modell.py`):
+- **Marken am Mesh gemessen:**
+  - Armachse außerhalb der Mähne (der Oberkörper steht ≈ 0,25 vor den Beinen).
+  - Beine, Kopf, Schweif.
+- **Skelett:** 45 Knochen.
+- **Gewichte nach Körperbereich + Glätten:** Bone-Heat scheitert an offenen KI-Meshes, auch mit Voxel-Hilfskopie.
+- **Augen:** Die Augen werden über gelbe Texel in der Textur gefunden; Lid-Auflagen mit Formen blinzeln/freude/trauer/wut.
+- **Mund:** Auflage mit `mund_A…F`, `laecheln`, `traurig`.
+- **Export:** `ui/public/figur/airis3d/airis.glb` (3 MB, 9,3k Dreiecke, Textur).
+- Arbeitsdateien (Referenzen, Quellmodelle) liegen in `scripts/figur3d/daten/`, nicht in der App.
+
+**App:**
+- **Bewegungen:** keine gebackenen Animationen. `pose3d.ts` übersetzt dieselbe Pose wie in 2D (Clips aus `clips.ts`, Vorrang je Körperbereich, Blinzeln, Visemes, Gefühle) in Knochen-Drehungen und Morphs.
+  - Damit gelten alle Bewegungen inklusive selbst erfundener in 2D und 3D gleich.
+  - Die Vorzeichen sind am Modell gemessen.
+- **`Figur3DZeichner.ts`** (three.js, schon Abhängigkeit, lädt erst bei Bedarf):
+  - Textur des Modells, Toon-Stufen, dunkle Kontur (Inverted Hull, folgt Skelett und Morphs).
+  - Haar-Federn.
+  - **echtes Drehen** in Laufrichtung (statt Spiegeln), Auftritt als Scanline.
+  - ≈ 0,4–0,65 ms je Bild.
+- **`RigFigur`-Prop `drei`:** gleiche Schleife, gleiche Pose. Ohne WebGL oder Modell zeigt sie automatisch die 2D-Figur.
+- **Einstellung** Desktop-Figur › „Darstellung: **3D-Modell** / 2D-Figur“ (`BegleiterEinstellung.darstellung`, Standard 3D). Die Cyber-2D-Figur bleibt unverändert.
+
+**Getestet:**
+- vitest `figur3d.test.ts` (9): Arme, Hüft-Pose, Beine und Rock, Kopf/Ohren/Sprung, Gieren beim Laufen, Morphs und Visemes.
+- **Gegen die echte `airis.glb`:** Jeder Knochen, den irgendein Clip bewegt, existiert, ebenso alle 13 Morphs.
+- Gesamt **488/488**, beide Typprüfungen grün.
+- **Vorschau** (temporäre Seite, gelöscht), mit Bildschirmfotos:
+  - Ruhe (rechter Arm hängt, linke Hand an der Hüfte)
+  - Winken, Laufen (gedreht), Sitzen, Begeistert
+  - Schlafen (Lider zu)
+  - Mund A
+- **Blender-Testposen:** Arm hängt, Hand an der Hüfte, Bein gehoben, Kopf schief, Schweif.
+
+**Nicht getestet / offen:**
+- **Im echten Figurenfenster** (Tauri/WebView2, transparentes Fenster, Fenstergröße/Fußpunkt) noch nicht gesehen. Das braucht einen App-Build.
+- **Kleine Fehler:**
+  - Einzelne Haarsträhnen an der Schulter werden beim Armsenken leicht mitgezogen.
+  - Bei geschlossenen Augen blitzt an einer Ecke etwas Gelb durch.
+  - Feine Teile (Blitze, Krallen, Ohrringe) sind weicher als im Bild.
+- **Gefundener Fehler in AIRIS (nicht behoben):**
+  - Beim Beenden bleiben Hintergrundprozesse liegen: mehrere `tts_stream.py`, Sidecar-`server.mjs`, Whisper und KID.
+  - Sie hielten ≈ 6 GB Grafikspeicher. Mit Zustimmung des Nutzers wurden 17 davon beendet.

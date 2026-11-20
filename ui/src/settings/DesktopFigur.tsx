@@ -60,6 +60,13 @@ export function DesktopFigurBereich() {
         <button className={`chip ${c.modell === 'airis' ? '!text-accent !border-accent' : ''}`} onClick={() => setze({ modell: 'airis' })}>AIRIS klassisch</button>
         <button className={`chip ${c.modell === 'eiswolf' ? '!text-accent !border-accent' : ''}`} onClick={() => setze({ modell: 'eiswolf' })}>Pixel-Eiswolf</button>
       </div>
+      {(c.modell ?? 'cyber') === 'cyber' && (
+        <div className="flex items-center gap-1.5">
+          <span className="klein">Darstellung:</span>
+          <button className={`chip ${c.darstellung !== '2d' ? '!text-accent !border-accent' : ''}`} onClick={() => setze({ darstellung: '3d' })}>3D-Modell</button>
+          <button className={`chip ${c.darstellung === '2d' ? '!text-accent !border-accent' : ''}`} onClick={() => setze({ darstellung: '2d' })}>2D-Figur</button>
+        </div>
+      )}
       <label className="flex items-center gap-2"><input type="checkbox" checked={c.themeFarben === true} onChange={(e) => setze({ themeFarben: e.target.checked })} /> Farben meines Designs übernehmen (sonst Original-Blau wie im Bild)</label>
       <label className="flex items-center gap-2"><input type="checkbox" checked={!!c.laut} onChange={(e) => setze({ laut: e.target.checked })} /> Antworten laut sprechen (lokale Stimme)</label>
       <label className="flex items-center gap-2"><input type="checkbox" checked={c.lebendig !== false} onChange={(e) => setze({ lebendig: e.target.checked })} /> Lebendige Figur (bewegt Arme, Kopf und Beine, schaut zur Maus, Lippen zur Stimme, tut von selbst Dinge)</label>

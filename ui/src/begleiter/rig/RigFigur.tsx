@@ -13,6 +13,7 @@ import { redePlan } from './sprachGesten';
 import type { Punkt } from './rigTeile';
 import { knochenIndex, lagenAusPose, neueFedern, weltMatrizen, type Affin } from './netz';
 import { NetzZeichner } from './NetzZeichner';
+import type { Figur3DZeichner } from '../figur3d/Figur3DZeichner';
 
 export interface RigProps {
   profil?: 'cyber' | 'klassisch';
@@ -35,6 +36,8 @@ export interface RigProps {
   taetigkeit?: string | null;
   /** Blickrichtung: 1 = wie im Bild, −1 = gespiegelt (beim Laufen nach rechts); wechselt mit kurzem Umdrehen */
   richtung?: 1 | -1;
+  /** 3D-Modell (three.js) statt des 2D-Netzes – gleiche Pose, Vorrang, Mimik und Lippen */
+  drei?: boolean;
   nutzerWeg?: () => number;
   erfinden?: () => void;
 }
@@ -71,7 +74,7 @@ export function RigFigur(p: RigProps) {
     taetigkeitSchicht: null as Schicht | null, spiegel: 1,
     federn: neueFedern(),
   });
-  const bilder = useRef<{ basis?: HTMLImageElement; extra?: HTMLImageElement; meta?: GesichtsMeta | null; fragmente?: Fragmente | null; netz?: NetzZeichner | null }>({});
+  const bilder = useRef<{ basis?: HTMLImageElement; extra?: HTMLImageElement; meta?: GesichtsMeta | null; fragmente?: Fragmente | null; netz?: NetzZeichner | null; drei?: Figur3DZeichner | null }>({});
 
   // Bilder laden (bei Profilwechsel neu)
   useEffect(() => {
@@ -79,6 +82,16 @@ export function RigFigur(p: RigProps) {
     bilder.current = {};
     void (async () => {
       try {
+        if (props.current.drei && glLeinwand.current) {
+          // 3D: Modell laden; klappt es nicht (kein WebGL, Datei fehlt), bleibt die 2D-Figur
+          try {
+            const { Figur3DZeichner } = await import('../figur3d/Figur3DZeichner');
+            const drei = await Figur3DZeichner.erstellen(glLeinwand.current);
+            if (weg) { drei.freigeben(); return; }
+            bilder.current = { drei };
+            return;
+          } catch (e) { console.warn('Figur 3D:', e); }
+        }
         const basis = await lade(profil.bild);
         const extra = profil.extra ? await lade(profil.extra.bild) : undefined;
         const meta = profil.id === 'klassisch' ? await fetch('/figur/airis.json').then((r) => r.json() as Promise<GesichtsMeta>) : null;
@@ -99,8 +112,8 @@ export function RigFigur(p: RigProps) {
         (window as unknown as { __figurNetz?: unknown }).__figurNetz = netz?.groesse() ?? null;
       } catch { /* Bilder fehlen – Figur bleibt leer */ }
     })();
-    return () => { weg = true; bilder.current.netz?.freigeben(); };
-  }, [profil]);
+    return () => { weg = true; bilder.current.netz?.freigeben(); bilder.current.drei?.freigeben(); };
+  }, [profil, p.drei]);
 
   const starte = (name: string, jetzt: number, dauerhaft = false, clip?: Clip, prio: number = PRIO.hintergrund): Schicht | null => {
     const c = clip ?? CLIPS[name] ?? props.current.eigene?.[name];
@@ -197,7 +210,7 @@ export function RigFigur(p: RigProps) {
       rafId = requestAnimationFrame(schritt);
       const c = leinwand.current, b = bilder.current;
       const pr = props.current, profil = PROFILE[pr.profil ?? 'cyber'];
-      if (!c || !b.basis || (profil.extra && !b.extra)) return;
+      if (!c || (!b.basis && !b.drei) || (!b.drei && profil.extra && !b.extra)) return;
       const messStart = performance.now();
       const jetzt = messStart / 1000;
       const dt = Math.min(0.1, jetzt - vorher); vorher = jetzt;
@@ -235,6 +248,7 @@ export function RigFigur(p: RigProps) {
       // Umdrehen: in ≈ 0,25 s von einer Seite zur anderen (durch die Mitte = kurz „von der Seite“)
       const ziel = pr.richtung ?? 1;
       z.spiegel = still ? ziel : z.spiegel + Math.sign(ziel - z.spiegel) * Math.min(Math.abs(ziel - z.spiegel), dt * 8);
+      const poseVoll = { ...pose };   // für 3D: beide Arme getrennt
       // Nur ein beweglicher Arm (Cyber: der andere liegt an der Hüfte)? Dann übernimmt er auch die Gesten des anderen.
       if (!profil.teile.some((t) => t.rot === 'armR.rot')) {
         const l = pose['armL.rot'], r = pose['armR.rot'];
@@ -250,16 +264,29 @@ export function RigFigur(p: RigProps) {
       let auftrittT: number | null = null;
       if (z.auftritt) {
         const t = jetzt - z.auftritt.start;
-        if (t >= ERSCHEINEN_DAUER || still || !b.fragmente) {
+        if (t >= ERSCHEINEN_DAUER || still || (!b.fragmente && !b.drei)) {
           if (z.auftritt.richtung === -1 && !still) auftrittT = 0; // nach dem Verschwinden leer lassen
           z.auftritt = z.auftritt.richtung === -1 ? z.auftritt : null;
         } else auftrittT = z.auftritt.richtung === 1 ? t : verschwindenZeit(t);
+      }
+      if (b.drei) {
+        // 3D: dieselbe Pose (mit Feder-Schweif) an das Modell; der 2D-Canvas bleibt leer
+        const sk = (pr.hoehe * profil.massstab) / profil.hoehe;
+        const rahmen = { b: (profil.breite + profil.rand.links + profil.rand.rechts) * sk, h: (profil.hoehe + profil.rand.oben + profil.rand.unten) * sk,
+          mitteX: (profil.rand.links + profil.huefte[0]) * sk, fussY: (profil.rand.oben + profil.hoehe) * sk, figurH: profil.hoehe * sk };
+        const sichtbar = auftrittT === null ? 1 : Math.max(0, Math.min(1, auftrittT / ERSCHEINEN_DAUER));
+        b.drei.zeichne({ ...poseVoll, 'schwanz.rot': z.schwanz.wert }, { richtung: z.spiegel, laeuft: pr.taetigkeit === 'laufen', zeit: jetzt, form: z.formAn ? z.form : null, mund: z.mund, dt }, rahmen, sichtbar);
+        if (c.width) { c.width = 0; c.height = 0; }
+        const w = window as unknown as { __figurMs?: number };
+        w.__figurMs = (w.__figurMs ?? 0) * 0.95 + (performance.now() - messStart) * 0.05;
+        return;
       }
       let netz: { zeichner: NetzZeichner; matrizen: Affin[] } | null = null;
       if (profil.netz && b.netz) {
         const lagen = lagenAusPose(pose, z.federn, z.schwanz.wert, jetzt, dt, !!still);
         netz = { zeichner: b.netz, matrizen: weltMatrizen(profil.netz, lagen) };
       }
+      if (!b.basis) return;
       zeichne(c, pr.hoehe, profil, b.basis, b.extra, b.meta ?? null, endPose, pr.stimmung === 'glitch', jetzt, auftrittT, b.fragmente ?? null, netz, z.spiegel, z.formAn ? z.form : null);
       // Rechenzeit je Bild (ms, gleitend) – zum Messen in der Vorschau
       const w = window as unknown as { __figurMs?: number };
@@ -274,7 +301,7 @@ export function RigFigur(p: RigProps) {
   const voll = { position: 'absolute', inset: 0, width: '100%', height: '100%', display: 'block', imageRendering: profil.pixelig ? 'pixelated' : 'auto' } as const;
   return (
     <div className="airis-rig" style={{ position: 'relative', width: gesamtB * skala, height: gesamtH * skala, marginLeft: -profil.rand.links * skala, marginRight: -profil.rand.rechts * skala, marginTop: -profil.rand.oben * skala, pointerEvents: 'none' }}>
-      {profil.netz && <canvas key={profil.id} ref={glLeinwand} style={voll} />}
+      {(profil.netz || p.drei) && <canvas key={`${profil.id}-${p.drei ? '3d' : '2d'}`} ref={glLeinwand} style={voll} />}
       <canvas ref={leinwand} style={voll} />
     </div>
   );

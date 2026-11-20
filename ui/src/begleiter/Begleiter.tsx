@@ -560,7 +560,7 @@ export function Begleiter() {
         )}
         {herzen.map((h, i) => <span key={h} className="herz text-lg" style={{ left: `${40 + i * 12}%`, top: -10 }}>♥</span>)}
         {(conf.modell ?? 'cyber') === 'cyber'
-          ? <RigFigur profil="cyber" stimmung={stimmung} hoehe={Math.round(270 * groesse)} sprechPegel={mundPegel} mundForm={mundForm} spricht={stimmung === 'spricht' || r.current.spricht} musik={!!medien?.spielt}
+          ? <RigFigur profil="cyber" drei={conf.darstellung !== '2d'} stimmung={stimmung} hoehe={Math.round(270 * groesse)} sprechPegel={mundPegel} mundForm={mundForm} spricht={stimmung === 'spricht' || r.current.spricht} musik={!!medien?.spielt}
               aktion={aktion} rede={rede} auftritt={auftritt} taetigkeit={taetigkeit} richtung={richtung} eigene={eigene} nutzerWeg={() => (Date.now() - r.current.zuletzt) / 1000} erfinden={() => socket.send({ type: 'figurErfinden' })} />
           : (conf.modell ?? 'cyber') === 'airis'
           ? (conf.lebendig !== false && !conf.themeFarben
