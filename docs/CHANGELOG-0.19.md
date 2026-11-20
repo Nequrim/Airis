@@ -432,3 +432,20 @@ Vorher konnten der Chat und der Code-Agent `fenster_liste` und `bildschirmfoto` 
   - **Einstellungen → Desktop-Figur:** Nicht mögliche Stufen und „Bei Vollbild Platz machen (nur Windows)“ sind ausgegraut, mit Begründung.
 - **Tests:** +2 (Fähigkeiten je Plattform/Sitzung, wirksame Stufe). Gesamt 552/552; beide Typprüfungen grün.
 - **Nicht getestet:** auf dem Pop!_OS-Rechner selbst.
+
+## 3D-Schwachstellen behoben ✅ (`scripts/figur3d/aus_ki_modell.py` → neues `airis.glb`)
+
+- **Mähne an der Schulter:**
+  - **Ursache:**
+    - Die Armachse liegt fast auf Kinnhöhe (gemessen: Arm z ≈ 1,25, Kinn 1,29). Mähnensträhnen direkt am Armansatz fielen in den Arm-Radius.
+    - Die KI-Fläche ist ein zusammenhängendes Netz, und das Glätten der Gewichte verteilte Arm-Gewichte in die Strähnen.
+    - Beim Senken des Arms wurde eine Strähne bis zur Hüfte mitgezogen.
+  - **Lösung:** `trenne_haar_vom_arm()` trennt im Schulterbereich die Kanten zwischen Haar-Flächen (Texturfarbe „helles Blau“, `ist_haarfarbe`) und den übrigen Flächen auf (504 Kanten, 2564 Haar-Flächen). Diese Ecken hängen nur an Kopf/Haar.
+  - **Verworfene Wege** (Bilder geprüft):
+    - Gewichte je Ecke nach Farbe: Nadel-Dreiecke.
+    - Arm-Maske am ganzen Körper: Nadeln am Gelenk.
+  - **Ergebnis:** Pose mit hängendem Arm (Dreiviertel-Ansicht) ohne mitgezogene Strähne; Rückansicht statt großer Splitter nur noch wenige kleine dunkle Haar-Kanten.
+- **Blender 5 legte neue Formen (Shape Keys) mit Wert 1 an:** In Blender waren alle Gesichter zugleich aktiv, und im GLB standen alle Morph-Gewichte auf 1. Die App setzt sie jedes Bild auf 0, darum war es dort unsichtbar; jetzt sind sie überall 0 (neuer Test).
+- **Lider:** etwas weiter vor der Fläche (0,01 statt 0,006) und breiter (×2,25 statt ×2,0), damit die gewölbte Augenfläche beim Drehen nicht am Rand durchsticht. In Blender von vorn und ±30° ohne Gelb; die „gelbe Ecke“ kam aus der App und wird dort beim App-Test geprüft.
+- **Neue Nahaufnahmen in `testposen()`:** Schulter mit hängenden Armen (seitlich und von hinten), Augen offen und zu (von vorn und ±30°).
+- **Tests:** 553/553 (+1: Morph-Gewichte in Ruhe 0); `figur3d.test.ts` prüft Knochen und Morphs gegen das neue GLB.

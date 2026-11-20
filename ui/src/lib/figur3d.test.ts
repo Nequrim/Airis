@@ -81,4 +81,9 @@ describe('Modell airis.glb', () => {
     for (const m of ['blinzeln', 'freude', 'trauer', 'wut', 'laecheln', 'traurig', 'mund_A', 'mund_E', 'mund_I', 'mund_O', 'mund_U', 'mund_M', 'mund_F'])
       expect(morphs.has(m), m).toBe(true);
   });
+  it('alle Morphs stehen in Ruhe auf 0 (Blender 5 legte neue Formen mit 1 an – dann wären alle Gesichter zugleich aktiv)', () => {
+    const gewichte = (json as unknown as { meshes: { weights?: number[] }[] }).meshes.flatMap((m) => m.weights ?? []);
+    expect(gewichte.length).toBeGreaterThan(0);
+    expect(gewichte.every((w) => w === 0)).toBe(true);
+  });
 });

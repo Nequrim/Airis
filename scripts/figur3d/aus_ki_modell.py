@@ -166,12 +166,86 @@ def segment_abstand(p, a, b):
     return (p - (a + ab * t)).length
 
 
-def bereich(p, m):
+def ist_haarfarbe(rgb):
+    """Mähne im Bild: helles Blau (Blau deutlich über Grün und Rot). Arme/Beine sind dunkles Blaugrün, die Jacke dunkles
+    Navy, Kragen/Manschetten weiß – die fallen hier nicht hinein (lineare Farbwerte aus der Textur)."""
+    if rgb is None: return False
+    r, g, b = rgb
+    return b > 0.18 and b > g * 1.35 and b > r * 1.8
+
+
+def ecken_farben(ob):
+    """Texturfarbe je Ecke (erste UV-Schleife der Ecke) – für die Haar/Arm-Unterscheidung an der Schulter."""
+    import numpy as np
+    bild = None
+    for mat in ob.data.materials:
+        if mat and mat.use_nodes:
+            for n in mat.node_tree.nodes:
+                if n.type == 'TEX_IMAGE' and n.image: bild = n.image; break
+        if bild: break
+    if not bild or not ob.data.uv_layers.active: return {}
+    w, h = bild.size
+    px = np.array(bild.pixels[:], dtype=np.float32).reshape(h, w, 4)
+    uv = ob.data.uv_layers.active.data
+    farben = {}
+    for poly in ob.data.polygons:
+        for vi, li in zip(poly.vertices, poly.loop_indices):
+            if vi in farben: continue
+            u = uv[li].uv
+            r, g, b, _a = px[min(h - 1, max(0, int(u.y * h))), min(w - 1, max(0, int(u.x * w)))]
+            farben[vi] = (float(r), float(g), float(b))
+    return farben
+
+
+def trenne_haar_vom_arm(ob, m):
+    """Die KI-Fläche ist EIN zusammenhängendes Netz: Mähnensträhnen hängen über dem Armansatz und teilen sich Kanten mit
+    ihm. Bewegt sich der Arm, reißt er die Strähnen mit (oder – wenn die Strähnen am Kopf hängen – spannen sich lange
+    Nadel-Dreiecke dazwischen). Darum im Schulterbereich die Kanten zwischen Haar-Flächen (Texturfarbe) und den übrigen
+    Flächen auftrennen: Haar und Arm bewegen sich dann unabhängig, sichtbar bleibt alles an seinem Platz."""
+    import numpy as np
+    bild = None
+    for mat in ob.data.materials:
+        if mat and mat.use_nodes:
+            for n in mat.node_tree.nodes:
+                if n.type == 'TEX_IMAGE' and n.image: bild = n.image; break
+        if bild: break
+    if not bild: return 0
+    w, h = bild.size
+    px = np.array(bild.pixels[:], dtype=np.float32).reshape(h, w, 4)
+    bm = bmesh.new(); bm.from_mesh(ob.data)
+    uvl = bm.loops.layers.uv.active
+    haar = set()
+    for f in bm.faces:
+        c = f.calc_center_median()
+        if not (c.z > m['brust'] and 0.08 < abs(c.x) < 0.45): continue
+        farben = [px[min(h - 1, max(0, int(l[uvl].uv.y * h))), min(w - 1, max(0, int(l[uvl].uv.x * w)))][:3] for l in f.loops]
+        r, g, b = (sum(x[i] for x in farben) / len(farben) for i in range(3))
+        if ist_haarfarbe((r, g, b)): haar.add(f.index)
+    grenze = [e for e in bm.edges if len(e.link_faces) == 2 and ((e.link_faces[0].index in haar) != (e.link_faces[1].index in haar))
+              and e.link_faces[0].calc_center_median().z > m['brust']]
+    haar_flaechen = [f for f in bm.faces if f.index in haar]
+    bmesh.ops.split_edges(bm, edges=grenze)
+    # Nach dem Auftrennen gehören die Ecken der Haar-Flächen nur noch zu Haar-Flächen → als Ecken-Merkmal speichern,
+    # damit die Gewichte genau diese Ecken (und nur sie) an Kopf/Haar hängen – sonst entstehen Nadel-Dreiecke
+    lage = bm.verts.layers.int.new('haar')
+    for f in haar_flaechen:
+        for v in f.verts: v[lage] = 1
+    bm.to_mesh(ob.data); bm.free(); ob.data.update()
+    print('HAAR_ARM_GETRENNT Kanten:', len(grenze), 'Haar-Flächen an der Schulter:', len(haar), flush=True)
+    return len(grenze)
+
+
+def bereich(p, m, haar=False):
     """Körperbereich einer Ecke → erlaubte Knochen (Präfixe). Verhindert, dass Mähne am Arm oder Rock am Bein hängt."""
     seite = 'L' if p.x > 0 else 'R'
     # Arm nur nah an der Armachse (y = arm_y, z = Schulter) – daneben hängende Haarsträhnen gehören nicht dazu
     ax = abs(p.x)
     nah_am_arm = math.hypot(p.y - (m['arm_y0'] + m['arm_dy'] * ax), p.z - (m['arm_z0'] + m['arm_dz'] * ax)) < (0.08 if ax < 0.35 else 0.11)
+    # Mähne an der Schulter (0.19): Armachse liegt fast auf Kinnhöhe – Strähnen direkt am Armansatz lagen im Arm-Radius
+    # und wurden beim Senken des Arms mitgezogen. Haar-Ecken an der Schulter (von trenne_haar_vom_arm abgetrennt) gehören
+    # zu Kopf/Haar, nie zum Arm.
+    if haar:
+        return ('kopf', 'haar_', 'ohr.', 'hals')
     if ax > 0.13 and nah_am_arm:
         return ('brust', f'schulter.{seite}', f'oberarm.{seite}', f'unterarm.{seite}', f'hand.{seite}')
     if p.y > m['huefte_y'] + 0.1 and p.z < m['huefte'] + 0.08 and (abs(p.x) > 0.12 or p.y > 0.16):
@@ -192,17 +266,42 @@ def gewichte(ob, sk, m):
     Fläche geglättet. (Bone-Heat scheitert an den offenen, vielteiligen KI-Meshes.)"""
     knochen = [(b.name, b.head_local.copy(), b.tail_local.copy()) for b in sk.data.bones if b.use_deform]
     gruppen = {n: ob.vertex_groups.new(name=n) for n, _, _ in knochen}
+    haar_attr = ob.data.attributes.get('haar')
+    haar = {i for i, d in enumerate(haar_attr.data) if d.value} if haar_attr else set()
+    erlaubt_je, erster = {}, {}
+    haar_schulter = 0
     for v in ob.data.vertices:
-        erlaubt = bereich(v.co, m)
+        erlaubt = bereich(v.co, m, v.index in haar)
+        if erlaubt[0] == 'kopf' and v.co.z < m['kinn'] - 0.03: haar_schulter += 1
+        erlaubt_je[v.index] = erlaubt
         kand = [b for b in knochen if b[0].startswith(erlaubt)] or knochen
         dist = sorted(((segment_abstand(v.co, a, b), n) for n, a, b in kand))[:3]
+        erster[v.index] = dist[0][1]
         w = [math.exp(-(d - dist[0][0]) / 0.03) for d, _ in dist]
         for (d, n), wi in zip(dist, w):
             gruppen[n].add([v.index], wi / sum(w), 'REPLACE')
+    print('HAAR_UNTER_KINN (jetzt Kopf/Haar statt Arm/Rumpf):', haar_schulter, flush=True)
     bpy.ops.object.select_all(action='DESELECT')
     ob.select_set(True); bpy.context.view_layer.objects.active = ob
     bpy.ops.object.mode_set(mode='WEIGHT_PAINT')
     bpy.ops.object.vertex_group_smooth(group_select_mode='ALL', factor=0.5, repeat=4)
+    bpy.ops.object.mode_set(mode='OBJECT')
+    # Arm-Gewichte nur aus den abgetrennten Haar-Ecken an der Schulter entfernen (die hängen nicht mehr am Arm, es kann
+    # sich nichts spannen). Am Körper bleiben die weichen Arm-Übergänge – eine Maske dort gab lange Nadel-Dreiecke.
+    ARM = ('schulter.', 'oberarm.', 'unterarm.', 'hand.')
+    namen = {g.index: g.name for g in ob.vertex_groups}
+    entfernt = 0
+    for v in ob.data.vertices:
+        if v.index not in haar: continue
+        erlaubt = erlaubt_je[v.index]
+        for g in list(v.groups):
+            n = namen[g.group]
+            if g.weight > 0 and n.startswith(ARM) and not n.startswith(erlaubt):
+                ob.vertex_groups[n].remove([v.index]); entfernt += 1
+        if sum(g.weight for g in v.groups) < 1e-4:
+            gruppen[erster[v.index]].add([v.index], 1.0, 'REPLACE')
+    print('MASKE_NACH_GLAETTEN entfernte Fremdgewichte:', entfernt, flush=True)
+    bpy.ops.object.mode_set(mode='WEIGHT_PAINT')
     bpy.ops.object.vertex_group_normalize_all(lock_active=False)
     bpy.ops.object.mode_set(mode='OBJECT')
     ob.parent = sk
@@ -237,7 +336,8 @@ def auflage(name, mitte, n, u, w, rx, rz, farbe, formen, sk):
         for kb in o.data.shape_keys.key_blocks:
             for i, d in enumerate(kb.data): d.co = me.vertices[i].co
     for fn_name, fn in formen.items():
-        kb = o.shape_key_add(name=fn_name)
+        kb = o.shape_key_add(name=fn_name, from_mix=False)
+        kb.value = 0.0   # Blender 5.x legt neue Formen mit Wert 1 an → sonst wären alle Gesichter gleichzeitig aktiv (auch im GLB)
         for i, d in enumerate(kb.data):
             a = 2 * math.pi * i / seg; x, y = fn(math.cos(a), math.sin(a))
             d.co = mitte + u * x * rx + w * y * rz
@@ -302,7 +402,9 @@ def gesicht(ob, sk, m):
         ort, n = t[0], t[1].normalized()
         u = Vector((1, 0, 0)); u = (u - n * u.dot(n)).normalized(); w = n.cross(u).normalized()
         if w.z < 0: w = -w
-        mitte = ort + n * 0.006 - w * rz * 0.5   # etwas tiefer: unten lugte noch Gelb hervor
+        # etwas tiefer (unten lugte Gelb hervor) und weiter vor der Fläche (0.19: beim Drehen stach die gewölbte Augenfläche
+        # sonst am Rand durch das flache Lid – „gelbe Ecke“)
+        mitte = ort + n * 0.01 - w * rz * 0.5
         formen = {
             '__basis__': lambda x, y: (x, 1.0 + (y + 1) * 0.02),               # Ruhe: zu einem Strich oben gefaltet
             'blinzeln': lambda x, y: (x, y),                                     # ganz zu
@@ -310,7 +412,7 @@ def gesicht(ob, sk, m):
             'wut': lambda x, y, s=sx: (x, max(y, 1 - 0.9 * max(0.0, -x * s))),    # innen tief (böse)
             'freude': lambda x, y: (x, -1.0 + (y + 1) * 0.35),                   # von unten: lächelnde Augen
         }
-        teile.append(auflage(f'Lid_{"L" if sx > 0 else "R"}', mitte, n, u, w, rx * 2.0, rz * 3.2, haut, formen, sk))
+        teile.append(auflage(f'Lid_{"L" if sx > 0 else "R"}', mitte, n, u, w, rx * 2.25, rz * 3.2, haut, formen, sk))
     # Mund: unter der Schnauzenspitze
     mund_z = (min(a[1].z - a[3] for a in gefunden) - 0.05) if gefunden else m['auge'] - 0.085
     mund_x = sum(a[1].x for a in gefunden) / len(gefunden) if gefunden else 0.0
@@ -330,7 +432,7 @@ def gesicht(ob, sk, m):
 
 
 # ---------------- Testposen ----------------
-def testposen(sk):
+def testposen(sk, teile=None):
     sc = bpy.context.scene
     sc.render.engine = 'BLENDER_EEVEE' if 'BLENDER_EEVEE' in [e.identifier for e in bpy.types.RenderSettings.bl_rna.properties['engine'].enum_items] else 'BLENDER_WORKBENCH'
     sc.view_settings.view_transform = 'Standard'
@@ -353,7 +455,26 @@ def testposen(sk):
         for nm, ort in (('vorn', (0, -4.2, 1.1)), ('dreiviertel', (-2.6, -3.3, 1.4))):
             kam.location = ort; kam.rotation_euler = (Vector((0, 0, 1.0)) - Vector(ort)).to_track_quat('-Z', 'Y').to_euler()
             sc.render.filepath = os.path.join(BILDER, f'ki_{name}_{nm}.png'); bpy.ops.render.render(write_still=True); bilder.append(sc.render.filepath)
+    # Nahaufnahmen für die bekannten Schwachstellen (0.19): Arme hängen (Haar an der Schulter?), Augen zu (Gelb am Rand?)
     for b in pb: b.rotation_quaternion = Quaternion()
+    drehe('oberarm.R', (0, 1, 0), -72); drehe('oberarm.L', (0, 1, 0), 72)
+    for nm, ort, ziel in (('schulter_R', (-1.0, -1.1, 1.3), (-0.2, 0, 1.2)), ('schulter_hinten', (0.6, 1.4, 1.35), (0, 0, 1.2))):
+        kam.location = ort; kam.rotation_euler = (Vector(ziel) - Vector(ort)).to_track_quat('-Z', 'Y').to_euler()
+        sc.render.filepath = os.path.join(BILDER, f'nah_arm_unten_{nm}.png'); bpy.ops.render.render(write_still=True); bilder.append(sc.render.filepath)
+    for b in pb: b.rotation_quaternion = Quaternion()
+    lider = [o for o in (teile or []) if o.name.startswith('Lid_')]
+    if lider:
+        # Kamera gerade von vorn auf das sichtbare Auge (das mit dem größten Lid), offen und zu
+        lid = max(lider, key=lambda o: o.dimensions.x * o.dimensions.z)
+        zu = lid.data.shape_keys.key_blocks['blinzeln'].data   # Mitte des geschlossenen Lids = Augenmitte
+        auge = sum((lid.matrix_world @ d.co for d in zu), Vector()) / len(zu)
+        kam.location = auge + Vector((0, -0.42, 0.01)); kam.rotation_euler = (auge - kam.location).to_track_quat('-Z', 'Y').to_euler()
+        for wert, nm, versatz in ((0.0, 'nah_augen_auf', (0, -0.42, 0.01)), (1.0, 'nah_augen_zu', (0, -0.42, 0.01)),
+                                  (1.0, 'nah_augen_zu_links', (-0.21, -0.36, 0.02)), (1.0, 'nah_augen_zu_rechts', (0.21, -0.36, 0.02))):
+            for o in lider: o.data.shape_keys.key_blocks['blinzeln'].value = wert
+            kam.location = auge + Vector(versatz); kam.rotation_euler = (auge - kam.location).to_track_quat('-Z', 'Y').to_euler()
+            sc.render.filepath = os.path.join(BILDER, f'{nm}.png'); bpy.ops.render.render(write_still=True); bilder.append(sc.render.filepath)
+        for o in lider: o.data.shape_keys.key_blocks['blinzeln'].value = 0.0
     return bilder
 
 
@@ -361,10 +482,11 @@ def main():
     ob = laden()
     m = marken(ob)
     print('MARKEN', json.dumps({k: (round(v, 3) if isinstance(v, float) else v) for k, v in m.items() if k != 'schweif'}), flush=True)
+    trenne_haar_vom_arm(ob, m)
     sk = skelett(m)
     ohne = gewichte(ob, sk, m)
     teile = gesicht(ob, sk, m)
-    testposen(sk)
+    testposen(sk, teile)
     bpy.ops.object.select_all(action='DESELECT')
     for o in [ob, sk, *teile]: o.select_set(True)
     bpy.ops.export_scene.gltf(filepath=ZIEL, export_format='GLB', use_selection=True, export_skins=True, export_morph=True,
