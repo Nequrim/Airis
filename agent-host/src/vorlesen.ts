@@ -1,5 +1,6 @@
 // Chat liest vor: Qwen3-TTS 1.7B (lokal) klont die feste AIRIS-Anime-Stimme – je Sprache eine eigene Referenz,
 // damit Deutsch ohne Akzent klingt. Ein dauerhafter Python-Dienst hält das Modell geladen und spricht im Stapel.
+import { baumBeenden } from './prozessbaum.js';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -152,13 +153,14 @@ async function starte(): Promise<void> {
 }
 
 /** Dienst ganz beenden (App-Ende, Einrichtung, 10 min ohne Vorlesen) – gibt die ≈4 GB Grafikspeicher frei. */
-export function vorlesenStoppen() { clearTimeout(ruheTimer); dienst?.kill(); dienst = null; bereit = null; strom?.kill(); strom = null; stromBereit = null; }
+/** Ganzen Baum beenden (venv-Starter unter Windows: .kill() ließ das echte Python mit dem TTS-Modell im Grafikspeicher zurück). */
+export function vorlesenStoppen() { clearTimeout(ruheTimer); baumBeenden(dienst); dienst = null; bereit = null; baumBeenden(strom); strom = null; stromBereit = null; }
 /** Nur das laufende Vorlesen abbrechen – der Dienst bleibt warm, das nächste Vorlesen startet sofort. */
 export function vorlesenAbbrechen() { laufNr++; merkeNutzung(); if (stromAktiv && strom) { strom.stdin!.write(JSON.stringify({ stopp: true }) + '\n'); stromAktiv = null; } }
 let ruheTimer: NodeJS.Timeout | undefined;
 const RUHE_MS = 10 * 60_000;
 // Nach 10 min ohne Vorlesen nur die alte Stimme freigeben – die Echtzeit-Stimme bleibt für die Figur warm
-function merkeNutzung() { clearTimeout(ruheTimer); ruheTimer = setTimeout(() => { dienst?.kill(); dienst = null; bereit = null; }, RUHE_MS); }
+function merkeNutzung() { clearTimeout(ruheTimer); ruheTimer = setTimeout(() => { baumBeenden(dienst); dienst = null; bereit = null; }, RUHE_MS); }
 /** Vorwärmen, z. B. sobald eine Chat-Antwort entsteht und „Vorlesen an“ ist: Modell lädt, während das Sprachmodell noch schreibt. */
 export function vorlesenVorwaermen() {
   if (schnellBereit()) { void referenz('de').then(() => starteStrom()).catch(() => {}); return; }

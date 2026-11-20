@@ -480,3 +480,28 @@ Vorher konnte sie nur auf dem **aktiven** Fenster sitzen. Nach dem Ziehen ist ab
 - **Steuerung:** Die Seite meldet per `vollbild_ruecksicht(an)` „Figur sichtbar UND Einstellung an“. Ist die Figur ausgeschaltet, zeigt Rust sie nicht wieder.
 - **Rückweg:** Unter Linux, oder ohne den neuen Befehl (ältere App), gilt der bisherige Weg in der Seite.
 - **Aufgefallen beim Prüfen:** In `main.rs` stand durch ein Skript ein echtes NUL-Byte statt `\0` (kompilierte, aber Werkzeuge hielten die Datei für binär). Ersetzt, `cargo check` ohne Warnungen.
+
+## Verwaiste Prozesse und belegter Grafikspeicher ✅ (Backend geprüft, ⚠️ App-Build noch offen)
+
+**Ursachen (Code-Analyse):**
+- **Absturz / „Task beenden“:** Endet `airis.exe` so, läuft `RunEvent::Exit` nicht. Das Node-Backend lief dann mit **allen** Kindern weiter (TTS, Whisper, KID, Prüfstände), und AIRIS' Modelle blieben im Grafikspeicher.
+- **Vorlesen:** TTS-Python wurde mit `.kill()` beendet. Unter Windows startet ein venv-`python.exe` das echte Python als Kind; `.kill()` traf nur den Starter, das echte Python mit dem TTS-Modell blieb.
+- **Zuhören:** Whisper wurde beim Beenden gar nicht gestoppt.
+
+**Lösung:**
+- **Eingabe-Leitung als Lebenszeichen:**
+  - Rust startet das Backend mit offener Eingabe (`AIRIS_STDIN_WACHE=1`). Geht AIRIS zu – auch bei Absturz oder „Task beenden“ –, schließt das Betriebssystem die Leitung. Das Backend räumt sofort selbst auf.
+  - **Rückfall:** `AIRIS_ELTERN_PID` wird alle 2 s geprüft.
+- **`sauberBeenden()`** (`server.ts`):
+  - beendet alle Kinder als ganze Prozessbäume (`baumBeenden`, jetzt auch für TTS und Whisper).
+  - entlädt AIRIS' **eigene** Modelle aus dem Grafikspeicher (`airis-figur`, `lc-…`; `beendenLogik.airisModelle`). Ollama selbst und fremde Modelle bleiben.
+- **Normales Schließen:** Rust schließt die Leitung, wartet bis zu 4 s auf das saubere Ende und beendet danach den Rest hart wie bisher.
+- **Bewusst kein Windows-Job-Objekt:** Es hätte auch Programme beendet, die AIRIS für dich geöffnet hat („Hey AIRIS, öffne Spotify“), ebenso Ollama und den Update-Helfer.
+
+**Getestet:**
+- **vitest:** `beenden.test.ts`, 2 Tests (nur AIRIS-Modelle; Elternprozess da/fremd/weg). Gesamt 558/558; beide Typprüfungen grün; `cargo check` grün.
+- **Echtes Backend:**
+  - Leitung geschlossen → sauber beendet nach 0,7 s (Code 0).
+  - Elternprozess weg, Leitung offen → beendet nach 2,7 s.
+  - Danach kein Backend-Prozess übrig.
+- **Offen:** die Messung mit der gebauten App (TTS/Whisper/KID laufen, dann schließen bzw. „Task beenden“).

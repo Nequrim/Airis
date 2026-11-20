@@ -7,7 +7,7 @@ import { agentDateiText, parseAgentDatei } from './agentenLogik.js';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { readFileSync, writeFileSync, existsSync, statSync, readdirSync, createReadStream, copyFileSync, mkdirSync, mkdtempSync, rmSync, type Dirent } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { hoeren, hoerenVorwaermen } from './hoeren.js';
+import { hoeren, hoerenBeenden, hoerenVorwaermen } from './hoeren.js';
 import { figurAntworten, figurEntladen, figurErgebnis, figurGespraechVergessen, figurKorrektur, figurOeffnenMitLernen, figurVorwaermen } from './figurDialog.js';
 import { lektionen, lektionVergessen } from './lektionen.js';
 import { faehigkeiten } from './bildschirm.js';
@@ -34,7 +34,8 @@ import { chatKarteSetzen } from './chat.js';
 import { vorlesen, vorlesenStoppen, vorlesenAbbrechen, vorlesenVorwaermen } from './vorlesen.js';
 import { einrichtungStand, einrichtungSchritt, einrichtungEvents } from './einrichtung.js';
 import { sep } from 'node:path';
-import { DATA_DIR, durchleiter } from './env.js';
+import { DATA_DIR, durchleiter, OLLAMA } from './env.js';
+import { airisModelle, prozessLebt } from './beendenLogik.js';
 import { PROXY_PREFIX, leiteWeiter } from './proxy.js';
 import { starteKid, stoppeKid, proxyKid, kidStatus } from './kid.js';
 import { ladeTheme, speichereTheme } from './theme.js';
@@ -587,6 +588,31 @@ http.listen(PORT, '127.0.0.1', () => {
   void starteKid();
 });
 
-for (const sig of ['SIGINT', 'SIGTERM', 'SIGBREAK', 'exit'] as const) {
-  process.on(sig, () => { stoppeKid(); stoppeAlle(); pruefstaendeBeenden(); vorlesenStoppen(); if (sig !== 'exit') process.exit(0); });
+// ---------- Sauber beenden (0.19): keine verwaisten Prozesse, kein belegter Grafikspeicher ----------
+let beendet = false;
+function aufraeumen() { stoppeKid(); stoppeAlle(); pruefstaendeBeenden(); vorlesenStoppen(); hoerenBeenden(); }
+async function sauberBeenden(grund: string) {
+  if (beendet) return;
+  beendet = true;
+  console.log(`AIRIS beendet sich: ${grund}`);
+  aufraeumen();
+  // AIRIS' eigene Modelle (airis-figur, lc-…) aus dem Grafikspeicher – Ollama selbst und fremde Modelle bleiben
+  try {
+    const { models = [] } = (await (await fetch(`${OLLAMA}/api/ps`, { signal: AbortSignal.timeout(1500) })).json()) as { models?: { name: string }[] };
+    await Promise.all(airisModelle(models.map((m) => m.name)).map((model) =>
+      fetch(`${OLLAMA}/api/generate`, { method: 'POST', body: JSON.stringify({ model, keep_alive: 0 }), signal: AbortSignal.timeout(2000) }).catch(() => {})));
+  } catch { /* Ollama nicht erreichbar */ }
+  setTimeout(() => process.exit(0), 700);   // taskkill /T der Kindprozesse läuft asynchron
 }
+// Die App (Rust) startet das Backend mit offener Eingabe-Leitung. Geht AIRIS zu – auch bei Absturz oder „Task beenden“ –,
+// schließt das Betriebssystem die Leitung → sofort sauber beenden. Unter `npx tsx` (Entwicklung) nicht aktiv.
+if (process.env.AIRIS_STDIN_WACHE === '1') {
+  process.stdin.on('end', () => void sauberBeenden('Fenster geschlossen'));
+  process.stdin.on('error', () => void sauberBeenden('Leitung zum Fenster weg'));
+  process.stdin.resume();
+}
+// Rückfall: Ist der AIRIS-Prozess weg, obwohl die Leitung nichts meldet, nach spätestens 2 s aufräumen
+const elternPid = Number(process.env.AIRIS_ELTERN_PID) || 0;
+if (elternPid) setInterval(() => { if (!prozessLebt(elternPid)) void sauberBeenden('AIRIS-Prozess weg'); }, 2000).unref();
+for (const sig of ['SIGINT', 'SIGTERM', 'SIGBREAK'] as const) process.on(sig, () => void sauberBeenden(sig));
+process.on('exit', aufraeumen);

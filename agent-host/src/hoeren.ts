@@ -3,6 +3,7 @@
 // Ohne GPU zwei Stufen auf der CPU: „klein“ (Whisper small) prüft jede Äußerung aufs Weckwort, erst danach erkennt
 // „gross“ (large-v3-turbo) den Befehl genau. Klappt die GPU nicht (fehlende DLL, Grafikspeicher voll), beendet sich der
 // Dienst mit Code 3 und startet für den Rest der Sitzung auf der CPU neu.
+import { baumBeenden } from './prozessbaum.js';
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { existsSync, mkdirSync } from 'node:fs';
 import { PYTHON_EXE } from './env.js';
@@ -131,4 +132,5 @@ export async function hoeren(wav: Buffer, datei: string, stufe: 'klein' | 'gross
 /** Dienst schon starten (lädt auf der GPU das Modell), damit das erste „Hey AIRIS“ nicht aufs Laden wartet. */
 export function hoerenVorwaermen() { if (installiert('whisper')) starte(); }
 
-export function hoerenBeenden() { dienst?.kill(); dienst = null; }
+/** Ganzen Baum beenden: unter Windows startet ein venv-python.exe das echte Python als Kind – .kill() träfe nur den Starter. */
+export function hoerenBeenden() { baumBeenden(dienst); dienst = null; }

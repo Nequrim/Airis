@@ -378,7 +378,11 @@ fn main() {
                 .env("AIRIS_VM_DIENER", res.join("stream").join("diener.ps1"))
                 .env("AIRIS_VERSION", &version)
                 .env("AIRIS_EXE", std::env::current_exe().unwrap_or_default())
-                .stdin(Stdio::null());
+                // Sauberes Beenden (0.19): offene Eingabe-Leitung – schließt das Betriebssystem sie (AIRIS zu, abgestürzt oder
+                // im Task-Manager beendet), räumt das Backend selbst auf (Kindprozesse, AIRIS-Modelle aus dem Grafikspeicher)
+                .env("AIRIS_STDIN_WACHE", "1")
+                .env("AIRIS_ELTERN_PID", std::process::id().to_string())
+                .stdin(Stdio::piped());
             #[cfg(windows)]
             cmd.creation_flags(CREATE_NO_WINDOW);
             #[cfg(unix)]
@@ -492,6 +496,16 @@ fn main() {
         if let RunEvent::Exit = event {
             if let Some(state) = handle.try_state::<Sidecar>() {
                 if let Some(mut child) = state.0.lock().unwrap().take() {
+                    // Erst sauber: Leitung schließen → Backend beendet Kinder und entlädt seine Modelle (bis 4 s);
+                    // danach hart, was noch läuft (taskkill /T bzw. Prozessgruppe)
+                    drop(child.stdin.take());
+                    let start = Instant::now();
+                    while start.elapsed() < Duration::from_secs(4) {
+                        if let Ok(Some(_)) = child.try_wait() {
+                            break;
+                        }
+                        std::thread::sleep(Duration::from_millis(100));
+                    }
                     kill_tree(&mut child);
                 }
             }
