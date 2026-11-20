@@ -11,5 +11,5 @@
     "types": ["vite/client"]
   },
   "include": ["src", "../agent-host/src/protocol.ts"],
-  "exclude": ["src/lib/download.test.ts"]
+  "exclude": ["src/lib/download.test.ts", "src/lib/figur3d.test.ts"]
 }

@@ -6,7 +6,7 @@ export const KANAELE = [
   'armL.rot', 'armR.rot', 'beinL.y', 'beinR.y', 'beinL.rot', 'beinR.rot', 'schwanz.rot', 'mund', 'augen',
   // Mimik (0–1) und Blickrichtung (-1 links … 1 rechts)
   'freude', 'trauer', 'wut', 'staunen', 'nachdenken', 'blickX',
-  // Ohren (0.18): positiv = angelegt (nach außen/hinten), negativ = aufgestellt (nach vorn/innen)
+  // Ohren (0.19): positiv = angelegt (nach außen/hinten), negativ = aufgestellt (nach vorn/innen)
   'ohrL.rot', 'ohrR.rot',
 ] as const;
 export type Kanal = (typeof KANAELE)[number];

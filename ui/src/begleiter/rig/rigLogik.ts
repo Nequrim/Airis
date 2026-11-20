@@ -12,7 +12,7 @@ const klemme = (k: Kanal, v: number) => Math.min(GRENZEN[k][1], Math.max(GRENZEN
 export interface Schicht { clip: Clip; start: number; gewicht: number; /** Einblenden/Ausblenden in s */ blende: number; ende?: number;
   /** Vorrang (kleiner = wichtiger, siehe PRIO). Ohne Angabe: Hintergrund. */ prio?: number }
 
-// ---------- Vorrang je Körperbereich (0.18) ----------
+// ---------- Vorrang je Körperbereich (0.19) ----------
 /** Kleiner = wichtiger. Eine wichtigere Schicht besetzt nur die Körperbereiche, die sie bewegt – der Rest mischt weiter. */
 export const PRIO = { kritisch: 1, unterbrechung: 2, sprechen: 3, taetigkeit: 4, emotion: 5, hintergrund: 6, leerlauf: 7 } as const;
 export type Bereich = 'koerper' | 'kopf' | 'augen' | 'mund' | 'mimik' | 'arme' | 'beine' | 'schweif' | 'ohren';

@@ -68,7 +68,7 @@ export interface NetzProfil {
   /** Schweif als eigene Ebene hinter dem Körper: Umriss, Achse von der Wurzel zur Spitze (5 Punkte); links von
    *  `behaltenX` bleibt die Wurzel zusätzlich im Körper */
   schweif: { umriss: Punkt[]; achse: [Punkt, Punkt, Punkt, Punkt, Punkt]; behaltenX: number };
-  /** Ohren (0.18): Umrisse; sie drehen sich um ihren Drehpunkt (Ohransatz) – ohne Angabe bleiben sie am Kopf */
+  /** Ohren (0.19): Umrisse; sie drehen sich um ihren Drehpunkt (Ohransatz) – ohne Angabe bleiben sie am Kopf */
   ohren?: { L: Punkt[]; R: Punkt[] };
 }
 

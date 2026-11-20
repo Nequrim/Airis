@@ -138,7 +138,7 @@ export const CLIPS: Record<string, Clip> = {
       'staunen': [[0, 0.2], [3.2, 0.2]], 'koerper.rot': [[0, -2], [1.6, 2], [3.2, -2]],
     },
   },
-  // ---- Haltungen (0.18): sitzen, schlafen, springen – schließen sich gegenseitig aus (HALTUNGEN) ----
+  // ---- Haltungen (0.19): sitzen, schlafen, springen – schließen sich gegenseitig aus (HALTUNGEN) ----
   hinsetzen: {
     name: 'hinsetzen', dauer: 1.1, uebergang: 'sitzen', beschreibung: 'setzt sich hin',
     spuren: {
@@ -194,7 +194,7 @@ export const CLIPS: Record<string, Clip> = {
       'ohrL.rot': [[0, 0], [0.55, 18], [0.85, -8], [1.1, 0]], 'ohrR.rot': [[0, 0], [0.55, 18], [0.85, -8], [1.1, 0]],
     },
   },
-  // ---- Kommunikation (0.18) ----
+  // ---- Kommunikation (0.19) ----
   begruessen: {
     name: 'begruessen', dauer: 2.2, beschreibung: 'freut sich, winkt und neigt den Kopf',
     spuren: {
@@ -216,7 +216,7 @@ export const CLIPS: Record<string, Clip> = {
     name: 'ohrZucken', dauer: 0.45, beschreibung: 'zuckt mit einem Ohr',
     spuren: { 'ohrR.rot': [[0, 0], [0.07, -12], [0.15, 6], [0.25, -6], [0.45, 0]] },
   },
-  // ---- Gefühle als ganze Körperhaltung (0.18) ----
+  // ---- Gefühle als ganze Körperhaltung (0.19) ----
   neugier: {
     name: 'neugier', dauer: 2.4, beschreibung: 'neugierig: Kopf schief, Ohren gespitzt',
     spuren: {
