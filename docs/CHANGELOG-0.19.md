@@ -521,3 +521,24 @@ Gebaut mit `node scripts/build.mjs` (signiert) und mit eigenem Test-Datenordner 
   - **Geprüft:** Die neu gebaute App startet (ein ungültiger Rechte-Name ließe sie beim Start scheitern).
   - **Nicht mehr geprüft:** dass die Figur die Befehle jetzt aufrufen darf. Draufsitzen, Fenster unter ihr und die Vollbild-Wache sind damit im echten Fenster weiter ungetestet. Auf deinen Wunsch übersprungen, weil dein AIRIS wieder lief und sich das WebView-Profil mit dem Test-Build teilt.
 - **Hinweis zum Fangbereich:** Auf skalierten Bildschirmen sind 140 physische Pixel um die Fensterkante knapp. Beim Ziehen muss man die Füße recht genau an die Kante bringen.
+
+
+# 0.19.1 – Sprachsteuerung schnell und zuverlässig (Live-Test Pop!_OS, 20.11.2026)
+
+Getestet mit USB-Mikrofon, i5-6500 (4 Kerne), 3× RX 580, 8 GB RAM.
+
+- **AIRIS wurde nach dem ersten Vorlesen taub:**
+  - Ursache: Fiel die Stimme aus, nahm AIRIS die System-Stimme des Browsers. WebKitGTK hat keine, deshalb kam nie ein „Ende“, „AIRIS spricht“ blieb für immer stehen, und das Zuhören war gesperrt.
+  - Jetzt: `systemStimme` prüft, ob es eine Stimme gibt, und gibt nach der geschätzten Sprechdauer selbst frei (ui/src/lib/vorlesen.ts).
+- **Spracherkennung 4–10× schneller auf der CPU:**
+  - large-v3-turbo braucht auf 4 Kernen selbst für 1 s Sprache 8–15 s, small ~2 s, bei gleicher Trefferquote für kurze Befehle. Gemessen mit echten Aufnahmen.
+  - `hoerenLogik.nurKlein()`: ohne CUDA und unter 8 Kernen nur small, und die Oberfläche fragt keinen zweiten Durchgang mehr an.
+  - `whisperThreads()`: alle Kerne statt der Hälfte, denn die Sprachmodelle rechnen auf der GPU.
+- **Die Figur antwortete nicht:** `airis-figur` lädt beim ersten Mal ~28 s, die Frist war 20 s. Jetzt sind es 180 s (figurDialog.ts).
+- **Leise Mikrofone:** Die VAD-Mindestschwelle sinkt von 0,012 auf 0,006, sonst zählte ein USB-Mikrofon (Sprache RMS ~0,005–0,02) nicht als Sprache.
+- **Zuhören beim Aus/An der Figur:** Doppelte Starts während `getUserMedia` werden verhindert.
+- **Neue Stimme ohne NVIDIA: Piper** (`piper.ts`, `stimmeArt()`):
+  - Deutsche Stimme `de_DE-thorsten-medium` in einer eigenen uv-Umgebung, beim ersten Vorlesen automatisch installiert (~240 MB, 7 s). Piper ist GPL-3 und läuft deshalb als eigenes Programm.
+  - Gemessen: Laden 0,45 s, ein Satz 0,12 s, ~100 MB RAM. Qwen3-TTS auf der CPU brauchte dagegen Minuten und 2,5–5 GB.
+  - `AIRIS_TTS=qwen|piper` erzwingt eine Stimme, `AIRIS_PIPER_STIMME` wählt eine andere Stimme.
+- Tests: `ui/src/lib/sprachtest0183.test.ts`.
