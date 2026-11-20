@@ -85,3 +85,17 @@ describe('Linux-Rückfall (0.19 auf 0.18.2)', () => {
     expect(wirksameStufe('aus', win)).toBe('aus');
   });
 });
+
+describe('X-Anzeige unter Wayland für GUI-Programme der Agenten', () => {
+  it('nimmt die Xwayland-Anzeige, wenn DISPLAY fehlt', async () => {
+    const { xAnzeige } = await import('../../../agent-host/src/bildschirmLogik');
+    expect(xAnzeige({ WAYLAND_DISPLAY: 'wayland-1' }, ['/usr/bin/Xwayland :1 -verbose -rootless'], ['X0', 'X1'])).toBe(':1');
+    expect(xAnzeige({ WAYLAND_DISPLAY: 'wayland-1' }, [], ['X0'])).toBe(':0');
+    expect(xAnzeige({ WAYLAND_DISPLAY: 'wayland-1' }, [], ['X0', 'X1'])).toBeNull();   // unklar → nichts raten
+  });
+  it('ändert nichts, wenn DISPLAY schon gesetzt ist oder kein Wayland läuft', async () => {
+    const { xAnzeige } = await import('../../../agent-host/src/bildschirmLogik');
+    expect(xAnzeige({ DISPLAY: ':0', WAYLAND_DISPLAY: 'wayland-1' }, ['Xwayland :1'], [])).toBeNull();
+    expect(xAnzeige({}, ['Xwayland :1'], ['X1'])).toBeNull();
+  });
+});

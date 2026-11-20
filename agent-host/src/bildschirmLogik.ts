@@ -97,3 +97,15 @@ export function wirksameStufe(stufe: BildschirmStufe, f: DesktopFaehigkeiten): B
   if (stufe === 'fenster' && !f.aktivesFenster) return 'aus';
   return stufe;
 }
+
+/**
+ * X-Anzeige für Kindprozesse (Tkinter, Blender-Fenster, xdotool …) unter Wayland: Ist DISPLAY nicht gesetzt (z. B. AIRIS
+ * per gtk-launch/Autostart ohne X-Variablen), wird die Anzeige von Xwayland genommen („Xwayland :1 …“), sonst die einzige
+ * vorhandene X-Socket. Gefunden im KI-Team-Test: Tkinter-GUI ließ sich nicht starten („no $DISPLAY environment variable“).
+ */
+export function xAnzeige(env: { DISPLAY?: string; WAYLAND_DISPLAY?: string }, xwaylandBefehle: string[], sockets: string[]): string | null {
+  if (env.DISPLAY || !env.WAYLAND_DISPLAY) return null;
+  for (const b of xwaylandBefehle) { const m = /\bXwayland\s+(:\d+)/.exec(b); if (m) return m[1]; }
+  const x = sockets.filter((s) => /^X\d+$/.test(s));
+  return x.length === 1 ? `:${x[0].slice(1)}` : null;
+}

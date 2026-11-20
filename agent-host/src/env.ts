@@ -1,7 +1,8 @@
 import { homedir } from 'node:os';
 import { WIN, pfadListe } from './plattform.js';
 import { join, dirname } from 'node:path';
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, readdirSync, readFileSync } from 'node:fs';
+import { xAnzeige } from './bildschirmLogik.js';
 import { ausgabeGrenze } from './kontextLogik.js';
 
 export const OLLAMA = process.env.AIRIS_OLLAMA ?? 'http://127.0.0.1:11434';
@@ -11,6 +12,15 @@ export const CLAUDE_HOME = join(DATA_DIR, 'claude');
 mkdirSync(CLAUDE_HOME, { recursive: true });
 // listSessions()/getSessionMessages() lesen im selben Prozess → hier global setzen.
 process.env.CLAUDE_CONFIG_DIR = CLAUDE_HOME;
+// Linux/Wayland ohne DISPLAY: Xwayland-Anzeige setzen, damit Agenten GUI-Programme (Tkinter, Blender) starten und testen können
+if (process.platform === 'linux') {
+  try {
+    const befehle = readdirSync('/proc').filter((p) => /^\d+$/.test(p)).map((p) => { try { return readFileSync(`/proc/${p}/cmdline`, 'utf8').replace(/\0/g, ' '); } catch { return ''; } }).filter((b) => b.includes('Xwayland'));
+    let sockets: string[] = []; try { sockets = readdirSync('/tmp/.X11-unix'); } catch { /* keine X-Sockets */ }
+    const d = xAnzeige(process.env, befehle, sockets);
+    if (d) process.env.DISPLAY = d;
+  } catch { /* egal */ }
+}
 
 /** Nur Kern-Tools: kleine Modelle werden von langen Tool-Listen überfordert. */
 export const TOOLS = ['Read', 'Edit', 'Write', 'Glob', 'Grep', 'Bash', 'TodoWrite'];
