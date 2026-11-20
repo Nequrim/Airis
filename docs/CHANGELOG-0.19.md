@@ -1,4 +1,4 @@
-# AIRIS 0.19 (in Arbeit) – lebendiger Begleiter nach dem „Master-Prompt“
+# AIRIS 0.19.0 – lebendiger Begleiter nach dem „Master-Prompt“
 
 Arbeitsweise: Paket für Paket. Jedes Paket wird gebaut, getestet und berichtet, bevor das nächste beginnt. Geplante Pakete:
 
