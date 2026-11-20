@@ -16,7 +16,7 @@ import {
 } from './firmaLogik.js';
 
 /** Eine Sitzung des Code-Agenten (verbunden in server.ts). `gross` = größtes Modell (Eskalation). */
-type Runner = (o: { key: string; cwd: string; text: string; effort: Aufwand; befehle: boolean; gross?: boolean }) => Promise<{ text: string; fehler?: string }>;
+type Runner = (o: { key: string; cwd: string; text: string; effort: Aufwand; befehle: boolean; gross?: boolean }) => Promise<{ text: string; fehler?: string; verlauf?: string }>;
 type Stopper = (key: string) => void;
 
 const DATEI = join(DATA_DIR, 'firmen.json');
@@ -85,6 +85,9 @@ async function sitzung(f: Firma, name: string, text: string, gross = false) {
 }
 const weiter = (f: Firma) => !f.stopp && Date.now() < f.bis;
 
+/** Schlusstext, und wenn das Urteil dort fehlt, der ganze Verlauf (Prüfer schrieb es z. B. vor einem letzten Befehl). */
+const urteilText = (r: { text: string; verlauf?: string }) => (hatUrteil(r.text) || !r.verlauf ? r.text : `${r.verlauf}\n${r.text}`);
+
 /** Prüfbericht ohne ABNAHME-Zeile → einmal nur nach dem Urteil fragen (statt als „durchgefallen“ zu werten). */
 async function mitUrteil(f: Firma, k: Pick<Paket, 'id' | 'titel' | 'abnahme'>, text: string): Promise<string> {
   if (hatUrteil(text) || !weiter(f)) return text;
@@ -105,7 +108,7 @@ async function paketBearbeiten(f: Firma, plan: TeamPlan, k: Paket) {
   k.status = 'pruefung'; speichernPlan(f, plan);
   notiere(f, `Prüfer kontrolliert ${k.id}`, k);
   const pruefung = await sitzung(f, `${k.id}-pruefung`, pruefPrompt(plan, k, arbeit.fehler ? `FEHLER: ${arbeit.fehler}\n${arbeit.text}` : arbeit.text));
-  const a = abnahmeAus(await mitUrteil(f, k, pruefung.text));
+  const a = abnahmeAus(await mitUrteil(f, k, urteilText(pruefung)));
   const schritt = nachAbnahme(k, a);
   k.befunde = a.befunde.length ? a.befunde : k.befunde;
   if (schritt === 'fertig') { k.status = 'fertig'; k.befunde = []; notiere(f, `✅ ${k.id} abgenommen`, k); }
@@ -173,7 +176,7 @@ async function ablauf(f: Firma) {
         // 3) Endabnahme gegen das Gesamtziel (höchstens 2 Nacharbeitsrunden)
         f.phase = 'endabnahme'; notiere(f, 'Endabnahme des Gesamtergebnisses …');
         const r = await sitzung(f, 'endabnahme', endPrompt(p));
-        const a = abnahmeAus(await mitUrteil(f, { id: 'gesamt', titel: 'Endabnahme', abnahme: [p.ziel] }, r.text));
+        const a = abnahmeAus(await mitUrteil(f, { id: 'gesamt', titel: 'Endabnahme', abnahme: [p.ziel] }, urteilText(r)));
         p.endabnahme = { runden: ++endRunden, befunde: a.befunde };
         if (a.abgenommen || endRunden > 2) { speichernPlan(f, p); break; }
         p.pakete.push(...nacharbeitPakete(p, a.befunde, endRunden));

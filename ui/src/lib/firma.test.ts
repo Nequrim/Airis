@@ -149,3 +149,11 @@ describe('Fehlendes Urteil des Prüfers', () => {
     expect(t).toMatch(/ABNAHME: \{"abgenommen"/);
   });
 });
+
+describe('GUI-Programme mit Zeitlimit', () => {
+  it('Prüfer und Fachrolle werden auf timeout hingewiesen', () => {
+    const p = planAus(roh);
+    expect(pruefPrompt(p, p.pakete[1], 'x')).toMatch(/timeout 15/);
+    expect(paketPrompt(p, p.pakete[1], p.rollen[0], '')).toMatch(/timeout 15/);
+  });
+});

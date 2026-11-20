@@ -200,6 +200,7 @@ export function paketPrompt(p: TeamPlan, k: Paket, rolle: Rolle | undefined, for
     ...(fortschritt ? ['', 'Projekt-Notizen:', fortschritt.slice(0, 2500)] : []),
     '',
     'Arbeite selbstständig (niemand kann Fragen beantworten). Wenn etwas Unbekanntes auftaucht: recherchieren statt raten.',
+    'Programme mit Fenster (GUI) oder Server nur mit Zeitlimit starten (`timeout 15 …`), nie ohne – sonst hängt die Sitzung.',
     'Nichts außerhalb des Projektordners löschen, nichts veröffentlichen. Am Ende kurz zusammenfassen, was du gemacht hast und wie du die Kriterien geprüft hast.',
   ].join('\n');
 }
@@ -238,7 +239,7 @@ function andereTeile(p: TeamPlan, k: Paket): string[] {
 }
 
 const PRUEF_HINWEIS: Record<ErgebnisArt, string> = {
-  code: 'Tests/Typprüfung/Build ausführen, das Programm wenn möglich kurz starten.',
+  code: 'Tests/Typprüfung/Build ausführen, das Programm wenn möglich kurz starten. Programme mit Fenster (GUI) NUR mit Zeitlimit starten, z. B. `timeout 15 python app.py` – sonst bleibt das Fenster offen und die Prüfung hängt.',
   dokument: 'Datei öffnen (z. B. mit Python: python-docx/openpyxl/python-pptx) und Inhalt, Umfang und Form gegen die Kriterien prüfen.',
   '3d': 'Blender-Datei laden und ein Vorschaubild rendern/ansehen (mcp__airis__blender_vorschau), Maße und Objekte prüfen.',
   bild: 'Bild ansehen: passt es zum Auftrag, gibt es Fehler (Hände, Text, Artefakte)?',

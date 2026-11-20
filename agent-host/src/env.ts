@@ -28,6 +28,7 @@ export const TOOLS = ['Read', 'Edit', 'Write', 'Glob', 'Grep', 'Bash', 'TodoWrit
 export const LOCAL_PROMPT_APPEND = [
   'You are running on a local model. Act with tools instead of describing what you would do.',
   'Never repeat a failed tool call with identical input; read the error and change your approach.',
+  'Start GUI programs (windows) only with a time limit, e.g. `timeout 15 python app.py`, never without – a window that stays open blocks the session.',
   'Keep answers short. Reply in the language the user writes in.',
   '',
   'Extra AIRIS tools (use them when the user wants to run, preview, ship or illustrate something):',

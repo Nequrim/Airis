@@ -126,7 +126,7 @@ export class SessionManager {
 
   isRunning(key: string) { return this.running.has(key); }
 
-  async run(opts: { key: string; cwd: string; text: string; model: string; mode: PermissionMode; resume?: string; effort?: Aufwand; erwachsen?: boolean; nurAeste?: string[]; unbeaufsichtigt?: boolean | 'befehle' | 'pruefstand' | 'aufgabe'; mcp?: Record<string, ReturnType<typeof airisTools>> }): Promise<{ text: string; fehler?: string }> {
+  async run(opts: { key: string; cwd: string; text: string; model: string; mode: PermissionMode; resume?: string; effort?: Aufwand; erwachsen?: boolean; nurAeste?: string[]; unbeaufsichtigt?: boolean | 'befehle' | 'pruefstand' | 'aufgabe'; mcp?: Record<string, ReturnType<typeof airisTools>> }): Promise<{ text: string; fehler?: string; verlauf?: string }> {
     const { key } = opts;
     // echte Fenstergröße für Claude Code + Grafikspeicher fürs aktive Modell freiräumen (vor der Laufprüfung: keine await-Lücke danach)
     const ctx = await kontextVon(opts.model);
@@ -213,10 +213,12 @@ export class SessionManager {
     this.running.set(key, { q, abort });
     let error: string | undefined;
     let ergebnisText = '';
+    const verlauf: string[] = [];   // alle Texte des Assistenten – das Urteil steht manchmal nicht in der letzten Nachricht
     try {
       for await (const msg of q) {
         merkeArtefakte(opts.cwd, msg);
         if (msg.type === 'result') { ergebnisText = String((msg as any).result ?? ''); }
+        if (msg.type === 'assistant') for (const b of ((msg as any).message?.content ?? [])) if (b?.type === 'text' && b.text) verlauf.push(String(b.text));
         this.send({ type: 'sdk', key, msg });
       }
     } catch (e) {
@@ -226,7 +228,7 @@ export class SessionManager {
       for (const [id, p] of this.pending) if (p.key === key) { this.pending.delete(id); this.send({ type: 'permissionCancelled', id }); }
       this.send({ type: 'turnEnd', key, error });
     }
-    return { text: ergebnisText, fehler: error };
+    return { text: ergebnisText, fehler: error, verlauf: verlauf.join('\n').slice(-20_000) };
   }
 
   private aufgabeFrage(key: string, cwd: string, toolName: string, input: Record<string, unknown>, signal: AbortSignal): Promise<PermissionResult> {
