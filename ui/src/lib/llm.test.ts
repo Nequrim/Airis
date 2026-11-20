@@ -243,5 +243,6 @@ describe('Sicherheit', () => {
     expect(herkunftErlaubt('127.0.0.1:11434', 'tauri://localhost')).toBe(true);
     expect(herkunftErlaubt('127.0.0.1:11434', 'https://boese.example')).toBe(false);
     expect(herkunftErlaubt('boese.example:11434', undefined)).toBe(false);
+    expect(herkunftErlaubt('127.0.0.1:11434', 'null')).toBe(false);
   });
 });

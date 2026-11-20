@@ -32,7 +32,8 @@ export const digestSicher = (d: unknown): d is string => typeof d === 'string' &
 export function herkunftErlaubt(host: string | undefined, origin: string | undefined): boolean {
   const lokal = (h: string) => /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/i.test(h);
   if (host && !lokal(host)) return false;
-  if (!origin || origin === 'null') return true;
+  if (origin === undefined || origin === '') return true;   // Programme ohne Browser (Node, Python, curl)
+  if (origin === 'null') return false;                       // Sandbox-iframes/data:-Seiten schicken „null“ – nie vertrauen
   try {
     const u = new URL(origin);
     if (/^(tauri|app|file):$/.test(u.protocol) || u.hostname === 'tauri.localhost') return true;
