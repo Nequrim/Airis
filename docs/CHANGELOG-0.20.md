@@ -71,3 +71,7 @@
   - Das 32B rechnet richtig, ist aber mit 7,8 Tokens/s langsam.
   - Das 14B ist das schwächste der verglichenen Modelle.
   - Keines der beiden ruft Werkzeuge auf. Deshalb bleiben sie reine Chat-Zusatzmodelle und kommen nicht in Code-Agent oder Team.
+- **Mehrere Grafikkarten bekommen gleichzeitig Arbeit (automatisch):**
+  - **Parallelität:** AIRIS erkennt Karten und Grafikspeicher und rechnet aus, wie viele Anfragen gleichzeitig passen (`autoParallel`). Dabei muss jedes Modell von Code-Agent und KI-Team mit mindestens 32k Kontext je Anfrage komplett auf die GPUs passen. Ergebnis: Pop-PC (3× RX 580) = 2, eine Karte = 1. Unter Einstellungen → GPU-Verbund ist „Automatisch“ der Standard und kann von Hand überstimmt werden.
+  - **KI-Team:** bearbeitet so viele unabhängige Pakete gleichzeitig. Parallel laufen nur Pakete mit demselben Modell, weil 30B und 35B nicht zusammen in 24 GB passen.
+- **Linux/Wayland:** Agenten bekommen die Xwayland-Anzeige (`DISPLAY`) und können GUI-Programme (Tkinter, Blender) starten und testen.

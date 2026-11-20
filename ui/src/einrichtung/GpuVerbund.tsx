@@ -127,7 +127,8 @@ export function GpuVerbundBereich() {
           <input type="number" min={0} max={64} className="feld !py-1 !w-20" value={e.offloadLimitGB} onChange={(x) => setze({ offloadLimitGB: Number(x.target.value) })} /> GB in den Arbeitsspeicher</label>}
         <div className="flex flex-wrap gap-3 klein">
           <label className="flex items-center gap-1.5">Parallele Anfragen
-            <select className="feld !py-1 !w-auto" value={e.parallel} onChange={(x) => setze({ parallel: Number(x.target.value) })}>{[1, 2, 3, 4].map((n) => <option key={n} value={n}>{n}</option>)}</select></label>
+            <select className="feld !py-1 !w-auto" value={e.parallelAuto ? 'auto' : e.parallel} onChange={(x) => setze(x.target.value === 'auto' ? { parallelAuto: true } : { parallel: Number(x.target.value), parallelAuto: false })}>
+              <option value="auto">Automatisch ({e.parallel})</option>{[1, 2, 3, 4].map((n) => <option key={n} value={n}>{n}</option>)}</select></label>
           <label className="flex items-center gap-1.5">Modelle gleichzeitig
             <select className="feld !py-1 !w-auto" value={e.maxGeladen} onChange={(x) => setze({ maxGeladen: Number(x.target.value) })}>{[1, 2, 3, 4, 6].map((n) => <option key={n} value={n}>{n}</option>)}</select></label>
           <label className="flex items-center gap-1.5">KV-Cache
@@ -135,7 +136,7 @@ export function GpuVerbundBereich() {
           <label className="flex items-center gap-1.5"><input type="checkbox" className="accent-[rgb(var(--accent))]" checked={e.verteilen} onChange={(x) => setze({ verteilen: x.target.checked })} />
             jedes Modell über alle Karten</label>
         </div>
-        <p className="klein">Jede parallele Anfrage braucht einen eigenen Kontext-Speicher. Änderungen am Ollama-Dienst danach unter „Modelle & Downloads“ → „Ollama für deine Grafikkarten“ übernehmen.</p>
+        <p className="klein">„Automatisch“: AIRIS erkennt Karten und Grafikspeicher und wählt so viele gleichzeitige Anfragen, wie mit den Modellen des Code-Agenten/KI-Teams (je mind. 32k Kontext) komplett auf die GPUs passen – dann haben mehrere Karten gleichzeitig Arbeit. Jede parallele Anfrage braucht einen eigenen Kontext-Speicher. Änderungen am Ollama-Dienst danach unter „Modelle & Downloads“ → „Ollama für deine Grafikkarten“ übernehmen.</p>
       </div>
 
       <div className="rounded-xl border border-line p-3 space-y-2">

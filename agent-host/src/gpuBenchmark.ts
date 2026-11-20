@@ -136,6 +136,6 @@ export function benchUebernehmen(): string {
   const beste = stand.ergebnisse.find((x) => x.konfig.id === stand.beste);
   if (!beste) return 'Kein Ergebnis zum Übernehmen.';
   const alle = Math.max(...stand.ergebnisse.map((x) => x.konfig.karten.length));
-  setzeVerbundEinstellung({ kvTyp: beste.konfig.kvTyp, parallel: beste.konfig.parallel, verteilen: beste.konfig.karten.length >= alle });
+  setzeVerbundEinstellung({ kvTyp: beste.konfig.kvTyp, parallel: beste.konfig.parallel, parallelAuto: false, verteilen: beste.konfig.karten.length >= alle });
   return `Übernommen: ${beste.konfig.id}. Jetzt unter „Modelle & Downloads“ den Schritt „Ollama für deine Grafikkarten“ ausführen.`;
 }

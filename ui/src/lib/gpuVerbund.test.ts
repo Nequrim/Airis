@@ -193,3 +193,23 @@ describe('Alle Schichten fest auf die GPUs (num_gpu 999)', () => {
     expect(hatNumGpu(undefined)).toBe(false);
   });
 });
+
+describe('Parallelität automatisch aus der Hardware', () => {
+  it('Pop-PC (3× RX 580): Coder 30B + 35B → 2 Anfragen gleichzeitig (3 × 32k passt beim 30B nicht)', async () => {
+    const { autoParallel } = await import('../../../agent-host/src/gpuVerbundLogik');
+    expect(autoParallel(karten(3), [M30, M35], 'q8_0')).toBe(2);
+  });
+  it('4 Karten mit nur dem 9B → 4; eine Karte → immer 1', async () => {
+    const { autoParallel } = await import('../../../agent-host/src/gpuVerbundLogik');
+    expect(autoParallel(karten(4), [M9], 'q8_0')).toBe(4);
+    expect(autoParallel(karten(1), [M9], 'q8_0')).toBe(1);
+  });
+  it('passt schon mit 2 nicht → 1', async () => {
+    const { autoParallel } = await import('../../../agent-host/src/gpuVerbundLogik');
+    expect(autoParallel(karten(2), [M30], 'q8_0')).toBe(1);
+  });
+  it('Einstellung: automatisch ist Standard, gespeichertes „false“ bleibt', () => {
+    expect(bereinigeVerbund(null).parallelAuto).toBe(true);
+    expect(bereinigeVerbund({ parallelAuto: false }).parallelAuto).toBe(false);
+  });
+});

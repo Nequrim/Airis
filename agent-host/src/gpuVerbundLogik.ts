@@ -131,12 +131,13 @@ export interface VerbundEinstellung {
   /** CPU-RAM für Modellschichten erlauben (Standard: aus) */ offloadErlaubt: boolean;
   /** höchstens so viel GB dürfen dann in den Arbeitsspeicher */ offloadLimitGB: number;
   /** OLLAMA_NUM_PARALLEL (je paralleler Anfrage ein eigener KV-Cache) */ parallel: number;
+  /** parallel automatisch aus Karten, Grafikspeicher und Team-Modellen bestimmen (autoParallel) */ parallelAuto: boolean;
   /** OLLAMA_MAX_LOADED_MODELS */ maxGeladen: number;
   /** OLLAMA_SCHED_SPREAD: jedes Modell über alle Karten (true) oder kleine Modelle auf möglichst wenige Karten (false) */ verteilen: boolean;
   /** OLLAMA_KV_CACHE_TYPE */ kvTyp: 'q8_0' | 'f16' | 'q4_0';
 }
 
-export const STANDARD_VERBUND: VerbundEinstellung = { offloadErlaubt: false, offloadLimitGB: 2, parallel: 1, maxGeladen: 3, verteilen: true, kvTyp: 'q8_0' };
+export const STANDARD_VERBUND: VerbundEinstellung = { offloadErlaubt: false, offloadLimitGB: 2, parallel: 1, parallelAuto: true, maxGeladen: 3, verteilen: true, kvTyp: 'q8_0' };
 
 /** Gespeicherte Einstellung säubern (fehlende/kaputte Felder → Standard). */
 export function bereinigeVerbund(e: Partial<VerbundEinstellung> | null | undefined): VerbundEinstellung {
@@ -146,6 +147,7 @@ export function bereinigeVerbund(e: Partial<VerbundEinstellung> | null | undefin
     offloadErlaubt: x.offloadErlaubt === true,
     offloadLimitGB: zahl(x.offloadLimitGB, 0, 64, STANDARD_VERBUND.offloadLimitGB),
     parallel: zahl(x.parallel, 1, 8, STANDARD_VERBUND.parallel),
+    parallelAuto: x.parallelAuto !== false,
     maxGeladen: zahl(x.maxGeladen, 1, 8, STANDARD_VERBUND.maxGeladen),
     verteilen: x.verteilen !== false,
     kvTyp: x.kvTyp === 'f16' || x.kvTyp === 'q4_0' ? x.kvTyp : 'q8_0',
@@ -331,3 +333,18 @@ export const zuHeiss = (tempC: (number | undefined)[], grenze = 85) => tempC.som
 export const alleSchichtenAufGpu = (karten: number, e: Pick<VerbundEinstellung, 'offloadErlaubt'>) => karten > 1 && !e.offloadErlaubt;
 /** Hat eine Variante (Parameter-Text aus /api/show) die festen GPU-Schichten schon? */
 export const hatNumGpu = (parameter: string | undefined) => /^\s*num_gpu\s+\d+/m.test(parameter ?? '');
+
+/**
+ * Wie viele Anfragen gleichzeitig? Bei schichtweiser Aufteilung rechnet immer nur die Karte, auf der die Anfrage gerade ist –
+ * mit p parallelen Anfragen können bis zu p Karten gleichzeitig arbeiten (Fließband). Höchstens so viele wie Karten, und
+ * nur so viele, dass JEDES Modell des Teams mit mindestens `minKontext` je Anfrage komplett auf die GPUs passt
+ * (Claude-Code-Aufträge sind ~16–24k Tokens). Pop-PC (3× RX 580): Coder 30B mit 3 × 32k passt nicht → 2.
+ */
+export function autoParallel(karten: VerbundKarte[], modelle: VerbundMasse[], kvTyp: string | undefined, minKontext = 32768): number {
+  if (karten.length < 2 || !modelle.length) return 1;
+  const leer = karten.map((k) => ({ ...k, usedMiB: 0 }));
+  for (let p = karten.length; p > 1; p--) {
+    if (modelle.every((m) => kartenPlan(leer, speicherBedarf(m, minKontext, kvTyp, p)).passt)) return p;
+  }
+  return 1;
+}

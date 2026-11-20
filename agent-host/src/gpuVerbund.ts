@@ -5,10 +5,10 @@ import { cpus, freemem, loadavg, totalmem } from 'node:os';
 import { join } from 'node:path';
 import { DATA_DIR } from './env.js';
 import { hardwareEvents } from './hardware.js';
-import { ALLE_SPRACHMODELLE, SPRACHMODELLE } from './katalog.js';
+import { ALLE_SPRACHMODELLE, KATALOG, SPRACHMODELLE } from './katalog.js';
 import { gpuStatus, installierteModelle, kontextVon, legeVariante, ollamaUmgebung, registriereGpuVoll, status, varianteQuelle, verbundMasse } from './system.js';
 import {
-  alleSchichtenAufGpu, belegungsPlan, bereinigeVerbund, gpuFirstEntscheidung, MiB, speicherBedarf,
+  alleSchichtenAufGpu, autoParallel, belegungsPlan, bereinigeVerbund, gpuFirstEntscheidung, MiB, speicherBedarf,
   type Kandidat, type VerbundEinstellung, type VerbundKarte,
 } from './gpuVerbundLogik.js';
 import type { GpuLast, StatusInfo, VerbundStand } from './protocol.js';
@@ -19,8 +19,26 @@ let cache: VerbundEinstellung | null = null;
 /** Gespeicherte Verbund-Einstellung (Standard: CPU-Offloading aus, 1 Anfrage zur Zeit, q8_0). */
 export function verbundEinstellung(): VerbundEinstellung {
   if (!cache) { try { cache = bereinigeVerbund(JSON.parse(readFileSync(DATEI, 'utf8'))); } catch { cache = bereinigeVerbund(null); } }
-  return cache;
+  return cache.parallelAuto && autoWert ? { ...cache, parallel: autoWert } : cache;
 }
+
+/** Automatisch bestimmte Parallelität (Hardware + Team-Modelle), null = noch nicht berechnet. */
+let autoWert: number | null = null;
+/** Neu rechnen (nach Start, Hardware- oder Modelländerung). Meldet eine Änderung → Einrichtung bietet „Ollama für deine Grafikkarten“ an. */
+export async function autoParallelPruefen(): Promise<number> {
+  const { gpus } = await gpuStatus();
+  const karten: VerbundKarte[] = gpus.map((g) => ({ index: g.index, totalMiB: g.totalMiB, usedMiB: 0, bildschirm: bildschirmKarte(g) }));
+  // die Modelle, mit denen Code-Agent und KI-Team arbeiten (normal + Eskalation)
+  const namen = [...new Set([KATALOG.code.mittel.modell.variante, KATALOG.code.max.modell.variante])];
+  const masse = (await Promise.all(namen.map((n) => verbundMasse(n)))).filter((m): m is NonNullable<typeof m> => !!m);
+  const p = autoParallel(karten, masse, (cache ?? verbundEinstellung()).kvTyp);
+  if (p !== autoWert) {
+    const vorher = autoWert; autoWert = p;
+    if (vorher !== null || p !== (cache?.parallel ?? 1)) { melde(`Hardware erkannt: ${gpus.length} Karte(n) → ${p} Anfrage(n) gleichzeitig, damit mehrere Karten Arbeit haben.`); hardwareEvents.emit('aenderung'); }
+  }
+  return p;
+}
+setTimeout(() => { void autoParallelPruefen().catch(() => {}); }, 20_000);
 
 /** Speichern; die Einrichtung prüft danach den Ollama-Dienst neu (Drop-in zz-airis.conf übernimmt PARALLEL/SPREAD/KV). */
 export function setzeVerbundEinstellung(e: Partial<VerbundEinstellung>) {
@@ -79,6 +97,7 @@ export async function offloadWaechter(st?: StatusInfo) {
 
 // ---------- Livestand ----------
 export async function verbundStand(): Promise<VerbundStand> {
+  await autoParallelPruefen().catch(() => 0);
   const e = verbundEinstellung();
   const [{ gpus }, st, installiert] = await Promise.all([gpuStatus(), status(), installierteModelle().catch(() => [])]);
   const namen = new Set(installiert.flatMap((m) => [m.name, m.name.replace(/:latest$/, '')]));
