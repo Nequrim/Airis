@@ -149,7 +149,10 @@ async function ablauf(f: Firma) {
     while (weiter(f) || laufend.size) {
       const frei = weiter(f) ? Math.max(1, plaetze()) - laufend.size : 0;
       if (frei > 0) {
-        for (const k of naechstePakete(p, frei)) {
+        // nur Pakete mit DEMSELBEN Modell parallel – zwei verschiedene große Modelle passen nicht gleichzeitig auf die Karten
+        const modellGross = [...laufend.keys()].map((id) => p.pakete.find((x) => x.id === id)).find(Boolean)?.gross;
+        const kandidaten = naechstePakete(p, p.pakete.length).filter((k) => !laufend.size || !!k.gross === !!modellGross);
+        for (const k of kandidaten.slice(0, frei)) {
           k.status = 'laeuft';   // sofort belegen, damit es nicht doppelt startet
           laufend.set(k.id, paketBearbeiten(f, p, k).catch((e) => { k.status = 'offen'; notiere(f, `Fehler in ${k.id}: ${String((e as Error).message)}`, k); }).finally(() => laufend.delete(k.id)));
         }
