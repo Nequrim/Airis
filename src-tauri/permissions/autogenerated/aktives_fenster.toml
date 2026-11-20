@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-aktives-fenster"
+description = "Enables the aktives_fenster command without any pre-configured scope."
+commands.allow = ["aktives_fenster"]
+
+[[permission]]
+identifier = "deny-aktives-fenster"
+description = "Denies the aktives_fenster command without any pre-configured scope."
+commands.deny = ["aktives_fenster"]

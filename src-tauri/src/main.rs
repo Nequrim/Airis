@@ -464,6 +464,10 @@ fn main() {
                         .permission("core:window:allow-start-dragging")
                         .permission("core:window:allow-set-ignore-cursor-events")
                         .permission("core:window:allow-set-always-on-top")
+                        // eigene Befehle der Figur (Fenster-Stapel, aktives Fenster, Vollbild-Wache) – siehe build.rs
+                        .permission("allow-aktives-fenster")
+                        .permission("allow-fenster-stapel")
+                        .permission("allow-vollbild-ruecksicht")
                         // Dateien auf die Figur ziehen (tauri://drag-drop liefert die Pfade)
                         .permission("core:event:allow-listen")
                         .permission("core:event:allow-unlisten"),

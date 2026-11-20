@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-fenster-stapel"
+description = "Enables the fenster_stapel command without any pre-configured scope."
+commands.allow = ["fenster_stapel"]
+
+[[permission]]
+identifier = "deny-fenster-stapel"
+description = "Denies the fenster_stapel command without any pre-configured scope."
+commands.deny = ["fenster_stapel"]
