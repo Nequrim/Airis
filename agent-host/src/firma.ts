@@ -150,8 +150,10 @@ async function ablauf(f: Firma) {
       const frei = weiter(f) ? Math.max(1, plaetze()) - laufend.size : 0;
       if (frei > 0) {
         // nur Pakete mit DEMSELBEN Modell parallel – zwei verschiedene große Modelle passen nicht gleichzeitig auf die Karten
-        const modellGross = [...laufend.keys()].map((id) => p.pakete.find((x) => x.id === id)).find(Boolean)?.gross;
-        const kandidaten = naechstePakete(p, p.pakete.length).filter((k) => !laufend.size || !!k.gross === !!modellGross);
+        const bereit = naechstePakete(p, p.pakete.length);
+        const laeuftSchon = [...laufend.keys()].map((id) => p.pakete.find((x) => x.id === id)).find(Boolean);
+        const gross = !!(laeuftSchon ?? bereit[0])?.gross;
+        const kandidaten = bereit.filter((k) => !!k.gross === gross);
         for (const k of kandidaten.slice(0, frei)) {
           k.status = 'laeuft';   // sofort belegen, damit es nicht doppelt startet
           laufend.set(k.id, paketBearbeiten(f, p, k).catch((e) => { k.status = 'offen'; notiere(f, `Fehler in ${k.id}: ${String((e as Error).message)}`, k); }).finally(() => laufend.delete(k.id)));
