@@ -62,3 +62,12 @@
   - Der Offload-Wächter rüstet ein Modell, das trotz passendem Plan im RAM liegt, ebenfalls nach.
 - **Gemessen** (35B-A3B, 4 770 Tokens Eingabe): **158 Tokens/s** Eingabe statt 10, 20 Tokens/s Antwort, 23 GB, 100 % GPU.
 - **Unverändert:** Bei einer Karte (RTX 4070 Ti) bleibt die gewollte CPU-Hilfe.
+
+# 0.20.2 (in Arbeit)
+- **KI-Team auf großen Grafikkarten (≥ 20 GB):** arbeitet normal mit **Qwen3-Coder 30B** (Stufe Mittel). Das 35B kommt nur noch bei der Eskalation („größtes Modell“) und beim Planen zum Einsatz (`teamStufe`).
+  - **Grund – Vergleich vom 20.11.2026:** Der Coder 30B löste alle 5 Aufgaben richtig, mit 36,6 Tokens/s und Ø 24 s. Das 35B war genauso richtig, brauchte aber Ø 162 s.
+  - **Kleine Grafikkarten:** unverändert, das Team arbeitet in der gewählten Stufe.
+- **DeepSeek-R1 im Vergleich:**
+  - Das 32B rechnet richtig, ist aber mit 7,8 Tokens/s langsam.
+  - Das 14B ist das schwächste der verglichenen Modelle.
+  - Keines der beiden ruft Werkzeuge auf. Deshalb bleiben sie reine Chat-Zusatzmodelle und kommen nicht in Code-Agent oder Team.

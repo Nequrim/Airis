@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   abnahmeAus, allesFertig, berichtText, fortschrittText, leiterPrompt, nachAbnahme, nacharbeitPakete, naechstePakete, paketPrompt,
-  planAus, planPruefen, pruefPrompt, rolleAlsAgent, wartetAufNutzer, type Paket, type TeamPlan,
+  planAus, planPruefen, pruefPrompt, rolleAlsAgent, teamStufe, wartetAufNutzer, type Paket, type TeamPlan,
 } from '../../../agent-host/src/firmaLogik';
 
 const roh = {
@@ -121,5 +121,16 @@ describe('Prompts, Agenten und Bericht', () => {
     expect(b).toMatch(/python-entwickler/);
     expect(b).toMatch(/\[x\] p4 Gesamtprüfung/);
     expect(b).toMatch(/Alle Kriterien erfüllt/);
+  });
+});
+
+describe('Modellwahl des Teams', () => {
+  it('große Karten: normal Coder 30B (Mittel), Eskalation 35B (Max)', () => {
+    expect(teamStufe(false, 'hoch', true)).toBe('mittel');
+    expect(teamStufe(true, 'hoch', true)).toBe('max');
+  });
+  it('kleine Karten: gewählte Stufe, Eskalation Max', () => {
+    expect(teamStufe(false, 'hoch', false)).toBe('hoch');
+    expect(teamStufe(true, 'niedrig', false)).toBe('max');
   });
 });

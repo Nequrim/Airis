@@ -66,11 +66,12 @@ import type { AnimeProjekt } from './protocol.js';
 import { modellEvents, paketStaende, paketLaden, paketAbbrechen } from './modelle.js';
 import { ohneHinweis } from './hinweis.js';
 import { pruefstandVerbinden, pruefstandStarten, pruefstandStoppen, pruefstandEntfernen, pruefstaende, pruefEvents, pruefstaendeBeenden, IST_KLON } from './pruefstand.js';
-import { setzeVram } from './katalog.js';
+import { GROSS_AB_GB, katalogVram, setzeVram } from './katalog.js';
 import { pcAusfuehren, pcMerkeBestaetigt, pcEinstellungen, pcEinstellungenAnzeige, setzePcEinstellungen, type PcEinstellungen } from './pc.js';
 import { istPcAktion, pcRisiko, type PcArgs } from './pcLogik.js';
 import { dauerlaufVerbinden, dauerlaufStarten, dauerlaufStoppen, dauerlaufEntfernen, dauerlaeufe, dauerEvents } from './dauerlauf.js';
 import { firmaVerbinden, firmaStarten, firmaStoppen, firmaEntfernen, firmaAntwort, firmen, firmaEvents } from './firma.js';
+import { teamStufe } from './firmaLogik.js';
 import { fernEvents, fernStand, fernSetzen, fernKopplung, fernTrennen, fernAntwort, fernGeraet, fernAnfragenOffen, fernAutostart, fernStoppen, fernExtrasPruefen, fernInstallieren } from './fern.js';
 
 const PORT = Number(process.env.AIRIS_PORT ?? 4317);
@@ -301,8 +302,9 @@ dauerlaufVerbinden(async (o) => {
 }, (key) => { void sessions.interrupt(key); });
 // AIRIS-Firma: jede Rolle/Prüfung ist eine eigene Code-Sitzung; Eskalation „gross“ = größtes Code-Modell (Aufwand max)
 firmaVerbinden(async (o) => {
-  const model = await katalogModell('code', o.gross ? 'max' : o.effort);
-  return sessions.run({ key: o.key, cwd: o.cwd, text: o.text, model, mode: 'acceptEdits', effort: o.gross ? 'max' : o.effort, erwachsen: einstellungen().erwachsen, unbeaufsichtigt: o.befehle ? 'befehle' : true });
+  const stufe = teamStufe(!!o.gross, o.effort, katalogVram() >= GROSS_AB_GB);
+  const model = await katalogModell('code', stufe);
+  return sessions.run({ key: o.key, cwd: o.cwd, text: o.text, model, mode: 'acceptEdits', effort: stufe, erwachsen: einstellungen().erwachsen, unbeaufsichtigt: o.befehle ? 'befehle' : true });
 }, (key) => { void sessions.interrupt(key); });
 aufgabeVerbinden(async (o) => {
   const model = await katalogModell('code', o.effort);

@@ -2,6 +2,7 @@
 // Ablauf: Projektleiter plant (team.json: Rollen + Arbeitspakete + Abnahmekriterien) → je Paket setzt eine Fachrolle um →
 // ein Prüfer nimmt ab (oder gibt Befunde zurück) → bei Festlaufen Recherche, dann größeres Modell, dann Rückfrage →
 // Endabnahme gegen das Gesamtziel → Abschlussbericht.
+import type { Aufwand } from './protocol.js';
 
 export const TEAM_DATEI = 'team.json';
 export const BERICHT_DATEI = 'AIRIS-ABSCHLUSSBERICHT.md';
@@ -276,4 +277,15 @@ export function berichtText(p: TeamPlan, projekt: string, dauerMin: number, endB
     endBefunde.length ? endBefunde.map((b) => `- ${b}`).join('\n') : 'Alle Kriterien erfüllt.',
     '',
   ].join('\n');
+}
+
+/**
+ * Mit welcher Aufwand-Stufe arbeitet eine Sitzung des Teams? Eskalation („gross“) = immer Max (größtes Modell).
+ * Große Grafikkarten (≥ 20 GB): sonst „Mittel“ = Qwen3-Coder 30B – im Vergleich vom 20.11.2026 alle 5 Aufgaben richtig,
+ * 36,6 Tokens/s, Ø 24 s; das 35B war genauso richtig, aber ~7× langsamer (lange Denkphasen). Das 35B bleibt die letzte Stufe.
+ * Kleine Grafikkarten: die gewählte Stufe (dort ist „Mittel“ nur das 9B).
+ */
+export function teamStufe(gross: boolean, effort: Aufwand, grosseKarten: boolean): Aufwand {
+  if (gross) return 'max';
+  return grosseKarten ? 'mittel' : effort;
 }
