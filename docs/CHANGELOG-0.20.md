@@ -35,7 +35,7 @@
 - „Perfekt“ heißt: Jedes Abnahmekriterium ist erfüllt und vom Prüfer nachgeprüft. Lokale Modelle sind langsamer als Cloud-KI, große Projekte dauern Stunden.
 - Noch nicht auf dem Pop-PC getestet. Der Echttest mit drei Projektarten (Python-GUI, Präsentation, Blender-Haus) steht aus.
 
-# 0.20.1 (in Arbeit)
+# 0.20.1
 
 ## DeepSeek-R1 als zusätzliche Denkmodelle
 - Zwei Modelle stehen neu in `OPTIONAL` (`katalog.ts`). Sie erscheinen unter „Modelle & Downloads“, bekommen eine eigene `lc-`-Variante mit passend bemessenem Kontext und sind im Chat wählbar:
