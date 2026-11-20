@@ -469,3 +469,14 @@ Vorher konnte sie nur auf dem **aktiven** Fenster sitzen. Nach dem Ziehen ist ab
   - Fenster unter ihr (auch nicht aktiv), vorderes zuerst
   - verdeckte Oberkante, maximiert, zu fern, fremder Monitor, Fenster über zwei Monitore
   - wiederfinden: unverändert, verschoben, geschlossen, maximiert, verdeckt bzw. daneben frei
+
+## Schneller zurück nach Vollbild ✅ (⚠️ erst im App-Build prüfbar)
+
+- **Problem:** Versteckte Seiten drosseln ihre Timer. Nach langem Vollbild (> 5 min) kam die Figur bis zu etwa einer Minute später zurück.
+- **Rust-Wache** (`main.rs`, Windows):
+  - Ein Thread prüft einmal pro Sekunde (zwei Win32-Aufrufe), ob das Vordergrund-Fenster den ganzen Monitor der Figur füllt (`vollbild_auf_figur_monitor`; Desktop/Taskleiste zählen nicht).
+  - Entprellt (zweimal hintereinander): Dann versteckt Rust das Figurenfenster **selbst** und zeigt es danach wieder. Es zeigt nur, was es selbst versteckt hat.
+  - Ereignis `figur-vollbild` an die Seite: Auftritt-Effekt und neu landen.
+- **Steuerung:** Die Seite meldet per `vollbild_ruecksicht(an)` „Figur sichtbar UND Einstellung an“. Ist die Figur ausgeschaltet, zeigt Rust sie nicht wieder.
+- **Rückweg:** Unter Linux, oder ohne den neuen Befehl (ältere App), gilt der bisherige Weg in der Seite.
+- **Aufgefallen beim Prüfen:** In `main.rs` stand durch ein Skript ein echtes NUL-Byte statt `\0` (kompilierte, aber Werkzeuge hielten die Datei für binär). Ersetzt, `cargo check` ohne Warnungen.

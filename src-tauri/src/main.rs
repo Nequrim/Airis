@@ -10,14 +10,70 @@ use std::os::windows::process::CommandExt;
 use std::os::unix::process::CommandExt;
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
-use tauri::{Manager, RunEvent, WebviewUrl, WebviewWindowBuilder};
+use tauri::{Emitter, Manager, RunEvent, WebviewUrl, WebviewWindowBuilder};
 
 #[cfg(windows)]
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
 struct Sidecar(Mutex<Option<Child>>);
+
+/// Vollbild-Rücksicht der Figur (Windows): an/aus aus der Einstellung (die Seite meldet es per vollbild_ruecksicht).
+struct VollbildWache { an: AtomicBool }
+
+/// Die Figur meldet, ob die Vollbild-Rücksicht gelten soll (Figur sichtbar UND Einstellung an). Antwort: läuft die
+/// Wache in Rust? (Windows: ja – dann prüft die Seite nicht mehr selbst; sonst nein → alter Weg in der Seite.)
+#[tauri::command]
+fn vollbild_ruecksicht(an: bool, wache: tauri::State<VollbildWache>) -> bool {
+    wache.an.store(an, Ordering::SeqCst);
+    cfg!(windows)
+}
+
+/// Wache: einmal pro Sekunde (zwei Win32-Aufrufe) – Vollbild auf ihrem Monitor zweimal hintereinander → Figur
+/// verstecken; vorbei (zweimal) → wieder zeigen. In Rust, weil versteckte Seiten ihre Timer stark drosseln: die Figur
+/// kam nach langem Vollbild sonst erst bis zu einer Minute später zurück. Zeigt nur, was sie selbst versteckt hat.
+#[cfg(windows)]
+fn vollbild_wache(h: tauri::AppHandle) {
+    std::thread::spawn(move || {
+        let (mut versteckt, mut zustand, mut zaehler) = (false, false, 0u8);
+        loop {
+            std::thread::sleep(Duration::from_millis(1000));
+            if !h.state::<VollbildWache>().an.load(Ordering::SeqCst) {
+                if versteckt {
+                    versteckt = false;
+                    let _ = h.emit_to("begleiter", "figur-vollbild", false); // die Seite entscheidet, ob sie sich zeigt
+                }
+                zustand = false;
+                zaehler = 0;
+                continue;
+            }
+            let voll = unsafe { fenster::vollbild_auf_figur_monitor() };
+            if voll == zustand {
+                zaehler = 0;
+                continue;
+            }
+            zaehler += 1;
+            if zaehler < 2 {
+                continue;
+            }
+            zustand = voll;
+            zaehler = 0;
+            if let Some(w) = h.get_webview_window("begleiter") {
+                if voll && w.is_visible().unwrap_or(false) {
+                    let _ = w.hide();
+                    versteckt = true;
+                    let _ = h.emit_to("begleiter", "figur-vollbild", true);
+                } else if !voll && versteckt {
+                    versteckt = false;
+                    let _ = w.show();
+                    let _ = h.emit_to("begleiter", "figur-vollbild", false);
+                }
+            }
+        }
+    });
+}
 
 // ---------- Desktop-Figur: aktives Fenster (zum Draufsetzen, Idee nach Capri) ----------
 #[cfg(windows)]
@@ -35,7 +91,12 @@ mod fenster {
         pub fn IsWindowVisible(hwnd: isize) -> i32;
         pub fn GetWindowLongW(hwnd: isize, index: i32) -> i32;
         pub fn GetWindowTextW(hwnd: isize, text: *mut u16, max: i32) -> i32;
+        pub fn FindWindowW(klasse: *const u16, titel: *const u16) -> isize;
+        pub fn MonitorFromWindow(hwnd: isize, flags: u32) -> isize;
+        pub fn GetMonitorInfoW(monitor: isize, info: *mut MonitorInfo) -> i32;
     }
+    #[repr(C)]
+    pub struct MonitorInfo { pub groesse: u32, pub monitor: Rect, pub arbeit: Rect, pub flags: u32 }
     #[link(name = "dwmapi")]
     extern "system" {
         pub fn DwmGetWindowAttribute(hwnd: isize, attr: u32, wert: *mut core::ffi::c_void, groesse: u32) -> i32;
@@ -50,6 +111,25 @@ mod fenster {
         let mut name = [0u16; 64];
         let n = GetClassNameW(h, name.as_mut_ptr(), 64).max(0) as usize;
         String::from_utf16_lossy(&name[..n])
+    }
+    /// Füllt das Vordergrund-Fenster den ganzen Monitor der Figur (Video/Spiel im Vollbild)? Desktop/Taskleiste zählen
+    /// nicht (der Desktop ist auch bildschirmgroß), maximierte Fenster lassen die Taskleiste frei und zählen damit nicht.
+    pub unsafe fn vollbild_auf_figur_monitor() -> bool {
+        let titel: Vec<u16> = "AIRIS-Figur\0".encode_utf16().collect();
+        let figur = FindWindowW(std::ptr::null(), titel.as_ptr());
+        let vorn = GetForegroundWindow();
+        if figur == 0 || vorn == 0 || vorn == figur || KEINE.contains(&klasse(vorn).as_str()) {
+            return false;
+        }
+        let leer = Rect { left: 0, top: 0, right: 0, bottom: 0 };
+        let mut mi = MonitorInfo { groesse: std::mem::size_of::<MonitorInfo>() as u32, monitor: leer, arbeit: Rect { left: 0, top: 0, right: 0, bottom: 0 }, flags: 0 };
+        if GetMonitorInfoW(MonitorFromWindow(figur, 2), &mut mi) == 0 {
+            return false;
+        }
+        match rechteck(vorn) {
+            Some(r) => r.left <= mi.monitor.left + 2 && r.top <= mi.monitor.top + 2 && r.right >= mi.monitor.right - 2 && r.bottom >= mi.monitor.bottom - 2,
+            None => false,
+        }
     }
     /// Sichtbares Rechteck (ohne die unsichtbaren Ränder von Windows 10/11), sonst GetWindowRect
     pub unsafe fn rechteck(h: isize) -> Option<Rect> {
@@ -269,8 +349,9 @@ fn main() {
     }
 
     let app = builder
-        .invoke_handler(tauri::generate_handler![aktives_fenster, fenster_stapel])
+        .invoke_handler(tauri::generate_handler![aktives_fenster, fenster_stapel, vollbild_ruecksicht])
         .setup(move |app| {
+            app.manage(VollbildWache { an: AtomicBool::new(false) });
             let res: PathBuf = normaler_pfad(app.path().resource_dir()?);
             let data: PathBuf = normaler_pfad(app.path().app_data_dir()?);
             fs::create_dir_all(&data).ok();
@@ -399,6 +480,8 @@ fn main() {
                 if let Some(figur) = app.get_webview_window("begleiter") {
                     mikrofon_freigeben(&figur, eigene_seite.clone());
                 }
+                #[cfg(windows)]
+                vollbild_wache(app.handle().clone());
             }
             Ok(())
         })

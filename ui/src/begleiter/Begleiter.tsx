@@ -77,7 +77,7 @@ export function Begleiter() {
     dialogId: '', ergebnisId: '', nachschlagen: '', oeffnen: null as { id: string; ziel: string } | null, nachSprechen: null as (() => void) | null, sprachGestartet: false,
     kommentar: null as { zeit: number; anlass: string } | null, letzteEingabe: '', laeuft: false, laufStopp: false, pruefe: false,
     // Desktop (Paket 6): zuletzt gesehener Arbeitsbereich, Vollbild-Rücksicht
-    bereich: null as { x: number; y: number; b: number; h: number } | null, rueckzug: { aktiv: false, zaehler: 0 }, naechsterLauf: Date.now() + 20_000, zurArbeit: false });
+    bereich: null as { x: number; y: number; b: number; h: number } | null, rueckzug: { aktiv: false, zaehler: 0 }, rustVollbild: false, naechsterLauf: Date.now() + 20_000, zurArbeit: false });
   r.current.player = player;
   const groesse = conf.groesse ?? 1;
 
@@ -442,8 +442,10 @@ export function Begleiter() {
       const geaendert = bereichGeaendert(r.current.bereich, arbeit);
       r.current.bereich = arbeit;
       if ((geaendert || ausserhalb(pos, gr, arbeit)) && !beschaeftigt && !r.current.rueckzug.aktiv) { r.current.sitzt = false; await landen(!geaendert); return; }
-      // Vollbild (Video, Spiel) auf ihrem Monitor: Platz machen – ausblenden, danach wieder auftauchen
-      if (conf.vollbildAusblenden !== false) {
+      // Vollbild (Video, Spiel) auf ihrem Monitor: Platz machen – ausblenden, danach wieder auftauchen.
+      // Windows: das macht die Rust-Wache (Ereignis figur-vollbild) – versteckte Seiten drosseln ihre Timer.
+      if (r.current.rustVollbild) { if (r.current.rueckzug.aktiv) return; }
+      else if (conf.vollbildAusblenden !== false) {
         const z = rueckzugSchritt(r.current.rueckzug, istVollbild(roh, arbeit.voll));
         const vorher = r.current.rueckzug.aktiv;
         r.current.rueckzug = z;
@@ -490,6 +492,27 @@ export function Begleiter() {
     }
     return () => clearInterval(t);
   }, [conf.an, conf.vollbildAusblenden, conf.modell, groesse, landen, sende]);
+
+  // Vollbild-Rücksicht in Rust (Windows): an/aus melden und auf die Wache hören. Rust versteckt/zeigt das Fenster selbst.
+  useEffect(() => {
+    const an = !!conf.an && conf.vollbildAusblenden !== false;
+    let aus: (() => void) | undefined, weg = false;
+    void (async () => {
+      try { r.current.rustVollbild = (await T?.core?.invoke('vollbild_ruecksicht', { an })) === true; } catch { r.current.rustVollbild = false; }
+      if (!r.current.rustVollbild || !T?.event?.listen) return;
+      const f = await T.event.listen('figur-vollbild', (e: { payload: boolean }) => {
+        const voll = e.payload === true;
+        r.current.rueckzug = { aktiv: voll, zaehler: 0 };
+        sende('DESKTOP_WINDOW_CHANGED', { sitztAuf: false });
+        if (voll) { r.current.sitzt = false; r.current.perchRoh = null; return; }
+        if (!r.current.sichtbar) return;                                  // Figur inzwischen ausgeschaltet
+        if ((conf.modell ?? 'cyber') === 'cyber') setAuftritt({ richtung: 1, nr: Date.now() });
+        void fenster?.show().then(() => landen(true));                  // Rust zeigt sie schon; nach „Einstellung aus“ zeigt sie sich selbst
+      });
+      if (weg) f(); else aus = f;
+    })();
+    return () => { weg = true; aus?.(); };
+  }, [conf.an, conf.vollbildAusblenden, conf.modell, landen, sende]);
 
   // Frei herumlaufen: unten am Bildschirm, aufs aktive Fenster hinauf und wieder herunter – in Laufrichtung gedreht
   const laufeLos = useCallback(async (arbeitet = false) => {
