@@ -16,6 +16,30 @@ export function zerlegeName(n: string): { host: string; ns: string; name: string
   const p = pfad.split('/');
   return { host: host === 'ollama.com' ? 'registry.ollama.ai' : host, ns: p.length > 1 ? p[0] : 'library', name: p.at(-1)!, tag: tag || 'latest' };
 }
+const SICHER = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
+/** Name sicher für Dateipfade? (kein „..“, keine Schrägstriche/Sonderzeichen je Teil) */
+export function nameSicher(n: string): boolean {
+  if (typeof n !== 'string' || !n.trim()) return false;
+  const z = zerlegeName(n);
+  return [z.host, z.ns, z.name, z.tag].every((t) => SICHER.test(t) && t !== '.' && t !== '..' && !t.includes('..'));
+}
+export const digestSicher = (d: unknown): d is string => typeof d === 'string' && /^sha256:[0-9a-f]{64}$/.test(d);
+
+/**
+ * Anfrage erlaubt? Schutz gegen fremde Webseiten (CSRF) und DNS-Rebinding: Host muss localhost/127.0.0.1 sein, ein
+ * mitgeschickter Origin ebenfalls (oder eine App-Herkunft wie tauri://). Programme ohne Origin (Node, Python, curl) dürfen.
+ */
+export function herkunftErlaubt(host: string | undefined, origin: string | undefined): boolean {
+  const lokal = (h: string) => /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/i.test(h);
+  if (host && !lokal(host)) return false;
+  if (!origin || origin === 'null') return true;
+  try {
+    const u = new URL(origin);
+    if (/^(tauri|app|file):$/.test(u.protocol) || u.hostname === 'tauri.localhost') return true;
+    return lokal(u.host);
+  } catch { return false; }
+}
+
 /** Anzeigename wie Ollama: „airis-rat:latest“, „huihui_ai/qwen3.5-abliterated:9b“. */
 export function anzeigeName(n: string): string {
   const z = zerlegeName(n);

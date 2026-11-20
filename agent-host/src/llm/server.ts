@@ -10,7 +10,7 @@ import {
 import {
   anthropicMitVorspann, anzeigeName, bereinigeEinstellung, chatAusOpenAI, chatZuOpenAI, details, embedEingaben, faehigkeiten,
   generateAlsChat, keepAliveSekunden, kontextFuer, modelfileFelder, modelfileText, modellInfo, nurLadenOderEntladen,
-  openaiMitVorspann, parameterText, sseZerlegen, StreamUmsetzer, type CreateAnfrage, type DienstEinstellung, type ModellDef,
+  herkunftErlaubt, openaiMitVorspann, parameterText, sseZerlegen, StreamUmsetzer, type CreateAnfrage, type DienstEinstellung, type ModellDef,
   type OllamaChat, type OllamaGenerate,
 } from './llmLogik.js';
 import { modellMasseAus } from '../kontextLogik.js';
@@ -229,6 +229,7 @@ const server = createServer(async (req, res) => {
   const pfad = url.pathname.replace(/\/+$/, '') || '/';
   const abbruch = new AbortController();
   res.on('close', () => { if (!res.writableFinished) abbruch.abort(); });
+  if (!herkunftErlaubt(req.headers.host, req.headers.origin)) return fehler(res, 403, 'Herkunft nicht erlaubt');
   try {
     if (pfad === '/' ) { res.writeHead(200, { 'content-type': 'text/plain' }); return void res.end(req.method === 'HEAD' ? undefined : 'Ollama is running'); }
     if (pfad === '/api/version') return json(res, 200, { version: VERSION });

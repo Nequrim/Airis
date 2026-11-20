@@ -8,23 +8,25 @@ import { pipeline } from 'node:stream/promises';
 import { Readable, Transform } from 'node:stream';
 import { ggufKopf } from './gguf.js';
 import {
-  anzeigeName, MEDIEN, modellDefAus, zerlegeName, type CreateAnfrage, type Manifest, type ModellDef, type Schicht,
+  anzeigeName, digestSicher, MEDIEN, modellDefAus, nameSicher, zerlegeName, type CreateAnfrage, type Manifest, type ModellDef, type Schicht,
 } from './llmLogik.js';
 
 export class Ablage {
   constructor(public wurzel: string) {}
 
-  blobPfad = (digest: string) => join(this.wurzel, 'blobs', digest.replace(':', '-'));
-  blobDa = (digest: string) => existsSync(this.blobPfad(digest));
+  blobPfad = (digest: string) => { if (!digestSicher(digest)) throw Object.assign(new Error('Ungültiger Digest'), { status: 400 }); return join(this.wurzel, 'blobs', digest.replace(':', '-')); };
+  blobDa = (digest: string) => digestSicher(digest) && existsSync(this.blobPfad(digest));
   text = (digest: string): string | null => { try { const p = this.blobPfad(digest); return statSync(p).size > 4_000_000 ? null : readFileSync(p, 'utf8'); } catch { return null; } };
 
   private pfade(name: string): string[] {
+    if (!nameSicher(name)) throw Object.assign(new Error(`Ungültiger Modellname: ${String(name).slice(0, 80)}`), { status: 400 });
     const z = zerlegeName(name);
     const host2 = z.host === 'registry.ollama.ai' ? 'ollama.com' : z.host;
     return [join(this.wurzel, 'manifests-v2', host2, z.ns, z.name, z.tag), join(this.wurzel, 'manifests', z.host, z.ns, z.name, z.tag)];
   }
 
   manifest(name: string): { m: Manifest; pfad: string; zeit: Date } | null {
+    if (!nameSicher(name)) return null;
     for (const p of this.pfade(name)) {
       try { return { m: JSON.parse(readFileSync(p, 'utf8')), pfad: p, zeit: statSync(p).mtime }; } catch { /* nächster Ort */ }
     }
@@ -113,13 +115,11 @@ export class Ablage {
         config = basis.m.config;
       } else if (/^sha256:/.test(a.from) && this.blobDa(a.from)) {
         schichten = [{ mediaType: MEDIEN.modell, digest: a.from, size: statSync(this.blobPfad(a.from)).size }];
-      } else if (existsSync(a.from)) {
-        throw new Error(`FROM mit Dateipfad (${a.from}) bitte zuerst als Blob hochladen (/api/blobs).`);
-      } else throw new Error(`Modell „${a.from}“ nicht gefunden`);
+      } else throw new Error(`Modell „${a.from}“ nicht gefunden (Dateipfade bitte zuerst als Blob hochladen: /api/blobs)`);
     }
     // files: { "model.gguf": "sha256:…", "mmproj.gguf": "sha256:…" }
     for (const [datei, digest] of Object.entries(a.files ?? {})) {
-      if (!this.blobDa(digest)) throw new Error(`Blob ${digest} fehlt – zuerst hochladen`);
+      if (!digestSicher(digest) || !this.blobDa(digest)) throw new Error(`Blob ${String(digest).slice(0, 80)} fehlt – zuerst hochladen`);
       const typ = /mmproj|projector/i.test(datei) ? MEDIEN.projektor : MEDIEN.modell;
       schichten = schichten.filter((l) => l.mediaType !== typ);
       schichten.push({ mediaType: typ, digest, size: statSync(this.blobPfad(digest)).size });
@@ -127,7 +127,7 @@ export class Ablage {
     const adapter = [...Object.values(a.adapters ?? {}), ...(a.adapterDatei && /^sha256:/.test(a.adapterDatei) ? [a.adapterDatei] : [])];
     if (adapter.length) {
       schichten = schichten.filter((l) => l.mediaType !== MEDIEN.adapter);
-      for (const d of adapter) { if (!this.blobDa(d)) throw new Error(`Adapter ${d} fehlt`); schichten.push({ mediaType: MEDIEN.adapter, digest: d, size: statSync(this.blobPfad(d)).size }); }
+      for (const d of adapter) { if (!digestSicher(d) || !this.blobDa(d)) throw new Error(`Adapter ${String(d).slice(0, 80)} fehlt`); schichten.push({ mediaType: MEDIEN.adapter, digest: d, size: statSync(this.blobPfad(d)).size }); }
     }
     if (!schichten.some((l) => l.mediaType === MEDIEN.modell)) throw new Error('Kein Modell angegeben (from oder files)');
     const ersetze = (typ: string, s: Schicht | null) => { schichten = schichten.filter((l) => l.mediaType !== typ); if (s) schichten.push(s); };
@@ -200,6 +200,7 @@ export class Ablage {
       m = JSON.parse(roh.text);
     }
     const manifest = m as Manifest;
+    if (![manifest.config, ...(manifest.layers ?? [])].every((l) => l && digestSicher(l.digest))) throw new Error('Registry lieferte ein ungültiges Manifest');
     for (const l of [manifest.config, ...manifest.layers]) {
       if (this.blobDa(l.digest)) { melde({ status: `pulling ${l.digest.slice(7, 19)}`, digest: l.digest, total: l.size, completed: l.size }); continue; }
       const r = await fetch(`${basis}/blobs/${l.digest}`, { signal, redirect: 'follow' });

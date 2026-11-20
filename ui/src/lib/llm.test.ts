@@ -224,3 +224,24 @@ describe('GGUF-Kopf lesen', () => {
     expect(kv['tokenizer.ggml.tokens']).toEqual({ laenge: 100 });
   });
 });
+
+describe('Sicherheit', () => {
+  it('Modellnamen und Digests ohne Pfad-Ausbruch', async () => {
+    const { nameSicher, digestSicher } = await import('../../../agent-host/src/llm/llmLogik');
+    expect(nameSicher('airis-rat')).toBe(true);
+    expect(nameSicher('huihui_ai/qwen3.5-abliterated:9b')).toBe(true);
+    expect(nameSicher('../../etc/passwd')).toBe(false);
+    expect(nameSicher('a/../../b:latest')).toBe(false);
+    expect(nameSicher('x:..')).toBe(false);
+    expect(digestSicher(`sha256:${'a'.repeat(64)}`)).toBe(true);
+    expect(digestSicher('sha256:../../x')).toBe(false);
+  });
+  it('nur lokale Herkunft (gegen fremde Webseiten und DNS-Rebinding)', async () => {
+    const { herkunftErlaubt } = await import('../../../agent-host/src/llm/llmLogik');
+    expect(herkunftErlaubt('127.0.0.1:11434', undefined)).toBe(true);
+    expect(herkunftErlaubt('localhost:11434', 'http://localhost:47317')).toBe(true);
+    expect(herkunftErlaubt('127.0.0.1:11434', 'tauri://localhost')).toBe(true);
+    expect(herkunftErlaubt('127.0.0.1:11434', 'https://boese.example')).toBe(false);
+    expect(herkunftErlaubt('boese.example:11434', undefined)).toBe(false);
+  });
+});
