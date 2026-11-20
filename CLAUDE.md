@@ -24,7 +24,7 @@ Lokaler KI-Arbeitsplatz (Tauri-Desktop-App) mit Ollama-Modellen. Zielplattform i
 cd agent-host && npm ci && npx tsc --noEmit -p .
 cd ui && npm ci && npx tsc --noEmit -p . && npx vitest run
 ```
-Stand 20.11.2026 (0.18.1 + 0.19 Paket 1–7 + 3D-Modell, Windows-PC): beide Typprüfungen grün, 550/550 vitest grün. Davor 19.11.2026 (0.18.1, Mac): beide Typprüfungen grün, 469/469 vitest grün; davor (0.17.0 + Nachtrag Figur-Netz, Windows-PC): 435/435 vitest grün, stream: 38/38 cargo test grün.
+Stand 20.11.2026 (0.18.2 + 0.19 Paket 1–7 + 3D-Modell + Linux-Rückfall, Windows-PC): beide Typprüfungen grün, 552/552 vitest grün, `cargo check` grün. Davor 19.11.2026 (0.18.1, Mac): beide Typprüfungen grün, 469/469 vitest grün; davor (0.17.0 + Nachtrag Figur-Netz, Windows-PC): 435/435 vitest grün, stream: 38/38 cargo test grün.
 - Agent-Benchmark mit/ohne Harness: `cd agent-host && npx tsx ../bench/harness.mts --models=qwen3.5 --runs=3 [--tasks=h]` (braucht `AIRIS_CLAUDE_EXE` mit kurzem Pfad, z. B. `~/airis-target/claude-dev/claude.exe`).
 - Updates: `update.ts` + `updateLogik.ts` wählen das neueste Release MIT Paket + `.sig` für das System (laufende Builds blockieren nicht).
 Für die App: `cd ui && npx vite build`, dann das Backend `cd agent-host && npx tsx src/server.ts` (die UI kommt aus `ui/dist`).

@@ -416,3 +416,19 @@ Vorher konnten der Chat und der Code-Agent `fenster_liste` und `bildschirmfoto` 
   - Stufe „sehen“ über die Figur mit deinem echten Bildschirm. Ich habe bewusst nicht auf deinen Bildschirm geschaut; das prüfst du, wenn du es einschaltest.
   - Linux/X11-Weg (xdotool); unter Wayland gibt es absichtlich keine Abfrage des aktiven Fensters.
   - das Auge im echten Figurenfenster.
+
+## Auf 0.18.2 umgestellt + Linux-Rückfall ✅
+
+- **Basis jetzt 0.18.2** (Mikrofon unter Linux). Die 9 Commits sind ohne Konflikt übernommen. `main.rs` enthält beides: die Mikrofon-Freigabe und `allow-primary-monitor`. `cargo check` grün.
+- **Linux-Rückfall:**
+  - Seit 0.18.2 hört „Hey AIRIS“ auch unter Pop!_OS. Unterbrechen, Lippen, Verhalten, Gedächtnis und 3D/2D gelten dort also auch.
+  - **Problem:** Die Fenster-Funktionen gehen unter Wayland (COSMIC) nicht. Programme dürfen dort das aktive Fenster nicht abfragen, und `aktives_fenster` (Rust) gibt es nur unter Windows.
+  - `desktopFaehigkeiten()` (`bildschirmLogik.ts`, rein) prüft:
+    - Windows: alles.
+    - Linux/X11 mit xdotool: aktives Fenster und Hinschauen.
+    - Wayland: nichts davon, mit Begründung.
+  - `wirksameStufe()`: Die Figur nutzt nie mehr, als das System kann.
+  - **Hinschauen** ist unter Wayland aus, weil ohne aktives Fenster private Fenster nicht erkennbar wären (es wäre der ganze Bildschirm). Ist es gewählt, sagt sie das ehrlich: „Auf diesem System kann ich nicht sicher hinschauen …“.
+  - **Einstellungen → Desktop-Figur:** Nicht mögliche Stufen und „Bei Vollbild Platz machen (nur Windows)“ sind ausgegraut, mit Begründung.
+- **Tests:** +2 (Fähigkeiten je Plattform/Sitzung, wirksame Stufe). Gesamt 552/552; beide Typprüfungen grün.
+- **Nicht getestet:** auf dem Pop!_OS-Rechner selbst.

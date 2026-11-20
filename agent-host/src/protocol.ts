@@ -41,6 +41,8 @@ export interface Alles18Stand { laeuft: boolean; schritt: number; schritte: numb
 export type { LoraInfo } from './lorasLogik.js';
 export type { Fakt, FaktArt } from './gedaechtnisLogik.js';
 export type { Lektion } from './lektionenLogik.js';
+export type { DesktopFaehigkeiten } from './bildschirmLogik.js';
+import type { DesktopFaehigkeiten } from './bildschirmLogik.js';
 import type { Fakt } from './gedaechtnisLogik.js';
 import type { Lektion } from './lektionenLogik.js';
 export type { OffloadArt, VerbundEinstellung, BenchErgebnis, BenchKonfig, Entscheidung, KartenPlan } from './gpuVerbundLogik.js';
@@ -140,6 +142,8 @@ export type ClientMsg =
   | { type: 'figurKorrektur'; eingabe: string; korrektur?: string }
   /** Kurzzeitgedächtnis der Figur (Gesprächsverlauf) leeren */
   | { type: 'figurGespraechVergessen' }
+  /** Was kann die Figur auf diesem System (Fenster, Vollbild, Hinschauen)? */
+  | { type: 'desktopFaehigkeiten' }
   | { type: 'bilderListe' }
   | { type: 'bildSerie'; prompt: string; anzahl: number; breite: number; hoehe: number; schritte?: number; seed?: number; startbild?: string; staerke?: number; team?: 'schnell' | 'team' | 'beste'; anime?: boolean; aufwand?: Aufwand; herkunft?: string; auftragId?: string; lightning?: boolean; bearbeiten?: string }
   | { type: 'bildLoeschen'; datei: string }
@@ -310,6 +314,7 @@ export type ServerMsg =
   | { type: 'chatKarte'; id: string; karte: ChatKarte }
   | { type: 'gedaechtnis'; fakten: Fakt[] }
   | { type: 'lektionen'; liste: Lektion[] }
+  | { type: 'desktopFaehigkeiten'; faehig: DesktopFaehigkeiten }
   | { type: 'chatEnde'; id: string; nachricht?: ChatNachricht; fehler?: string }
   | { type: 'bilder'; bilder: GalerieBild[] }
   | { type: 'artefakte'; liste: Artefakt[] }

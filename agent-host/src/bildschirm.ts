@@ -6,7 +6,7 @@ import { readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { BILDSCHIRMFOTO_LINUX, powershell, programmDa, shell } from './pc.js';
-import type { FensterInfo } from './bildschirmLogik.js';
+import { desktopFaehigkeiten, type DesktopFaehigkeiten, type FensterInfo } from './bildschirmLogik.js';
 
 const WIN = process.platform === 'win32';
 /** So heißt das Fenster der Figur – wer ihr in der Sprechblase schreibt, hat SIE vorn, nicht sein Programm. */
@@ -77,4 +77,11 @@ $g2.InterpolationMode=[System.Drawing.Drawing2D.InterpolationMode]::HighQualityB
     }
     return readFileSync(ziel).toString('base64');
   } catch { return null; } finally { rmSync(ziel, { force: true }); }
+}
+
+let faehig: Promise<DesktopFaehigkeiten> | null = null;
+/** Was geht hier? (einmal ermittelt; xdotool wird nur unter Linux gesucht) */
+export function faehigkeiten(): Promise<DesktopFaehigkeiten> {
+  faehig ??= (async () => desktopFaehigkeiten({ plattform: process.platform, sitzung: process.env.XDG_SESSION_TYPE, wayland: process.env.WAYLAND_DISPLAY, xdotool: process.platform === 'linux' ? await programmDa('xdotool') : false }))();
+  return faehig;
 }

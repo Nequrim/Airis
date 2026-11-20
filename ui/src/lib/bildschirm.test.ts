@@ -1,6 +1,6 @@
 // 0.19 Paket 7: Bildschirm-Wahrnehmung (opt-in) – Privates erkennen, Seh-Bitten, Prompt-Zeile, Fenster-Bestätigung.
 import { describe, expect, it } from 'vitest';
-import { appName, fehlerImTitel, fensterPasst, fensterZeile, sehAuftrag, sehFrage, titelSauber, vertraulich } from '../../../agent-host/src/bildschirmLogik';
+import { appName, desktopFaehigkeiten, fehlerImTitel, fensterPasst, wirksameStufe, fensterZeile, sehAuftrag, sehFrage, titelSauber, vertraulich } from '../../../agent-host/src/bildschirmLogik';
 
 describe('Privatsphäre', () => {
   it('private Fenster erkennt sie (Passwort-Manager, Banking, Inkognito) – normale nicht', () => {
@@ -59,5 +59,29 @@ describe('Kleinigkeiten', () => {
     expect(fensterPasst({ titel: 'Rechner', prozess: 'CalculatorApp' }, 'Rechner')).toBe(true);
     expect(fensterPasst({ titel: 'Dokument1 – Word', prozess: 'WINWORD' }, 'Spotify')).toBe(false);
     expect(fensterPasst(null, 'Spotify')).toBe(false);
+  });
+});
+
+describe('Linux-Rückfall (0.19 auf 0.18.2)', () => {
+  it('Windows kann alles; Linux/Wayland (Pop!_OS/COSMIC) nichts davon – mit Begründung; X11 + xdotool nur das aktive Fenster', () => {
+    expect(desktopFaehigkeiten({ plattform: 'win32', xdotool: false })).toEqual({ aktivesFenster: true, sehen: true, vollbild: true, draufsitzen: true });
+    const cosmic = desktopFaehigkeiten({ plattform: 'linux', sitzung: 'wayland', wayland: 'wayland-1', xdotool: true });
+    expect(cosmic).toMatchObject({ aktivesFenster: false, sehen: false, vollbild: false, draufsitzen: false });
+    expect(cosmic.grund).toMatch(/Wayland/);
+    expect(desktopFaehigkeiten({ plattform: 'linux', wayland: 'wayland-0', xdotool: true }).sehen).toBe(false);   // ohne XDG_SESSION_TYPE
+    expect(desktopFaehigkeiten({ plattform: 'linux', sitzung: 'x11', xdotool: true })).toMatchObject({ aktivesFenster: true, sehen: true, vollbild: false, draufsitzen: false });
+    expect(desktopFaehigkeiten({ plattform: 'linux', sitzung: 'x11', xdotool: false }).grund).toMatch(/xdotool/);
+    expect(desktopFaehigkeiten({ plattform: 'darwin', xdotool: false }).sehen).toBe(false);
+  });
+
+  it('wirksame Stufe: nie mehr, als das System kann (Wayland: alles aus)', () => {
+    const win = desktopFaehigkeiten({ plattform: 'win32', xdotool: false });
+    const wayland = desktopFaehigkeiten({ plattform: 'linux', sitzung: 'wayland', xdotool: false });
+    const x11 = desktopFaehigkeiten({ plattform: 'linux', sitzung: 'x11', xdotool: true });
+    expect(wirksameStufe('sehen', win)).toBe('sehen');
+    expect(wirksameStufe('sehen', wayland)).toBe('aus');
+    expect(wirksameStufe('fenster', wayland)).toBe('aus');
+    expect(wirksameStufe('sehen', x11)).toBe('sehen');
+    expect(wirksameStufe('aus', win)).toBe('aus');
   });
 });

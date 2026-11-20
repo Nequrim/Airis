@@ -8,8 +8,8 @@ import { automatischMerken, fakten, merke, vergiss } from './gedaechtnis.js';
 import { gedaechtnisBlock, merkBefehl, nameAus } from './gedaechtnisLogik.js';
 import { lektionen, lektionenAendern } from './lektionen.js';
 import { einstellungen } from './einstellungen.js';
-import { fensterBild, fensterInfo } from './bildschirm.js';
-import { fensterPasst, fensterZeile, sehAuftrag, sehFrage, vertraulich, type BildschirmStufe } from './bildschirmLogik.js';
+import { faehigkeiten, fensterBild, fensterInfo } from './bildschirm.js';
+import { fensterPasst, fensterZeile, sehAuftrag, sehFrage, vertraulich, wirksameStufe, type BildschirmStufe } from './bildschirmLogik.js';
 import { direktAuslassen, lektionenBlock, oeffnenBeleg, lektionenFuer, missverstanden, oeffnenErfolg, oeffnenFehlschlag } from './lektionenLogik.js';
 
 /** Ihr eigenes Modell; Grundlage: das kleinste, das im Test natürlich Deutsch sprach und richtig entschied. */
@@ -75,7 +75,9 @@ export function figurSystemMitWissen(eingabe: string, jetzt = new Date(), bildsc
 }
 
 /** Stufe der Bildschirm-Wahrnehmung (Einstellungen → Desktop-Figur; Standard aus). */
-export const bildschirmStufe = (): BildschirmStufe => einstellungen().begleiter?.bildschirm ?? 'aus';
+export const gewaehlteStufe = (): BildschirmStufe => einstellungen().begleiter?.bildschirm ?? 'aus';
+/** Wirksame Stufe: höchstens, was das System kann (Linux/Wayland: aus – private Fenster wären nicht erkennbar). */
+export const bildschirmStufe = async (): Promise<BildschirmStufe> => wirksameStufe(gewaehlteStufe(), await faehigkeiten());
 
 /** Bild ansehen: ihr eigenes Modell (kann sehen), ohne JSON, kurz. null bei Fehler. */
 async function sieh(auftrag: string, bild: string): Promise<string | null> {
@@ -107,7 +109,7 @@ export async function figurAntworten(eingabe: string): Promise<FigurAntwort & { 
   }
   automatischMerken(eingabe, 'figur');
   // Bildschirm (Paket 7, opt-in): nur jetzt, beim Ansprechen, abgefragt – nie im Takt
-  const stufe = bildschirmStufe();
+  const stufe = await bildschirmStufe();
   const info = stufe !== 'aus' ? await fensterInfo() : null;
   if (sehFrage(eingabe)) {
     const kurz = (sagen: string, geschaut = false, geste: FigurAntwort['geste'] = 'kopfneigen') => {
@@ -115,7 +117,11 @@ export async function figurAntworten(eingabe: string): Promise<FigurAntwort & { 
       while (verlauf.length > VERLAUF_MAX) verlauf.shift();
       return { sagen, art: 'reden' as const, ziel: '', programm: '', gefuehl: 'nachdenken' as const, geste, modell: geschaut, ms: Date.now() - t, ...(geschaut ? { geschaut } : {}) };
     };
-    if (stufe !== 'sehen') return kurz('Dafür müsstest du mir erst erlauben hinzuschauen – in den Einstellungen bei der Desktop-Figur.', false, 'schulterzucken');
+    if (stufe !== 'sehen') {
+      // gewählt, aber das System kann es nicht (Linux/Wayland) – ehrlich sagen statt den ganzen Bildschirm zu knipsen
+      if (gewaehlteStufe() === 'sehen') return kurz('Auf diesem System kann ich nicht sicher hinschauen – ich würde private Fenster nicht erkennen.', false, 'schulterzucken');
+      return kurz('Dafür müsstest du mir erst erlauben hinzuschauen – in den Einstellungen bei der Desktop-Figur.', false, 'schulterzucken');
+    }
     if (vertraulich(info)) return kurz('Das sieht privat aus – da schau ich lieber nicht hin.', false, 'kopfschuetteln');
     const bild = await fensterBild();
     const gesehen = bild ? await sieh(sehAuftrag(eingabe, info), bild) : null;
@@ -154,7 +160,7 @@ export async function figurOeffnenMitLernen(programm: string, starten: (name: st
   const beleg = oeffnenBeleg(r.ok, r.text);
   if (beleg) lektionenAendern((l) => (beleg === 'erfolg' ? oeffnenErfolg(l, programm) : oeffnenFehlschlag(l, programm, Date.now())));
   // Wirklich offen? Mit Bildschirm-Wahrnehmung prüft sie, ob ein passendes Fenster nach vorn kam (bis 3 s, ohne Bild)
-  if (beleg === 'erfolg' && bildschirmStufe() !== 'aus') {
+  if (beleg === 'erfolg' && (await bildschirmStufe()) !== 'aus') {
     for (let i = 0; i < 3; i++) {
       await new Promise((res) => setTimeout(res, 1000));
       if (fensterPasst(await fensterInfo(), programm)) return { ok: true, text: `${r.text} – Fenster ist vorn.`, bestaetigt: true };

@@ -72,3 +72,28 @@ export function fensterPasst(i: FensterInfo | null, programm: string): boolean {
   const hay = `${i.titel} ${i.prozess} ${appName(i.prozess)}`.toLowerCase();
   return woerter.some((w) => hay.includes(w));
 }
+
+// ---------- Was geht auf diesem System? (0.19, Linux-Rückfall) ----------
+/**
+ * Fenster-Funktionen der Figur je Plattform. Windows: alles (user32). Linux: das aktive Fenster nur unter X11 mit
+ * xdotool – unter Wayland (Pop!_OS/COSMIC) gibt es absichtlich keine Abfrage. Ohne aktives Fenster kann sie private
+ * Fenster nicht erkennen, darum gibt es dann auch kein „Hinschauen“ (es wäre der ganze Bildschirm). Draufsitzen,
+ * Vollbild-Rücksicht und „Fenster unter ihr“ nutzen Win32 (Rust) und gibt es nur unter Windows.
+ */
+export interface DesktopFaehigkeiten { aktivesFenster: boolean; sehen: boolean; vollbild: boolean; draufsitzen: boolean; grund?: string }
+export function desktopFaehigkeiten(o: { plattform: string; sitzung?: string; wayland?: string; xdotool: boolean }): DesktopFaehigkeiten {
+  if (o.plattform === 'win32') return { aktivesFenster: true, sehen: true, vollbild: true, draufsitzen: true };
+  const istWayland = o.sitzung?.toLowerCase() === 'wayland' || (!!o.wayland && o.sitzung?.toLowerCase() !== 'x11');
+  if (o.plattform === 'linux' && !istWayland && o.xdotool) return { aktivesFenster: true, sehen: true, vollbild: false, draufsitzen: false, grund: 'Linux (X11): Draufsitzen und Vollbild-Rücksicht gibt es nur unter Windows.' };
+  const grund = o.plattform === 'linux'
+    ? istWayland ? 'Unter Wayland (z. B. Pop!_OS/COSMIC) dürfen Programme das aktive Fenster nicht abfragen – ohne das kann AIRIS private Fenster nicht erkennen und schaut darum nicht hin.' : 'Unter Linux (X11) fehlt xdotool – damit sieht AIRIS das aktive Fenster.'
+    : 'Auf diesem System gibt es die Fenster-Funktionen noch nicht.';
+  return { aktivesFenster: false, sehen: false, vollbild: false, draufsitzen: false, grund };
+}
+
+/** Stufe, die wirklich gilt: höchstens das, was das System kann. */
+export function wirksameStufe(stufe: BildschirmStufe, f: DesktopFaehigkeiten): BildschirmStufe {
+  if (stufe === 'sehen' && !f.sehen) return f.aktivesFenster ? 'fenster' : 'aus';
+  if (stufe === 'fenster' && !f.aktivesFenster) return 'aus';
+  return stufe;
+}

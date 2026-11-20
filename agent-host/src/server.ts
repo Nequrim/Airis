@@ -10,6 +10,7 @@ import { tmpdir } from 'node:os';
 import { hoeren, hoerenVorwaermen } from './hoeren.js';
 import { figurAntworten, figurEntladen, figurErgebnis, figurGespraechVergessen, figurKorrektur, figurOeffnenMitLernen, figurVorwaermen } from './figurDialog.js';
 import { lektionen, lektionVergessen } from './lektionen.js';
+import { faehigkeiten } from './bildschirm.js';
 import { execFile } from 'node:child_process';
 import { basename } from 'node:path';
 import { chatListe, chatVerlauf, chatSenden, chatStopp, chatUmbenennen, chatLoeschen } from './chat.js';
@@ -437,6 +438,7 @@ wss.on('connection', (ws) => {
         case 'figurKorrektur': figurKorrektur(m.eingabe, m.korrektur); return reply({ type: 'lektionen', liste: lektionen() });
         case 'figurGespraechVergessen': figurGespraechVergessen(); return;
         case 'lektionen': return reply({ type: 'lektionen', liste: lektionen() });
+        case 'desktopFaehigkeiten': void faehigkeiten().then((faehig) => reply({ type: 'desktopFaehigkeiten', faehig })); return;
         case 'lektionVergessen': lektionVergessen(m.id); return reply({ type: 'lektionen', liste: lektionen() });
         case 'figurErgebnis': void figurErgebnis(m.ziel, m.status, m.antwort).then((a) => reply({ type: 'figurAntwort', id: m.id, ...a })); return;
         case 'aufgabeStarten': try { void figurEntladen(); aufgabeStarten(m.ziel, m.quelle ?? 'sprache'); } catch (e) { reply({ type: 'aufgabeFehler', text: String((e as Error).message) }); } return;

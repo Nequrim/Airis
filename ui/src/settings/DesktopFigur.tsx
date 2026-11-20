@@ -1,7 +1,7 @@
 // Einstellungen → Desktop-Figur: AIRIS als animierter Eiswolf auf dem Desktop (Idee nach Capri, eigene Figur).
 import { useEffect, useState } from 'react';
 import { socket } from '../lib/socket';
-import type { BegleiterAktion, BegleiterEinstellung } from '../../../agent-host/src/protocol';
+import type { BegleiterAktion, BegleiterEinstellung, DesktopFaehigkeiten } from '../../../agent-host/src/protocol';
 import { WOLF_CSS, WolfFigur } from '../begleiter/WolfFigur';
 import { AirisModell, MODELL_CSS } from '../begleiter/AirisModell';
 import type { Clip } from '../begleiter/rig/rigLogik';
@@ -40,11 +40,17 @@ function EigeneBewegungen({ an }: { an: boolean }) {
 
 export function DesktopFigurBereich() {
   const [c, setC] = useState<BegleiterEinstellung>({ an: false });
+  // Was geht auf diesem System? (Linux/Wayland: keine Fenster-Funktionen – Hinweis statt stiller Wirkungslosigkeit)
+  const [faehig, setFaehig] = useState<DesktopFaehigkeiten | null>(null);
   useEffect(() => {
-    const aus = socket.on((m) => { if (m.type === 'einstellungen') setC(m.einstellungen.begleiter ?? { an: false }); });
-    socket.send({ type: 'einstellungen' });
+    const aus = socket.on((m) => {
+      if (m.type === 'einstellungen') setC(m.einstellungen.begleiter ?? { an: false });
+      else if (m.type === 'desktopFaehigkeiten') setFaehig(m.faehig);
+    });
+    socket.send({ type: 'einstellungen' }); socket.send({ type: 'desktopFaehigkeiten' });
     return aus;
   }, []);
+  const stufeMoeglich = (w: 'aus' | 'fenster' | 'sehen') => !faehig || w === 'aus' || (w === 'fenster' ? faehig.aktivesFenster : faehig.sehen);
   const setze = (e: Partial<BegleiterEinstellung>) => { setC((x) => ({ ...x, ...e })); socket.send({ type: 'begleiterSetzen', einstellung: e }); };
   const aktion = (aktion: BegleiterAktion, text?: string) => socket.send({ type: 'begleiterAktion', aktion, text });
   return (
@@ -79,11 +85,12 @@ export function DesktopFigurBereich() {
       <div className="space-y-1">
         <div className="text-sm">Bildschirm-Wahrnehmung <span className="klein">(freiwillig, Standard aus)</span></div>
         {([['aus', 'Aus – sie weiß nichts von deinem Bildschirm'], ['fenster', 'Nur das aktive Fenster: Programm und Titel (kein Bild)'], ['sehen', 'Auch hinschauen, wenn ich sie darum bitte („Schau mal“, „Was ist das für ein Fehler?“)']] as const).map(([w, t]) => (
-          <label key={w} className="flex items-center gap-2 ml-2"><input type="radio" name="bildschirm" checked={(c.bildschirm ?? 'aus') === w} onChange={() => setze({ bildschirm: w })} /> {t}</label>
+          <label key={w} className={`flex items-center gap-2 ml-2 ${stufeMoeglich(w) ? '' : 'opacity-50'}`}><input type="radio" name="bildschirm" disabled={!stufeMoeglich(w)} checked={(c.bildschirm ?? 'aus') === w} onChange={() => setze({ bildschirm: w })} /> {t}</label>
         ))}
+        {faehig?.grund && <p className="klein ml-2 text-warn">{faehig.grund}</p>}
         <p className="klein ml-2">Sie schaut nur, wenn du sie ansprichst – nie dauernd. Ein Bild zeigt nur das aktive Fenster, wird von ihrem eigenen Modell auf diesem PC ausgewertet und sofort gelöscht (ein Auge an der Figur zeigt, dass sie hingeschaut hat). Private Fenster (Passwort-Manager, Banking, Inkognito/InPrivate) schaut sie nie an.</p>
       </div>
-      <label className="flex items-center gap-2"><input type="checkbox" checked={c.vollbildAusblenden !== false} onChange={(e) => setze({ vollbildAusblenden: e.target.checked })} /> Bei Vollbild (Video, Spiel) Platz machen: ausblenden und danach wieder auftauchen</label>
+      <label className={`flex items-center gap-2 ${faehig && !faehig.vollbild ? 'opacity-50' : ''}`} title={faehig && !faehig.vollbild ? 'Gibt es nur unter Windows' : undefined}><input type="checkbox" disabled={!!faehig && !faehig.vollbild} checked={c.vollbildAusblenden !== false} onChange={(e) => setze({ vollbildAusblenden: e.target.checked })} /> Bei Vollbild (Video, Spiel) Platz machen: ausblenden und danach wieder auftauchen{faehig && !faehig.vollbild ? ' (nur Windows)' : ''}</label>
       <label className="flex items-center gap-2"><input type="checkbox" checked={!!c.durchklicken} onChange={(e) => setze({ durchklicken: e.target.checked })} /> Durchklicken (Hologramm: Mausklicks gehen durch die Figur hindurch)</label>
       <label className="flex items-center gap-2">Größe <input type="range" min={0.6} max={2} step={0.1} value={c.groesse ?? 1} onChange={(e) => setze({ groesse: Number(e.target.value) })} /> <span className="klein">{Math.round((c.groesse ?? 1) * 100)} %</span></label>
       <div className="flex flex-wrap gap-1.5">
