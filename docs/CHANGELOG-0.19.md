@@ -7,7 +7,7 @@ Arbeitsweise: Paket für Paket. Jedes Paket wird gebaut, getestet und berichtet,
 3. Animations-Engine
 4. Verhalten + Ereignisse ✅
 5. Gedächtnis der Figur + Lernen aus Fehlern ✅
-6. Desktop & Fenster
+6. Desktop & Fenster ✅
 7. Bildschirm-Wahrnehmung (opt-in)
 
 Stil: glatt, keine Pixel-Art (Entscheidung des Nutzers).
@@ -330,3 +330,42 @@ Die **Desktop-Figur** selbst (ihr eigenes Modell `airis-figur`) wusste nichts da
   - Einstellungsseite gerendert (alle vier Arten, Lektion mit „2× · zuletzt …“). Alle vier Lösch-Knöpfe geklickt und wirksam.
   - Testdaten danach vollständig gelöscht.
 - **Nicht getestet:** Stopp per Stimme im echten Figurenfenster. Der Weg Unterbrechung → `figurKorrektur` ist dort neu; per Socket ist er getestet, mit Mikrofon noch nicht.
+
+## Paket 6 – Desktop & Fenster ✅ (Logik getestet, ⚠️ im echten Figurenfenster noch nicht)
+
+Vorhanden waren schon: transparentes, rahmenloses Fenster, immer oben, nicht in der Taskleiste, Ziehen und Fallen, Durchklicken, Ein- und Ausblenden, auf dem aktiven Fenster sitzen und mitfahren, Herumlaufen. Abschnitt 8 des Master-Prompts verlangt dazu mehrere Monitore, Anpassung an die Auflösung, „wenn ich sie anspreche, wendet sie sich mir zu“ und „wenn ein Fenster geöffnet wird, passt sie ihre Position an“.
+
+**Fehler, die dabei auffielen:**
+- **Mehrere Monitore:**
+  - Lag das aktive Fenster auf dem *anderen* Monitor, sprang sie auf ihrem Monitor auf die Höhe dieses Fensters und stand dann in der Luft. Im Test belegt: vorher Ziel `hinauf` auf y = 228, jetzt `laufen` am Boden.
+  - Über zwei Monitore reichende Fenster zählten ganz.
+- **Ihr eigenes Fenster:** Nach Anklicken, Streicheln oder Ziehen ist die Figur selbst das „aktive Fenster“. Die Logik zum Draufsitzen und Mitfahren prüfte dann ihr eigenes Rechteck.
+
+**Neu** (`ui/src/begleiter/desktopLogik.ts`, rein):
+- **`fensterAufMonitor`:** Nur Fenster auf ihrem Monitor taugen zum Draufsetzen (mindestens 200 px auf ihrem Monitor, Oberkante im Arbeitsbereich). Bei Fenstern über zwei Monitore zählt nur ihr Teil.
+- **`istEigenesFenster`:** Ihr eigenes Fenster wird ignoriert. Wurde sie angeklickt, ändert die Prüfung in diesem Takt nichts.
+- **Vollbild-Rücksicht** (`istVollbild` und `rueckzugSchritt`):
+  - Füllt ein Video oder Spiel ihren ganzen Monitor (nicht nur maximiert), blendet sie sich aus und taucht danach mit dem Auftritt-Effekt wieder auf.
+  - Entprellt: Erst nach 2 Messungen in Folge (ca. 1,8 s) schaltet sie um, damit Alt-Tab oder ein kurzer Ladebildschirm sie nicht flackern lassen.
+  - Ausgeblendet zeichnet sie nichts, weil der Browser das Zeichnen in versteckten Fenstern anhält. So kostet sie beim Spielen keine GPU.
+  - Einstellung „Bei Vollbild … Platz machen“, Standard an.
+- **Auflösung, Skalierung, Taskleiste** (`bereichGeaendert`): Ändert sich der Arbeitsbereich, landet sie neu.
+- **Monitor abgesteckt** (`ausserhalb`, Rückfall auf `primaryMonitor`): Sie wird auf den Hauptmonitor zurückgeholt. Dafür gibt es die neue Tauri-Berechtigung `core:window:allow-primary-monitor`, geprüft gegen die festgelegte Tauri-Version 2.12.5.
+- **Zuwenden beim Ansprechen:** „Hey AIRIS“ hält einen laufenden Spaziergang an. In 3D dreht sie sich damit wieder nach vorn, zum Nutzer. Mitten im Sprung angehalten, landet sie sauber.
+- **Fenster geöffnet:** Hat sie ein Programm erfolgreich geöffnet, geht sie nach 1,8 s zum neuen Fenster und setzt sich darauf.
+- Die Desktop-Prüfung (alle 0,9 s) überspringt einen Takt, solange der vorige noch läuft. So häufen sich keine parallelen Fensterbewegungen.
+
+**Getestet:**
+- **vitest:** `desktop.test.ts`, 6 Tests:
+  - Fenster auf dem eigenen Monitor bzw. über zwei Monitore
+  - der alte Fehler mit dem Nachbarmonitor (vorher/nachher)
+  - eigenes Fenster
+  - Vollbild gegen maximiert gegen anderen Monitor
+  - Entprellung
+  - Auflösungswechsel und abgesteckter Monitor
+
+  Gesamt 545/545 grün; beide Typprüfungen grün; UI-Build ok.
+- **Browser** (Test-Backend, Figurenseite): lädt ohne Fehler (3D-Modell, Engine, Knöpfe). Die neue Einstellung steht unter Desktop-Figur und ist standardmäßig an.
+- **Nicht getestet:** im echten Tauri-Figurenfenster. Fensterposition, Monitore, Vollbild und `aktives_fenster` gibt es nur dort; das braucht einen App-Build.
+  - Bekannte Grenze: Versteckte Fenster drosseln Timer. Nach langem Vollbild (> 5 min) kann es bis zu etwa einer Minute dauern, bis sie wieder auftaucht.
+- **Nicht umgesetzt:** Nach dem Ziehen auf das Fenster *unter* ihr setzen. Dafür bräuchte es einen neuen Rust-Befehl (Fenster an einem Punkt); bisher klappte das auch nicht, weil nach dem Ziehen ihr eigenes Fenster vorn ist.

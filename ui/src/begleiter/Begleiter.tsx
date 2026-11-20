@@ -19,6 +19,7 @@ import { abonniereHoeren, setzeUnterbrechen, starteZuhoeren, stoppeZuhoeren, use
 import { setzeHoerTon } from '../lib/hoerTon';
 import { IAbspielen, IChat, IGamepad, IMikro, INote, IPause, IStopp, IWeiter, IWellen, IX, IZurueck } from '../ui/icons';
 import { useVerhalten } from './verhalten/useVerhalten';
+import { ausserhalb, bereichGeaendert, fensterAufMonitor, istEigenesFenster, istVollbild, rueckzugSchritt } from './desktopLogik';
 
 /** „Hey AIRIS, stopp“ & Co. */
 const STOPP = /^(stopp?|halt|abbrechen|brich (das )?ab|hör auf|hoer auf|lass es)\b/i;
@@ -33,11 +34,13 @@ const T = (window as unknown as { __TAURI__?: any }).__TAURI__;
 const fenster: TauriWin | null = T?.window?.getCurrentWindow?.() ?? null;
 const physisch = (x: number, y: number) => new T.dpi.PhysicalPosition(Math.round(x), Math.round(y));
 const aktivesFenster = async (): Promise<[number, number, number, number] | null> => { try { return (await T?.core?.invoke('aktives_fenster')) ?? null; } catch { return null; } };
+/** Arbeitsbereich ihres Monitors (ohne Taskleiste) + der ganze Monitor (für die Vollbild-Erkennung). Steht sie auf keinem
+ *  Monitor mehr (abgesteckt), gilt der Hauptmonitor – dann holt `landen` sie dorthin zurück. */
 async function arbeitsbereich() {
-  const m = await T?.window?.currentMonitor?.();
+  const m = (await T?.window?.currentMonitor?.().catch(() => null)) ?? (await T?.window?.primaryMonitor?.().catch(() => null));
   if (!m) return null;
   const w = m.workArea ?? { position: m.position, size: { width: m.size.width, height: m.size.height - Math.round(48 * m.scaleFactor) } };
-  return { x: w.position.x, y: w.position.y, b: w.size.width, h: w.size.height };
+  return { x: w.position.x, y: w.position.y, b: w.size.width, h: w.size.height, voll: { x: m.position.x, y: m.position.y, b: m.size.width, h: m.size.height } };
 }
 
 const BREITE = 300, HOEHE = 480, FUSS = 8, PLAYER_H = 44, SPIELE_B = 430;   // logische Fenstergröße; FUSS = Abstand Pfoten → Fensterunterkante
@@ -68,7 +71,9 @@ export function Begleiter() {
   const r = useRef({ wartendeRede: null as string | null, zuletzt: Date.now(), sitzt: false, perch: null as [number, number, number, number] | null, antwort: '', sichtbar: false, blaseZeit: 0, spricht: false, player: false,
     // Dialog mit ihrem eigenen Modell: Antwort-Id, Nachschlagen, Ergebnis; „erst reden, dann handeln“
     dialogId: '', ergebnisId: '', nachschlagen: '', oeffnen: null as { id: string; ziel: string } | null, nachSprechen: null as (() => void) | null, sprachGestartet: false,
-    kommentar: null as { zeit: number; anlass: string } | null, letzteEingabe: '', laeuft: false, naechsterLauf: Date.now() + 20_000, zurArbeit: false });
+    kommentar: null as { zeit: number; anlass: string } | null, letzteEingabe: '', laeuft: false, laufStopp: false, pruefe: false,
+    // Desktop (Paket 6): zuletzt gesehener Arbeitsbereich, Vollbild-Rücksicht
+    bereich: null as { x: number; y: number; b: number; h: number } | null, rueckzug: { aktiv: false, zaehler: 0 }, naechsterLauf: Date.now() + 20_000, zurArbeit: false });
   r.current.player = player;
   const groesse = conf.groesse ?? 1;
 
@@ -100,8 +105,10 @@ export function Begleiter() {
   // ---------- Fenster: Größe, Sichtbarkeit, Landen ----------
   const landen = useCallback(async (sanft = true) => {
     if (!fenster) return;
-    const [pos, gr, arbeit, akt] = await Promise.all([fenster.outerPosition(), fenster.outerSize(), arbeitsbereich(), aktivesFenster()]);
+    const [pos, gr, arbeit, roh] = await Promise.all([fenster.outerPosition(), fenster.outerSize(), arbeitsbereich(), aktivesFenster()]);
     if (!arbeit) return;
+    // nur Fenster auf ihrem Monitor – und nie ihr eigenes (nach Ziehen/Streicheln ist sie selbst vorn)
+    const akt = istEigenesFenster(roh, pos, gr) ? null : fensterAufMonitor(roh, arbeit);
     const skala = await fenster.scaleFactor();
     const ziel = landePosition({ x: pos.x, y: pos.y, b: gr.width, h: gr.height }, akt, arbeit, (FUSS + (r.current.player ? PLAYER_H : 0)) * skala * groesse);
     r.current.sitzt = ziel.sitzt; r.current.perch = ziel.sitzt ? akt : null;
@@ -161,7 +168,7 @@ export function Begleiter() {
   useEffect(() => {
     if (!conf.an || conf.hoeren === false) { stoppeZuhoeren(); return; }
     void starteZuhoeren({
-      weckwort: () => { sende('VOICE_WAKE_WORD_DETECTED'); sagRef.current('Ja?', 6000); },
+      weckwort: () => { r.current.laufStopp = true; sende('VOICE_WAKE_WORD_DETECTED'); sagRef.current('Ja?', 6000); },
       befehl: () => {},
       // Mitten im Satz unterbrochen: geplante „danach“-Aktion verwerfen; nicken (Stopp) bzw. aufhorchen macht die Engine
       unterbrochen: (u) => {
@@ -249,7 +256,8 @@ export function Begleiter() {
         if (!o || o.id !== m.id) break;
         r.current.oeffnen = null;
         // Ergebnis geprüft: wirklich offen → Erfolg (freuen + nicken macht die Engine), sonst übernimmt der Agent
-        if (m.ok) { sende('TASK_COMPLETED', { id: o.id }); sag(offenSatz(Math.random()), 5000, true, 'freude'); }
+        // Fenster geöffnet: kurz warten, bis es vorn ist, dann hingehen und sich draufsetzen (Paket 6)
+        if (m.ok) { sende('TASK_COMPLETED', { id: o.id }); sag(offenSatz(Math.random()), 5000, true, 'freude'); window.setTimeout(() => void laufeLosRef.current(true), 1800); }
         else { sende('TASK_CANCELLED', { id: o.id, leise: true }); sende('TASK_STARTED', { id: 'aufgabe', art: 'aufgabe' }); socket.send({ type: 'aufgabeStarten', ziel: o.ziel, quelle: 'sprache' }); }
         break;
       }
@@ -412,31 +420,60 @@ export function Begleiter() {
   // ---------- Leben: einschlafen, auf dem Fenster mitfahren, herumlaufen ----------
   useEffect(() => {
     const t = window.setInterval(async () => {
-      if (!fenster || !conf.an) return;
-      const jetzt = Date.now();
+      if (!fenster || !conf.an || r.current.pruefe) return;
+      r.current.pruefe = true;
+      try { await desktopPruefen(); } finally { r.current.pruefe = false; }
+    }, 900);
+    // Desktop prüfen (Paket 6): Monitor/Auflösung, Rettung vom abgesteckten Monitor, Vollbild-Rücksicht, auf dem Fenster mitfahren
+    async function desktopPruefen() {
+      if (!fenster) return;
+      const [arbeit, roh, pos, gr] = await Promise.all([arbeitsbereich(), aktivesFenster(), fenster.outerPosition(), fenster.outerSize()]);
+      if (!arbeit) return;
+      const beschaeftigt = r.current.laeuft || !!druck.current;
+      // Auflösung, Skalierung oder Taskleiste geändert → neu landen (nicht mitten im Laufen/Ziehen)
+      const geaendert = bereichGeaendert(r.current.bereich, arbeit);
+      r.current.bereich = arbeit;
+      if ((geaendert || ausserhalb(pos, gr, arbeit)) && !beschaeftigt && !r.current.rueckzug.aktiv) { r.current.sitzt = false; await landen(!geaendert); return; }
+      // Vollbild (Video, Spiel) auf ihrem Monitor: Platz machen – ausblenden, danach wieder auftauchen
+      if (conf.vollbildAusblenden !== false) {
+        const z = rueckzugSchritt(r.current.rueckzug, istVollbild(roh, arbeit.voll));
+        const vorher = r.current.rueckzug.aktiv;
+        r.current.rueckzug = z;
+        if (z.aktiv !== vorher) {
+          sende('DESKTOP_WINDOW_CHANGED', { sitztAuf: false });
+          if (z.aktiv) { r.current.sitzt = false; await fenster.hide(); }
+          else {
+            if ((conf.modell ?? 'cyber') === 'cyber') setAuftritt({ richtung: 1, nr: Date.now() });
+            await fenster.show(); await landen(true);
+          }
+          return;
+        }
+        if (z.aktiv) return;
+      } else if (r.current.rueckzug.aktiv) { r.current.rueckzug = { aktiv: false, zaehler: 0 }; await fenster.show(); }
+      if (istEigenesFenster(roh, pos, gr)) return;                       // sie wurde angeklickt: nichts ändern
       if (r.current.sitzt) {
-        const akt = await aktivesFenster();
+        const akt = fensterAufMonitor(roh, arbeit);
         const alt = r.current.perch;
         if (!akt) { r.current.sitzt = false; await landen(true); }
         else if (alt && (akt[0] !== alt[0] || akt[1] !== alt[1] || akt[2] !== alt[2])) {
           // Fenster verschoben oder anderes Fenster vorn: mitfahren, wenn sie noch darüber ist – sonst fallen
-          const pos = await fenster.outerPosition();
-          const gr = await fenster.outerSize();
           const skala = await fenster.scaleFactor();
           const mitte = pos.x + gr.width / 2;
           if (mitte > akt[0] && mitte < akt[2] && akt[1] - gr.height > 0) { r.current.perch = akt; await fenster.setPosition(physisch(pos.x + (akt[0] - alt[0]), akt[1] - gr.height + (FUSS + (r.current.player ? PLAYER_H : 0)) * skala * groesse)); }
           else { r.current.sitzt = false; await landen(true); }
         }
       }
-    }, 900);
+    }
     return () => clearInterval(t);
-  }, [conf.an, groesse, landen]);
+  }, [conf.an, conf.vollbildAusblenden, conf.modell, groesse, landen, sende]);
 
   // Frei herumlaufen: unten am Bildschirm, aufs aktive Fenster hinauf und wieder herunter – in Laufrichtung gedreht
   const laufeLos = useCallback(async (arbeitet = false) => {
-    if (!fenster || r.current.laeuft || druck.current) return;
-    const [pos, gr, arbeit, akt, skala] = await Promise.all([fenster.outerPosition(), fenster.outerSize(), arbeitsbereich(), aktivesFenster(), fenster.scaleFactor()]);
+    if (!fenster || r.current.laeuft || druck.current || r.current.rueckzug.aktiv) return;
+    const [pos, gr, arbeit, roh, skala] = await Promise.all([fenster.outerPosition(), fenster.outerSize(), arbeitsbereich(), aktivesFenster(), fenster.scaleFactor()]);
     if (!arbeit) return;
+    const akt = istEigenesFenster(roh, pos, gr) ? null : fensterAufMonitor(roh, arbeit);
+    r.current.laufStopp = false;
     const fuss = (FUSS + (r.current.player ? PLAYER_H : 0)) * skala * groesse;
     const ziel: LaufZiel = naechstesZiel({ x: pos.x, y: pos.y, b: gr.width, h: gr.height }, arbeit, akt, r.current.sitzt, fuss, Math.random, arbeitet);
     const weg = laufWeg(pos, ziel, 140 * skala);
@@ -446,17 +483,27 @@ export function Begleiter() {
     if (Math.abs(ziel.x - pos.x) > 8) setRichtung(ziel.x < pos.x ? -1 : 1);
     sende('AVATAR_POSITION_CHANGED', { art: ziel.art === 'laufen' ? 'laeuft' : 'faellt' });
     await new Promise((res) => setTimeout(res, 260));                  // erst umdrehen, dann los
+    let angehalten = false;
     for (const p of weg) {
       if (druck.current) break;                                        // wird gezogen: sofort aufhören
+      // angesprochen („Hey AIRIS“): stehen bleiben und sich dir zuwenden (3D: wieder nach vorn gedreht)
+      if (r.current.laufStopp) { angehalten = true; break; }
       await fenster.setPosition(physisch(p.x, p.y));
       await new Promise((res) => setTimeout(res, 16));
     }
-    r.current.sitzt = ziel.sitzt; r.current.perch = ziel.sitzt ? akt : null;
+    if (angehalten && ziel.art !== 'laufen') {
+      // mitten im Sprung angehalten: sauber landen statt in der Luft zu hängen
+      r.current.laeuft = false;
+      await landen(true);
+      return;
+    }
+    r.current.sitzt = angehalten ? r.current.sitzt && ziel.sitzt : ziel.sitzt; r.current.perch = r.current.sitzt ? akt : null;
     // Angekommen: was sie danach tut (weiterarbeiten, ruhen), entscheidet die Engine aus dem Kontext
     sende('AVATAR_POSITION_CHANGED', { art: ziel.art === 'laufen' ? 'steht' : 'gelandet' });
     sende('DESKTOP_WINDOW_CHANGED', { sitztAuf: ziel.sitzt });
     r.current.laeuft = false;
-  }, [groesse, sende]);
+  }, [groesse, sende, landen]);
+  const laufeLosRef = useRef(laufeLos); laufeLosRef.current = laufeLos;
 
   useEffect(() => {
     const t = window.setInterval(() => {

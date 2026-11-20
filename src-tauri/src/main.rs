@@ -302,6 +302,8 @@ fn main() {
                         .permission("core:window:allow-outer-position")
                         .permission("core:window:allow-outer-size")
                         .permission("core:window:allow-current-monitor")
+                        // Monitor abgesteckt: Figur auf den Hauptmonitor zurückholen (0.19 Paket 6)
+                        .permission("core:window:allow-primary-monitor")
                         .permission("core:window:allow-scale-factor")
                         .permission("core:window:allow-start-dragging")
                         .permission("core:window:allow-set-ignore-cursor-events")
