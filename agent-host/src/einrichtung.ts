@@ -139,7 +139,7 @@ export function einrichtungStand(): EinrichtungStand {
   for (const m of ALLE_SPRACHMODELLE) {
     const da = modellNamen.has(m.quelle) || modellNamen.has(m.variante);
     const pull = pullStaende().find((x) => x.tag === m.quelle);
-    punkte.push({ id: `llm:${m.quelle}`, gruppe: 'modell', name: m.name, zweck: `${m.code ? 'Code-Fenster' : 'Chat-Fenster'}${downloadGb(m, [...modellNamen]) === 0 ? ' · teilt die Gewichte mit einem vorhandenen Modell' : ''}`, gb: downloadGb(m, [...modellNamen]), empfohlen: vorschlag.includes(m),
+    punkte.push({ id: `llm:${m.quelle}`, gruppe: 'modell', name: m.name, zweck: `${m.code ? 'Code-Fenster' : 'Chat-Fenster'}${m.zweck ? ` · ${m.zweck}` : ''}${downloadGb(m, [...modellNamen]) === 0 ? ' · teilt die Gewichte mit einem vorhandenen Modell' : ''}`, gb: downloadGb(m, [...modellNamen]), empfohlen: vorschlag.includes(m),
       status: da ? 'ok' : pull?.laeuft ? 'laeuft' : pull?.fehler ? 'fehler' : 'fehlt', text: pull?.laeuft ? pull.text : pull?.fehler, geladen: pull?.geladen, gesamt: pull?.gesamt });
   }
   // --- Bild/Video ---

@@ -34,3 +34,14 @@
 - Auf 3× RX 580 arbeitet immer nur **ein Team zur Zeit**, und die Pakete laufen **nacheinander**. Echte Parallelität bräuchte den Modus „Verteilen“ (ein kleines Modell je Karte); das ist noch nicht verdrahtet.
 - „Perfekt“ heißt: Jedes Abnahmekriterium ist erfüllt und vom Prüfer nachgeprüft. Lokale Modelle sind langsamer als Cloud-KI, große Projekte dauern Stunden.
 - Noch nicht auf dem Pop-PC getestet. Der Echttest mit drei Projektarten (Python-GUI, Präsentation, Blender-Haus) steht aus.
+
+# 0.20.1 (in Arbeit)
+
+## DeepSeek-R1 als zusätzliche Denkmodelle
+- Zwei Modelle stehen neu in `OPTIONAL` (`katalog.ts`). Sie erscheinen unter „Modelle & Downloads“, bekommen eine eigene `lc-`-Variante mit passend bemessenem Kontext und sind im Chat wählbar:
+  - **DeepSeek-R1 14B q8_0** (`deepseek-r1:14b-qwen-distill-q8_0`, 16 GB)
+  - **DeepSeek-R1 32B q4_K_M** (`deepseek-r1:32b-qwen-distill-q4_K_M`, 20 GB)
+- **Quantisierung:** so hoch, wie es mit Kontext in 24 GB (3× RX 580) passt. Beim 32B wäre q8_0 35 GB groß und passt nicht.
+- Beide Modelle sind **kein Teil einer Stufe**, die Qwen-Stufen bleiben. Im Code-Fenster sind sie nicht wählbar, weil sie keine Code-Modelle sind.
+- Das Denken läuft über Ollamas `thinking`-Feld wie bei Qwen. Reste von `<think>` filtert `chat.ts` schon heraus.
+- Tests: `ui/src/lib/deepseek.test.ts`.
