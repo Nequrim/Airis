@@ -17,7 +17,7 @@ import { AirisModell, MODELL_CSS } from './AirisModell';
 import { Spiele } from './Spiele';
 import { abonniereHoeren, setzeUnterbrechen, starteZuhoeren, stoppeZuhoeren, useSprachBestaetigung, type HoerStand } from '../lib/sprachsteuerung';
 import { setzeHoerTon } from '../lib/hoerTon';
-import { IAbspielen, IChat, IGamepad, IMikro, INote, IPause, IStopp, IWeiter, IWellen, IX, IZurueck } from '../ui/icons';
+import { IAbspielen, IAuge, IChat, IGamepad, IMikro, INote, IPause, IStopp, IWeiter, IWellen, IX, IZurueck } from '../ui/icons';
 import { useVerhalten } from './verhalten/useVerhalten';
 import { ausserhalb, bereichGeaendert, fensterAufMonitor, istEigenesFenster, istVollbild, rueckzugSchritt } from './desktopLogik';
 
@@ -60,6 +60,8 @@ export function Begleiter() {
   const [medien, setMedien] = useState<{ titel?: string; kuenstler?: string; app?: string; spielt: boolean } | null>(null);
   const [hoer, setHoer] = useState<HoerStand>({ zustand: 'aus' });
   const [karte, setKarte] = useState<{ id: string; text: string } | null>(null);
+  /** sie hat (auf Bitte) aufs aktive Fenster geschaut – Auge kurz zeigen (Paket 7) */
+  const [geschaut, setGeschaut] = useState(0);
   const [aufgabeLaeuft, setAufgabeLaeuft] = useState(false);
   const aufgabeRef = useRef(false);
   aufgabeRef.current = aufgabeLaeuft;
@@ -265,6 +267,7 @@ export function Begleiter() {
         const ergebnis = m.id === r.current.ergebnisId;
         if (m.id !== r.current.dialogId && !ergebnis) break;
         aktiv();
+        if (m.geschaut) { const nr = Date.now(); setGeschaut(nr); window.setTimeout(() => setGeschaut((g) => (g === nr ? 0 : g)), 8000); }
         if (m.geste && m.geste !== 'keine' && GESTEN_CLIP[m.geste]) zeige(GESTEN_CLIP[m.geste], 'modell');
         if (!ergebnis) sende('USER_INTENT_DETECTED', { art: m.art === 'handeln' && m.programm ? 'oeffnen' : m.art, ...(m.ziel ? { ziel: m.ziel } : {}) });
         sende('AI_RESPONSE_STARTED', {});
@@ -609,6 +612,9 @@ export function Begleiter() {
             title={hoer.zustand === 'wartetAufBefehl' ? 'Ja? Sag deinen Befehl' : hoer.zustand === 'nimmt' ? 'Ich höre …' : hoer.zustand === 'erkennt' ? 'Ich verstehe …' : 'Ich höre auf „Hey AIRIS“'}>
             {hoer.zustand === 'nimmt' || hoer.zustand === 'wartetAufBefehl' ? <IMikro groesse={16} /> : hoer.zustand === 'erkennt' ? <span className="punkte"><span /><span /><span /></span> : <IWellen groesse={16} />}
           </span>
+        )}
+        {geschaut > 0 && (
+          <span className="hoer aktiv absolute left-1 top-[26%] select-none" title="Sie hat gerade auf dein aktives Fenster geschaut (Bild schon gelöscht)"><IAuge groesse={16} /></span>
         )}
         {aufgabeLaeuft && (
           <button className="fknopf absolute left-0 bottom-[8%] !w-auto px-2 text-[11px]" title="Aufgabe abbrechen (oder „Hey AIRIS, stopp“)" onPointerDown={(e) => e.stopPropagation()} onClick={() => socket.send({ type: 'aufgabeStoppen' })}><IStopp groesse={13} /> Stopp</button>

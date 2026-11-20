@@ -76,6 +76,13 @@ export function DesktopFigurBereich() {
       <label className="flex items-center gap-2 ml-6"><input type="checkbox" checked={c.hoerTon !== false} onChange={(e) => setze({ hoerTon: e.target.checked })} /> Kurzer Ton, wenn sie zuhört</label>
       <label className="flex items-center gap-2 ml-6"><input type="checkbox" checked={c.unterbrechen !== false} onChange={(e) => setze({ unterbrechen: e.target.checked })} /> Ich darf sie unterbrechen, während sie spricht (mit Lautsprechern evtl. aus, falls sie sich selbst hört)</label>
       <p className="klein -mt-2 ml-6">Sag z. B. „Hey AIRIS, öffne den Rechner“ oder „Hey AIRIS, installiere VLC“. Sie erledigt das mit Werkzeugen, prüft das Ergebnis und versucht es bei einem Fehler auf anderem Weg (mit Websuche). Lesen, Suchen und Öffnen darf sie frei; Installieren, Löschen und Änderungen fragt sie vorher („Ja, bestätigen“ oder Knopf). „Hey AIRIS, stopp“ bricht ab. Mikrofon und Spracherkennung bleiben auf diesem PC.</p>
+      <div className="space-y-1">
+        <div className="text-sm">Bildschirm-Wahrnehmung <span className="klein">(freiwillig, Standard aus)</span></div>
+        {([['aus', 'Aus – sie weiß nichts von deinem Bildschirm'], ['fenster', 'Nur das aktive Fenster: Programm und Titel (kein Bild)'], ['sehen', 'Auch hinschauen, wenn ich sie darum bitte („Schau mal“, „Was ist das für ein Fehler?“)']] as const).map(([w, t]) => (
+          <label key={w} className="flex items-center gap-2 ml-2"><input type="radio" name="bildschirm" checked={(c.bildschirm ?? 'aus') === w} onChange={() => setze({ bildschirm: w })} /> {t}</label>
+        ))}
+        <p className="klein ml-2">Sie schaut nur, wenn du sie ansprichst – nie dauernd. Ein Bild zeigt nur das aktive Fenster, wird von ihrem eigenen Modell auf diesem PC ausgewertet und sofort gelöscht (ein Auge an der Figur zeigt, dass sie hingeschaut hat). Private Fenster (Passwort-Manager, Banking, Inkognito/InPrivate) schaut sie nie an.</p>
+      </div>
       <label className="flex items-center gap-2"><input type="checkbox" checked={c.vollbildAusblenden !== false} onChange={(e) => setze({ vollbildAusblenden: e.target.checked })} /> Bei Vollbild (Video, Spiel) Platz machen: ausblenden und danach wieder auftauchen</label>
       <label className="flex items-center gap-2"><input type="checkbox" checked={!!c.durchklicken} onChange={(e) => setze({ durchklicken: e.target.checked })} /> Durchklicken (Hologramm: Mausklicks gehen durch die Figur hindurch)</label>
       <label className="flex items-center gap-2">Größe <input type="range" min={0.6} max={2} step={0.1} value={c.groesse ?? 1} onChange={(e) => setze({ groesse: Number(e.target.value) })} /> <span className="klein">{Math.round((c.groesse ?? 1) * 100)} %</span></label>

@@ -7,6 +7,9 @@ import { ergebnisPrompt, ergebnisRueckfall, figurAntwortAus, figurNachrichten, f
 import { automatischMerken, fakten, merke, vergiss } from './gedaechtnis.js';
 import { gedaechtnisBlock, merkBefehl, nameAus } from './gedaechtnisLogik.js';
 import { lektionen, lektionenAendern } from './lektionen.js';
+import { einstellungen } from './einstellungen.js';
+import { fensterBild, fensterInfo } from './bildschirm.js';
+import { fensterPasst, fensterZeile, sehAuftrag, sehFrage, vertraulich, type BildschirmStufe } from './bildschirmLogik.js';
 import { direktAuslassen, lektionenBlock, oeffnenBeleg, lektionenFuer, missverstanden, oeffnenErfolg, oeffnenFehlschlag } from './lektionenLogik.js';
 
 /** Ihr eigenes Modell; Grundlage: das kleinste, das im Test natürlich Deutsch sprach und richtig entschied. */
@@ -66,13 +69,31 @@ export async function figurEntladen() {
  * Systemprompt: Persönlichkeit (figurPersona, unverändert) + getrennt davon Gedächtnis und Gelerntes.
  * Gedächtnis/Lektionen sind Wissen und Hinweise – sie ersetzen nie die Persönlichkeit.
  */
-export function figurSystemMitWissen(eingabe: string, jetzt = new Date()): string {
+export function figurSystemMitWissen(eingabe: string, jetzt = new Date(), bildschirm = ''): string {
   const f = fakten();
-  return [figurSystem(jetzt, nameAus(f)), gedaechtnisBlock(f), lektionenBlock(lektionenFuer(lektionen(), eingabe, jetzt.getTime()))].filter(Boolean).join('\n\n');
+  return [figurSystem(jetzt, nameAus(f)), gedaechtnisBlock(f), lektionenBlock(lektionenFuer(lektionen(), eingabe, jetzt.getTime())), bildschirm].filter(Boolean).join('\n\n');
+}
+
+/** Stufe der Bildschirm-Wahrnehmung (Einstellungen → Desktop-Figur; Standard aus). */
+export const bildschirmStufe = (): BildschirmStufe => einstellungen().begleiter?.bildschirm ?? 'aus';
+
+/** Bild ansehen: ihr eigenes Modell (kann sehen), ohne JSON, kurz. null bei Fehler. */
+async function sieh(auftrag: string, bild: string): Promise<string | null> {
+  if (!(await figurModellSicher())) return null;
+  try {
+    const r = await fetch(`${OLLAMA}/api/chat`, {
+      method: 'POST', signal: AbortSignal.timeout(60_000),
+      body: JSON.stringify({ model: FIGUR_MODELL, stream: false, think: false, keep_alive: '30m', options: { num_ctx: KONTEXT, num_predict: 120 },
+        messages: [{ role: 'user', content: auftrag, images: [bild] }] }),
+    });
+    if (!r.ok) return null;
+    const t = ((await r.json()) as { message?: { content?: string } }).message?.content ?? '';
+    return gesprochen(t) || null;
+  } catch { return null; }
 }
 
 /** Auf eine Äußerung antworten: erst reden, dann (falls nötig) handeln. */
-export async function figurAntworten(eingabe: string): Promise<FigurAntwort & { modell: boolean; ms: number }> {
+export async function figurAntworten(eingabe: string): Promise<FigurAntwort & { modell: boolean; ms: number; geschaut?: boolean }> {
   const t = Date.now();
   // „Merk dir …“ / „Vergiss …“: kontrollierbar und sofort, ohne Modell
   const befehl = merkBefehl(eingabe);
@@ -85,7 +106,22 @@ export async function figurAntworten(eingabe: string): Promise<FigurAntwort & { 
     return { ...a, modell: false, ms: Date.now() - t };
   }
   automatischMerken(eingabe, 'figur');
-  const roh = await frage(figurSystemMitWissen(eingabe), figurNachrichten(verlauf, eingabe));
+  // Bildschirm (Paket 7, opt-in): nur jetzt, beim Ansprechen, abgefragt – nie im Takt
+  const stufe = bildschirmStufe();
+  const info = stufe !== 'aus' ? await fensterInfo() : null;
+  if (sehFrage(eingabe)) {
+    const kurz = (sagen: string, geschaut = false, geste: FigurAntwort['geste'] = 'kopfneigen') => {
+      verlauf.push({ nutzer: eingabe, airis: sagen, antwort: { art: 'reden', ziel: '', programm: '', gefuehl: 'nachdenken', geste } });
+      while (verlauf.length > VERLAUF_MAX) verlauf.shift();
+      return { sagen, art: 'reden' as const, ziel: '', programm: '', gefuehl: 'nachdenken' as const, geste, modell: geschaut, ms: Date.now() - t, ...(geschaut ? { geschaut } : {}) };
+    };
+    if (stufe !== 'sehen') return kurz('Dafür müsstest du mir erst erlauben hinzuschauen – in den Einstellungen bei der Desktop-Figur.', false, 'schulterzucken');
+    if (vertraulich(info)) return kurz('Das sieht privat aus – da schau ich lieber nicht hin.', false, 'kopfschuetteln');
+    const bild = await fensterBild();
+    const gesehen = bild ? await sieh(sehAuftrag(eingabe, info), bild) : null;
+    return gesehen ? kurz(gesehen, true, 'nicken') : kurz('Hm, ich konnte gerade nicht hinschauen. Versuch es gleich nochmal.', false, 'schulterzucken');
+  }
+  const roh = await frage(figurSystemMitWissen(eingabe, new Date(), fensterZeile(info, stufe)), figurNachrichten(verlauf, eingabe));
   const a: FigurAntwort = roh ? figurAntwortAus(roh, eingabe)
     // Rückfall ohne Modell: alte Wortliste, kurze menschliche Bestätigung
     : istHandlung(eingabe) ? { sagen: 'Okay, mach ich!', art: 'handeln', ziel: eingabe, programm: '', gefuehl: 'freude', geste: 'nicken' }
@@ -112,11 +148,19 @@ export async function figurErgebnis(ziel: string, status: 'erledigt' | 'gescheit
  * Programm öffnen – mit Lernen: Scheitert der direkte Start mehrmals, nimmt sie beim nächsten Mal gleich den
  * Aufgaben-Weg (die Oberfläche startet dann die Aufgabe wie bei jedem Fehlschlag). Klappt er, ist die Lektion erledigt.
  */
-export async function figurOeffnenMitLernen(programm: string, starten: (name: string) => Promise<{ ok: boolean; text: string }>): Promise<{ ok: boolean; text: string; gelernt?: boolean }> {
+export async function figurOeffnenMitLernen(programm: string, starten: (name: string) => Promise<{ ok: boolean; text: string }>): Promise<{ ok: boolean; text: string; gelernt?: boolean; bestaetigt?: boolean }> {
   if (direktAuslassen(lektionen(), programm, Date.now())) return { ok: false, text: `Gelernt: „${programm}“ startet hier nicht direkt – ich nehme gleich den Aufgaben-Weg.`, gelernt: true };
   const r = await starten(programm).catch((e: Error) => ({ ok: false, text: String(e.message) }));
   const beleg = oeffnenBeleg(r.ok, r.text);
   if (beleg) lektionenAendern((l) => (beleg === 'erfolg' ? oeffnenErfolg(l, programm) : oeffnenFehlschlag(l, programm, Date.now())));
+  // Wirklich offen? Mit Bildschirm-Wahrnehmung prüft sie, ob ein passendes Fenster nach vorn kam (bis 3 s, ohne Bild)
+  if (beleg === 'erfolg' && bildschirmStufe() !== 'aus') {
+    for (let i = 0; i < 3; i++) {
+      await new Promise((res) => setTimeout(res, 1000));
+      if (fensterPasst(await fensterInfo(), programm)) return { ok: true, text: `${r.text} – Fenster ist vorn.`, bestaetigt: true };
+    }
+    return { ok: true, text: `${r.text} – Fenster noch nicht vorn (lädt vielleicht noch).`, bestaetigt: false };
+  }
   return { ok: beleg === 'erfolg', text: r.text };
 }
 

@@ -257,3 +257,6 @@ export function pcMerkeBestaetigt(sitzung: string, aktion: string) {
   const s = bestaetigt.get(sitzung) ?? new Set<string>(); s.add(aktion); bestaetigt.set(sitzung, s);
 }
 export const neueKartenId = () => `pc-${randomUUID().slice(0, 8)}`;
+
+/** Für die Bildschirm-Wahrnehmung (bildschirm.ts): dieselben Helfer wie für die PC-Steuerung. */
+export { ps as powershell, sh as shell, hat as programmDa };
