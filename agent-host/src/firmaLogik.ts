@@ -115,6 +115,23 @@ export function abnahmeAus(text: string): Abnahme {
   }
 }
 
+/** Hat der Prüfer sein Urteil in der Pflichtform geschrieben? */
+export const hatUrteil = (text: string) => /ABNAHME\s*:?\s*`*\s*(json)?\s*\{/i.test(text);
+
+/**
+ * Prüfer vergaß die ABNAHME-Zeile (Echttest: GUI war in Ordnung, galt aber als durchgefallen und wurde unnötig eskaliert).
+ * Statt „nicht bestanden“: kurz nachfragen – nur das Urteil aus seinem eigenen Prüfbericht, ohne neue Prüfung.
+ */
+export function urteilPrompt(k: Pick<Paket, 'id' | 'titel' | 'abnahme'>, pruefbericht: string): string {
+  return [
+    `Du hast als PRÜFER Arbeitspaket ${k.id} „${k.titel}“ geprüft, aber vergessen, dein Urteil in der Pflichtform zu schreiben.`,
+    'Abnahmekriterien:', ...k.abnahme.map((a, i) => `${i + 1}. ${a}`),
+    '', 'Dein Prüfbericht:', pruefbericht.slice(-3000),
+    '', 'Prüfe NICHTS neu und benutze keine Werkzeuge. Antworte NUR mit genau einer Zeile:',
+    'ABNAHME: {"abgenommen": true|false, "befunde": ["konkreter Mangel 1", "…"]}',
+  ].join('\n');
+}
+
 /** Was passiert nach einer Abnahme? Leiter: Nacharbeit → (nach 2 Ablehnungen) Recherche → größeres Modell → Rückfrage. */
 export type Schritt = 'fertig' | 'nacharbeit' | 'recherche' | 'gross' | 'rueckfrage';
 export function nachAbnahme(k: Paket, a: Abnahme): Schritt {

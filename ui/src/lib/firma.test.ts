@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   abnahmeAus, allesFertig, berichtText, fortschrittText, leiterPrompt, nachAbnahme, nacharbeitPakete, naechstePakete, paketPrompt,
-  planAus, planPruefen, pruefPrompt, rolleAlsAgent, teamStufe, wartetAufNutzer, type Paket, type TeamPlan,
+  hatUrteil, planAus, planPruefen, pruefPrompt, rolleAlsAgent, teamStufe, urteilPrompt, wartetAufNutzer, type Paket, type TeamPlan,
 } from '../../../agent-host/src/firmaLogik';
 
 const roh = {
@@ -132,5 +132,20 @@ describe('Modellwahl des Teams', () => {
   it('kleine Karten: gewählte Stufe, Eskalation Max', () => {
     expect(teamStufe(false, 'hoch', false)).toBe('hoch');
     expect(teamStufe(true, 'niedrig', false)).toBe('max');
+  });
+});
+
+describe('Fehlendes Urteil des Prüfers', () => {
+  it('erkennt die ABNAHME-Zeile, auch mit Code-Zaun', () => {
+    expect(hatUrteil('ok\nABNAHME: {"abgenommen": true, "befunde": []}')).toBe(true);
+    expect(hatUrteil('```json\nABNAHME: {"abgenommen": false}')).toBe(true);
+    expect(hatUrteil('Ich habe alle Abnahmekriterien geprüft ✅')).toBe(false);
+  });
+  it('Nachfrage enthält Kriterien, den Bericht und die Pflichtform – ohne neue Prüfung', () => {
+    const t = urteilPrompt({ id: 'p3', titel: 'GUI', abnahme: ['Fenster öffnet'] }, 'Alles geprüft, GUI startet.');
+    expect(t).toMatch(/Fenster öffnet/);
+    expect(t).toMatch(/GUI startet/);
+    expect(t).toMatch(/Prüfe NICHTS neu/);
+    expect(t).toMatch(/ABNAHME: \{"abgenommen"/);
   });
 });
