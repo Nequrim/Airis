@@ -45,3 +45,20 @@
 - Beide Modelle sind **kein Teil einer Stufe**, die Qwen-Stufen bleiben. Im Code-Fenster sind sie nicht wählbar, weil sie keine Code-Modelle sind.
 - Das Denken läuft über Ollamas `thinking`-Feld wie bei Qwen. Reste von `<think>` filtert `chat.ts` schon heraus.
 - Tests: `ui/src/lib/deepseek.test.ts`.
+
+## KI-Team: Prüfer wertet fremde Pakete nicht mehr als Mangel
+- **Problem im Echttest:** Der Prüfer lehnte die GUI (p3) ab, weil die README fehlte. Die README war aber ein eigenes, späteres Paket (p5).
+- **Lösung:**
+  - `pruefPrompt` listet jetzt alle anderen Pakete mit ihrem Stand auf und sagt klar: Was andere Pakete erledigen, ist hier kein Mangel.
+  - `paketPrompt` sagt der Fachrolle, dass sie nur ihr eigenes Paket bearbeiten soll und späteren Paketen nicht vorgreift.
+
+## Mehrere Grafikkarten: alle Schichten fest auf den GPUs
+- **Problem auf dem Pop-PC** (3× RX 580, 8 GB RAM):
+  - Ollama lässt auf jeder Karte ~1,9 GB frei (`LLAMA_ARG_FIT_TARGET`). Vom 35B landeten dadurch ~6 GB MoE-Experten im RAM, die ständig von der SSD nachgeladen wurden.
+  - Folgen: Die Eingabe lief mit nur **~10 Tokens/s**, und lange Anfragen des KI-Teams brachen nach 6 Minuten ab (9× in 2 Stunden).
+- **Lösung:**
+  - Bei ≥ 2 Karten ohne erlaubtes Offloading legt AIRIS seine `lc-`-Varianten mit `num_gpu 999` an (`alleSchichtenAufGpu`). Den Kontext bemisst AIRIS selbst so, dass das Modell passt.
+  - Ältere Varianten werden automatisch nachgerüstet (`hatNumGpu`).
+  - Der Offload-Wächter rüstet ein Modell, das trotz passendem Plan im RAM liegt, ebenfalls nach.
+- **Gemessen** (35B-A3B, 4 770 Tokens Eingabe): **158 Tokens/s** Eingabe statt 10, 20 Tokens/s Antwort, 23 GB, 100 % GPU.
+- **Unverändert:** Bei einer Karte (RTX 4070 Ti) bleibt die gewollte CPU-Hilfe.

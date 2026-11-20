@@ -178,3 +178,18 @@ describe('Benchmark', () => {
     expect(zuHeiss([70, undefined])).toBe(false);
   });
 });
+
+describe('Alle Schichten fest auf die GPUs (num_gpu 999)', () => {
+  it('ab 2 Karten ohne erlaubtes Offloading – sonst nicht', async () => {
+    const { alleSchichtenAufGpu } = await import('../../../agent-host/src/gpuVerbundLogik');
+    expect(alleSchichtenAufGpu(3, { offloadErlaubt: false })).toBe(true);
+    expect(alleSchichtenAufGpu(3, { offloadErlaubt: true })).toBe(false);
+    expect(alleSchichtenAufGpu(1, { offloadErlaubt: false })).toBe(false);   // RTX 4070 Ti: CPU-Hilfe gewollt
+  });
+  it('erkennt num_gpu im Parameter-Text von /api/show', async () => {
+    const { hatNumGpu } = await import('../../../agent-host/src/gpuVerbundLogik');
+    expect(hatNumGpu('num_ctx                        65536\nnum_gpu                        999')).toBe(true);
+    expect(hatNumGpu('num_ctx 65536\ntemperature 0.6')).toBe(false);
+    expect(hatNumGpu(undefined)).toBe(false);
+  });
+});

@@ -104,6 +104,12 @@ describe('Prompts, Agenten und Bericht', () => {
     expect(t).toMatch(/pytest grün/);
     expect(t).toMatch(/ABNAHME:/);
   });
+  it('Prüfer wertet Teile anderer Pakete nicht als Mangel (README-Fall)', () => {
+    const t = pruefPrompt(p, p.pakete[1], 'GUI fertig');
+    expect(t).toMatch(/NUR die Kriterien oben/);
+    expect(t).toMatch(/p3 „Tests“ \(kommt noch\)/);
+    expect(t).not.toMatch(/p2 „GUI“ \(/);
+  });
   it('Rolle wird zur Agentendatei mit Frontmatter', () => {
     const a = rolleAlsAgent(p.rollen[1], p.ziel);
     expect(a).toMatch(/^---\nname: tester\ndescription: /);

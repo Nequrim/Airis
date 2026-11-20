@@ -6,9 +6,9 @@ import { join } from 'node:path';
 import { DATA_DIR } from './env.js';
 import { hardwareEvents } from './hardware.js';
 import { ALLE_SPRACHMODELLE, SPRACHMODELLE } from './katalog.js';
-import { gpuStatus, installierteModelle, kontextVon, legeVariante, ollamaUmgebung, status, varianteQuelle, verbundMasse } from './system.js';
+import { gpuStatus, installierteModelle, kontextVon, legeVariante, ollamaUmgebung, registriereGpuVoll, status, varianteQuelle, verbundMasse } from './system.js';
 import {
-  belegungsPlan, bereinigeVerbund, gpuFirstEntscheidung, MiB, speicherBedarf,
+  alleSchichtenAufGpu, belegungsPlan, bereinigeVerbund, gpuFirstEntscheidung, MiB, speicherBedarf,
   type Kandidat, type VerbundEinstellung, type VerbundKarte,
 } from './gpuVerbundLogik.js';
 import type { GpuLast, StatusInfo, VerbundStand } from './protocol.js';
@@ -28,6 +28,9 @@ export function setzeVerbundEinstellung(e: Partial<VerbundEinstellung>) {
   writeFileSync(DATEI, JSON.stringify(cache, null, 1));
   hardwareEvents.emit('aenderung');
 }
+
+// Varianten (system.ts) bei mehreren Karten mit allen Schichten fest auf den GPUs anlegen
+registriereGpuVoll(async () => alleSchichtenAufGpu((await gpuStatus()).gpus.length, verbundEinstellung()));
 
 // ---------- Tokens/s der letzten Antwort ----------
 let letzteTokS: number | undefined;
@@ -68,6 +71,8 @@ export async function offloadWaechter(st?: StatusInfo) {
     const leer: VerbundKarte[] = gpus.map((g) => ({ index: g.index, totalMiB: g.totalMiB, usedMiB: 0, bildschirm: bildschirmKarte(g) }));
     const d = gpuFirstEntscheidung({ modell: m.name, masse, kontext, karten: leer, einstellung: e });
     if (d.kontext < kontext && (await legeVariante(m.name, d.kontext))) melde(`${m.name}: ${m.cpuMiB} MiB lagen auf der CPU → Kontext ${kontext} → ${d.kontext}, beim nächsten Laden komplett auf den GPUs.`);
+    // passt laut Plan schon – dann hat nur Ollamas eigener Puffer je Karte die Schichten in den RAM gedrückt
+    else if (d.aktion !== 'ablehnen' && d.aktion !== 'offload' && alleSchichtenAufGpu(gpus.length, e) && (await legeVariante(m.name, kontext))) melde(`${m.name}: ${m.cpuMiB} MiB lagen auf der CPU → alle Schichten fest auf die GPUs, beim nächsten Laden komplett dort.`);
     else melde(`${m.name}: ${m.cpuMiB} MiB auf der CPU – ${d.schritte.at(-1) ?? 'keine GPU-Lösung gefunden'}.`);
   }
 }

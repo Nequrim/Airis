@@ -162,6 +162,7 @@ export function leiterPrompt(ziel: string, skills: string[], fehler: string[] = 
 /** Fachrolle: genau ein Paket umsetzen. */
 export function paketPrompt(p: TeamPlan, k: Paket, rolle: Rolle | undefined, fortschritt: string): string {
   const fertig = p.pakete.filter((x) => x.status === 'fertig').map((x) => `- ${x.id} ${x.titel}`).join('\n') || '- (noch nichts)';
+  const spaeter = p.pakete.filter((x) => x.id !== k.id && x.status !== 'fertig').map((x) => `${x.id} ${x.titel}`);
   return [
     `Du bist „${k.rolle}“ in einer KI-Firma. ${rolle?.aufgabe ?? ''}`.trim(),
     `Gesamtziel des Projekts: ${p.ziel}`,
@@ -177,6 +178,7 @@ export function paketPrompt(p: TeamPlan, k: Paket, rolle: Rolle | undefined, for
     ...(k.antwort ? ['', `Antwort des Kunden auf deine Rückfrage „${k.frage ?? ''}“: ${k.antwort}`] : []),
     '',
     'Bereits fertig im Projekt:', fertig,
+    ...(spaeter.length ? ['', `Mach NUR dein Paket. Das erledigen Kollegen später (nicht vorgreifen): ${spaeter.join(', ')}`] : []),
     ...(fortschritt ? ['', 'Projekt-Notizen:', fortschritt.slice(0, 2500)] : []),
     '',
     'Arbeite selbstständig (niemand kann Fragen beantworten). Wenn etwas Unbekanntes auftaucht: recherchieren statt raten.',
@@ -194,12 +196,27 @@ export function pruefPrompt(p: TeamPlan, k: Paket, bericht: string): string {
     'Abnahmekriterien – prüfe JEDES selbst nach (Dateien öffnen, Tests/Befehle ausführen, Vorschau ansehen), glaube nicht nur dem Bericht:',
     ...k.abnahme.map((a, i) => `${i + 1}. ${a}`),
     '',
+    ...andereTeile(p, k),
     'Bericht der umsetzenden Rolle:', bericht.slice(-2500),
     '',
     'Ändere selbst NICHTS. Schreibe am Ende genau eine Zeile:',
     'ABNAHME: {"abgenommen": true|false, "befunde": ["konkreter Mangel 1", "…"]}',
     '(abgenommen nur, wenn ALLE Kriterien erfüllt sind; Befunde so konkret, dass man sie direkt beheben kann)',
   ].join('\n');
+}
+
+/**
+ * Was ANDERE Pakete liefern, ist bei diesem Paket kein Mangel (Prüfer lehnte z. B. die GUI ab, weil die README fehlte –
+ * die war aber ein eigenes, späteres Paket).
+ */
+function andereTeile(p: TeamPlan, k: Paket): string[] {
+  const andere = p.pakete.filter((x) => x.id !== k.id);
+  if (!andere.length) return [];
+  return [
+    'WICHTIG: Prüfe NUR die Kriterien oben. Folgendes erledigen ANDERE Pakete – fehlt davon etwas, ist das hier KEIN Mangel und kein Grund zur Ablehnung:',
+    ...andere.map((x) => `- ${x.id} „${x.titel}“ (${x.status === 'fertig' ? 'schon fertig' : 'kommt noch'})`),
+    '',
+  ];
 }
 
 const PRUEF_HINWEIS: Record<ErgebnisArt, string> = {

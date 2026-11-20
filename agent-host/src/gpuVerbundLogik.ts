@@ -321,3 +321,13 @@ export function benchTabelle(e: BenchErgebnis[]): string {
 
 /** Benchmark abbrechen? (Temperatur über der Grenze) */
 export const zuHeiss = (tempC: (number | undefined)[], grenze = 85) => tempC.some((t) => (t ?? 0) >= grenze);
+
+/**
+ * Alle Schichten fest auf die GPUs (num_gpu 999)? Ab 2 Karten ohne erlaubtes CPU-Offloading: Ollama hält sonst auf JEDER Karte
+ * ~1,9 GB frei (LLAMA_ARG_FIT_TARGET) und legt dafür MoE-Experten in den Arbeitsspeicher. Auf dem Pop-PC (3× RX 580, 8 GB RAM)
+ * lagen so ~6 GB des 35B im RAM → Eingabe 10 Tokens/s statt 158 (gemessen 20.11.2026). AIRIS bemisst den Kontext selbst so,
+ * dass das Modell passt (Reserve 256 MiB je Karte) – Ollamas zusätzlicher Puffer ist dann reine Verschwendung.
+ */
+export const alleSchichtenAufGpu = (karten: number, e: Pick<VerbundEinstellung, 'offloadErlaubt'>) => karten > 1 && !e.offloadErlaubt;
+/** Hat eine Variante (Parameter-Text aus /api/show) die festen GPU-Schichten schon? */
+export const hatNumGpu = (parameter: string | undefined) => /^\s*num_gpu\s+\d+/m.test(parameter ?? '');

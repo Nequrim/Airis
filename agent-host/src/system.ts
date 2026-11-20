@@ -10,7 +10,7 @@ import { readFileSync, writeFileSync, existsSync, readdirSync, realpathSync } fr
 import { join } from 'node:path';
 import { OLLAMA, DATA_DIR } from './env.js';
 import type { GpuLast, ModelInfo, StatusInfo } from './protocol.js';
-import { offloadArt, verbundMasseAus, hostAnteil, type VerbundMasse } from './gpuVerbundLogik.js';
+import { offloadArt, verbundMasseAus, hostAnteil, hatNumGpu, type VerbundMasse } from './gpuVerbundLogik.js';
 
 // Ergebnis des Benchmarks auf RTX 4070 Ti / 32 GB (bench/results): 9B = schnell und zuverlässig,
 // 35B-MoE = gründlicher, aber 1–3 min pro Aufgabe. Per AIRIS_RECOMMENDED überschreibbar.
@@ -137,10 +137,16 @@ export async function legeVariante(name: string, ctx: number): Promise<boolean> 
 /** Alle installierten Modelle (Name + Größe). */
 export const installierteModelle = () => tags();
 
+/** GPU-Verbund (gpuVerbund.ts meldet sich an): alle Schichten fest auf die Grafikkarten? */
+let gpuVollFrage: () => Promise<boolean> = async () => false;
+export function registriereGpuVoll(f: () => Promise<boolean>) { gpuVollFrage = f; }
+const gpuVoll = () => gpuVollFrage().catch(() => false);
+
 async function lege(name: string, from: string, ctx: number) {
+  const voll = await gpuVoll();
   const r = await fetch(`${OLLAMA}/api/create`, {
     method: 'POST',
-    body: JSON.stringify({ model: name, from, parameters: { num_ctx: ctx }, stream: false }),
+    body: JSON.stringify({ model: name, from, parameters: { num_ctx: ctx, ...(voll ? { num_gpu: 999 } : {}) }, stream: false }),
   }).catch(() => null);
   ctxCache.delete(name); ctxCache.delete(`${name}:latest`);
   return !!r?.ok;
@@ -154,8 +160,9 @@ export async function stelleVarianteSicher(name: string, from: string, vorhanden
   const gemerkt = gemerkterKontext(merker(), name, from, berechnet, schluessel);
   let ziel = gemerkt ?? berechnet;
   if (vorhanden) {
-    const ist = Number((await zeige(name))?.parameters?.match(/num_ctx\s+(\d+)/)?.[1] ?? 0);
-    if (ist === ziel) return true;
+    const par = (await zeige(name))?.parameters;
+    const ist = Number(par?.match(/num_ctx\s+(\d+)/)?.[1] ?? 0);
+    if (ist === ziel && hatNumGpu(par) === (await gpuVoll())) return true;
   }
   if (!(await lege(name, from, ziel))) return vorhanden;
   // Nachprüfung (nur „Schnell“ und nur bei Modellen, die laut Rechnung in die GPU passen): sonst eine Stufe kleiner
