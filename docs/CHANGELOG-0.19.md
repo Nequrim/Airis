@@ -5,7 +5,7 @@ Arbeitsweise: Paket für Paket. Jedes Paket wird gebaut, getestet und berichtet,
 1. Unterbrechen
 2. Lippensynchron (Visemes)
 3. Animations-Engine
-4. Verhalten + Ereignisse
+4. Verhalten + Ereignisse ✅
 5. Gedächtnis der Figur + Lernen aus Fehlern
 6. Desktop & Fenster
 7. Bildschirm-Wahrnehmung (opt-in)
@@ -201,3 +201,68 @@ Vorher bewegte sich der Mund nur nach der Lautstärke: eine Ellipse, die größe
 - **Gefundener Fehler in AIRIS (nicht behoben):**
   - Beim Beenden bleiben Hintergrundprozesse liegen: mehrere `tts_stream.py`, Sidecar-`server.mjs`, Whisper und KID.
   - Sie hielten ≈ 6 GB Grafikspeicher. Mit Zustimmung des Nutzers wurden 17 davon beendet.
+
+## Paket 4 – Verhaltens-Engine und Ereignisse ✅
+
+Vorher setzte `Begleiter.tsx` die Stimmung an rund 60 Stellen direkt (`setStimmung`/`setStimmungRoh`/`setTaetigkeit`/`setAktion`), oft mit eigenen Timern. Die Timer überschrieben sich gegenseitig: „freut 2,5 s“ konnte ein laufendes „arbeitet“ beenden oder ein „spricht“ zurücksetzen.
+
+**Jetzt** (Ablauf wie im Master-Prompt: Absicht → Verhalten wählen → Animation → Rückmeldung):
+- **Ereignis-Bus** `ui/src/begleiter/verhalten/ereignisse.ts`
+  - Die Namen kommen aus dem Master-Prompt, Abschnitt 12: `VOICE_WAKE_WORD_DETECTED`, `VOICE_INPUT_STARTED/FINISHED`, `USER_INTENT_DETECTED`, `AI_THINKING_STARTED`, `AI_RESPONSE_STARTED/STREAMING/FINISHED`, `TASK_STARTED/PROGRESS_UPDATED/COMPLETED/FAILED/CANCELLED`, `TASK_WAITING_FOR_USER`, `ANIMATION_STARTED/COMPLETED`, `EMOTION_CHANGED`, `USER_INTERRUPTED`, `USER_INTERACTED`, `DESKTOP_WINDOW_CHANGED`, `AVATAR_POSITION_CHANGED`, `AVATAR_SLEEP/WAKE`.
+  - Typisierte Daten je Ereignis; jedes Ereignis hat eine Nummer und eine Zeit.
+  - **Doppelte werden verworfen:** gleicher Typ mit gleichen Daten innerhalb von 250 ms; Streaming nur alle 500 ms.
+  - Verlauf der letzten 200 Ereignisse: `__airisEreignisse()` in den Entwickler-Werkzeugen.
+  - Es gibt **keinen neuen Kanal**: Die Quellen sind die bisherigen Socket-Nachrichten, die Sprachsteuerung, das Vorlesen sowie Maus und Fenster.
+- **Verhaltens-Engine** `verhaltenLogik.ts` (rein):
+  - **Kontext:** Gespräch (still/hört/versteht/denkt/spricht), Stimme an, laufende Aufgaben (Art, Tätigkeit, schwierig, wartet auf dich), Körper (frei/gezogen/fällt/läuft), kurze Reaktion, Laune, Fehlschläge in Folge, Schlaf.
+  - **Eine Entscheidung mit fester Rangfolge:**
+    1. Körper (gezogen, fällt)
+    2. Reaktion
+    3. spricht
+    4. wartet auf dich
+    5. denkt bzw. versteht
+    6. hört zu (nach „Hey AIRIS“)
+    7. Aufgabe (arbeitet bzw. überlegt neu)
+    8. schläft
+    9. Ruhe
+
+    Beim Laufen bleibt die Stimmung, nur die Tätigkeit ist dann „laufen“. Widersprüchliche Zustände gibt es damit nicht mehr.
+  - **Verhalten wie im Master-Prompt:**
+    - **Zuhören:** Ohr zuckt beim Weckwort, dann die Haltung `hoeren`. Das gilt nur nach dem Weckwort; Geräusche im Raum ändern nichts.
+    - **Nachdenken:** `nachdenken` bzw. `ueberlegen`. Ist ein Versuch gescheitert, ist sie einmal `verwirrt` und überlegt dann neu.
+    - **Freuen:** Ein Erfolg nach Fehlschlägen oder mehreren Anläufen macht sie `begeistert`. Sonst nickt sie, bei guter Laune ist sie `zufrieden`.
+    - **Fehlschlag:** Schulterzucken; beim zweiten in Folge `enttaeuscht`. Technische Fehler zeigen einen Glitch.
+    - **Arbeiten:** Die Tätigkeit kommt aus dem Werkzeug (tippen/lesen/suchen/zeigen).
+  - **Keine übertriebenen oder gehäuften Bewegungen:**
+    - Dieselbe Geste kommt frühestens nach 5 s wieder, irgendeine Geste frühestens nach 1,2 s.
+    - Keine Gesten, während sie gezogen wird, fällt oder schläft.
+    - Ausdrückliche Befehle (eigene Animation, Geste des eigenen Modells) laufen an der Sperre vorbei.
+  - **Sicherheitsnetze:**
+    - „hört“ endet nach 9 s ohne Eingabe, „versteht“ nach 20 s.
+    - Eine Aufgabe ohne Meldung gilt nach 15 min als verwaist, zum Beispiel wenn der Code-Agent ohne `turnEnd` abbricht. So arbeitet sie nicht ewig und schläft wieder ein.
+    - Die Laune klingt mit einer Halbwertszeit von 2 min ab.
+  - **Schlafen:** wie bisher nach `EINSCHLAFEN_MS`, aber nie bei Arbeit oder Gespräch. Die Maus weckt sie still; Streicheln, Weckwort und Ziehen wecken sie mit Reaktion.
+- **`useVerhalten.ts`:**
+  - Verbindet die Engine mit der Figur über einen Takt von 250 ms und gibt Stimmung, Tätigkeit und Gesten an `RigFigur` (2D wie 3D).
+  - `__airisVerhalten()` zeigt die Entscheidung samt Kontext.
+- **`Begleiter.tsx`** meldet nur noch Ereignisse. Es setzt keine Stimmung mehr direkt und hat keine Stimmungs-Timer mehr. Sprechblase, Stimme, „erst reden, dann handeln“, Laufen und Fenster bleiben wie bisher.
+  - Neu: Beim Laufen entscheidet die Engine, was danach kommt (weiterarbeiten oder ruhen). Während sie zuhört, läuft sie nicht los.
+
+**Getestet:**
+- **vitest:** `verhalten.test.ts`, 9 Tests:
+  - Bus (Nummer, Zeit, Doppelte, Verlauf)
+  - der ganze Ablauf „Hey AIRIS, öffne YouTube“
+  - Fehlschläge und Feiern
+  - Aufgabe mit Rückfrage
+  - Rangfolge ohne Widersprüche
+  - Gesten-Sperre
+  - Schlafen und Wecken
+  - Sicherheitsnetze, darunter die verwaiste Aufgabe
+  - Jede Geste und Tätigkeit gibt es als Clip.
+
+  Gesamt 531/531 grün; beide Typprüfungen grün.
+- **Vorschau** (Vite, Figurenseite `?ansicht=begleiter`, ohne Backend): Ereignisse von Hand in den Bus geschickt.
+  - Der Ablauf ergab ruhe → freut (Ohrzucken) → ruhe/hoeren → denkt → spricht → arbeitet/zeigen → freut (nicken) → ruhe.
+  - Arbeit (tippen) und neu Überlegen (Kopfneigen) sind im 3D-Modell sichtbar.
+  - Keine Fehler der Figur in der Konsole.
+- **Nicht getestet:** im echten Figurenfenster (Tauri) mit Stimme und laufender Aufgabe. Das braucht einen App-Build.
