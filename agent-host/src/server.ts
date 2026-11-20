@@ -26,7 +26,7 @@ import { diktat } from './video.js';
 import { selbsttest } from './selbsttest.js';
 import { auftraege, auftragSpeichern, auftragLoeschen, auftragAusfuehren, planerStarten, auftragEvents } from './auftraege.js';
 import { scanne, hardware, gpuEinstellung, setzeGpuEinstellung, plan, hardwareEvents, hardwareStarten } from './hardware.js';
-import { offloadWaechter, setzeVerbundEinstellung, verbundStand } from './gpuVerbund.js';
+import { offloadWaechter, setzeVerbundEinstellung, verbundEinstellung, verbundStand } from './gpuVerbund.js';
 import { benchEvents, benchStand, benchStarten, benchStoppen, benchUebernehmen } from './gpuBenchmark.js';
 import { modellVorschlag, vramFuerKatalog } from './hardwareLogik.js';
 import { videoStarten } from './chatWerkzeuge.js';
@@ -305,7 +305,7 @@ firmaVerbinden(async (o) => {
   const stufe = teamStufe(!!o.gross, o.effort, katalogVram() >= GROSS_AB_GB);
   const model = await katalogModell('code', stufe);
   return sessions.run({ key: o.key, cwd: o.cwd, text: o.text, model, mode: 'acceptEdits', effort: stufe, erwachsen: einstellungen().erwachsen, unbeaufsichtigt: o.befehle ? 'befehle' : true });
-}, (key) => { void sessions.interrupt(key); });
+}, (key) => { void sessions.interrupt(key); }, () => verbundEinstellung().parallel);
 aufgabeVerbinden(async (o) => {
   const model = await katalogModell('code', o.effort);
   return sessions.run({ key: o.key, cwd: o.cwd, text: o.text, model, mode: 'default', effort: o.effort, unbeaufsichtigt: 'aufgabe' });

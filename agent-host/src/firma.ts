@@ -24,11 +24,13 @@ export const firmaEvents = new EventEmitter();
 let liste: Firma[] = (() => { try { return (JSON.parse(readFileSync(DATEI, 'utf8')) as Firma[]).map((f) => ({ ...f, laeuft: false })); } catch { return []; } })();
 let runner: Runner | null = null;
 let stopper: Stopper | null = null;
-let aktiverKey: string | null = null;
+/** Wie viele Pakete gleichzeitig (= parallele Anfragen, die Ollama annimmt). */
+let plaetze: () => number = () => 1;
+const aktiveKeys = new Set<string>();
 
 const speichern = () => { try { writeFileSync(DATEI, JSON.stringify(liste.slice(0, 20), null, 1)); } catch { /* egal */ } firmaEvents.emit('aenderung'); };
 export const firmen = () => liste;
-export function firmaVerbinden(r: Runner, s: Stopper) { runner = r; stopper = s; }
+export function firmaVerbinden(r: Runner, s: Stopper, p?: () => number) { runner = r; stopper = s; if (p) plaetze = p; }
 
 const planDatei = (f: Firma) => join(f.projekt, TEAM_DATEI);
 const ladePlan = (f: Firma): TeamPlan | null => { try { return planAus(JSON.parse(readFileSync(planDatei(f), 'utf8'))); } catch { return null; } };
@@ -70,17 +72,49 @@ export function firmaStoppen(id: string) {
   const f = liste.find((x) => x.id === id);
   if (!f) return;
   f.stopp = true;
-  if (f.laeuft && aktiverKey) stopper?.(aktiverKey);
+  if (f.laeuft) for (const key of aktiveKeys) stopper?.(key);
   speichern();
 }
 export function firmaEntfernen(id: string) { liste = liste.filter((x) => x.id !== id || x.laeuft); speichern(); }
 
 async function sitzung(f: Firma, name: string, text: string, gross = false) {
   if (!runner) throw new Error('Agent nicht verbunden.');
-  aktiverKey = `firma-${f.id}-${name}-${Date.now()}`;
-  try { return await runner({ key: aktiverKey, cwd: f.projekt, text, effort: f.effort, befehle: f.befehle, gross }); } finally { aktiverKey = null; }
+  const key = `firma-${f.id}-${name}-${Date.now()}`;
+  aktiveKeys.add(key);
+  try { return await runner({ key, cwd: f.projekt, text, effort: f.effort, befehle: f.befehle, gross }); } finally { aktiveKeys.delete(key); }
 }
 const weiter = (f: Firma) => !f.stopp && Date.now() < f.bis;
+
+/** Ein Paket: umsetzen → prüfen → je nach Abnahme fertig, Nacharbeit, Recherche, größeres Modell oder Rückfrage. */
+async function paketBearbeiten(f: Firma, plan: TeamPlan, k: Paket) {
+  const rolle = plan.rollen.find((r) => r.name === k.rolle);
+  k.status = 'laeuft'; k.versuche += 1; speichernPlan(f, plan);
+  notiere(f, `${k.rolle} arbeitet an ${k.id} „${k.titel}“ (Versuch ${k.versuche}${k.gross ? ', großes Modell' : ''})`, k);
+  const fortschritt = existsSync(join(f.projekt, FORTSCHRITT_DATEI)) ? readFileSync(join(f.projekt, FORTSCHRITT_DATEI), 'utf8') : '';
+  const arbeit = await sitzung(f, k.id, paketPrompt(plan, k, rolle, fortschritt), !!k.gross);
+  if (!weiter(f)) { k.status = 'offen'; speichernPlan(f, plan); return; }
+
+  k.status = 'pruefung'; speichernPlan(f, plan);
+  notiere(f, `Prüfer kontrolliert ${k.id}`, k);
+  const pruefung = await sitzung(f, `${k.id}-pruefung`, pruefPrompt(plan, k, arbeit.fehler ? `FEHLER: ${arbeit.fehler}\n${arbeit.text}` : arbeit.text));
+  const a = abnahmeAus(pruefung.text);
+  const schritt = nachAbnahme(k, a);
+  k.befunde = a.befunde.length ? a.befunde : k.befunde;
+  if (schritt === 'fertig') { k.status = 'fertig'; k.befunde = []; notiere(f, `✅ ${k.id} abgenommen`, k); }
+  else if (schritt === 'nacharbeit') { k.status = 'offen'; notiere(f, `↩ ${k.id} zurück: ${a.befunde.slice(0, 2).join('; ')}`, k); }
+  else if (schritt === 'recherche') {
+    notiere(f, `🔎 ${k.id} steckt fest – recherchiere eine Lösung`, k);
+    k.recherche = (await recherchiere(`${k.titel}: ${a.befunde[0] ?? k.auftrag}`.slice(0, 200))) || 'Keine verwertbaren Treffer – probiere einen grundlegend anderen Ansatz.';
+    k.status = 'offen';
+  } else if (schritt === 'gross') { k.gross = true; k.status = 'offen'; notiere(f, `⬆ ${k.id}: nächster Versuch mit dem größten Modell`, k); }
+  else {
+    k.status = 'braucht_dich';
+    k.frage = `Paket „${k.titel}“ klappt nach ${k.versuche} Versuchen nicht. Offene Punkte: ${a.befunde.slice(0, 3).join('; ')}. Wie soll das Team vorgehen?`;
+    notiere(f, `❓ ${k.id} braucht dich: ${k.frage}`, k);
+  }
+  f.aktuell = fortschrittText(plan);
+  speichernPlan(f, plan);
+}
 
 async function ablauf(f: Firma) {
   try {
@@ -107,55 +141,36 @@ async function ablauf(f: Firma) {
     }
     f.plan = plan;
 
-    // 2) Arbeit: Paket für Paket, jedes mit Abnahme
+    // 2) Arbeit: unabhängige Pakete parallel (so viele, wie Ollama gleichzeitig annimmt), jedes mit Abnahme
     f.phase = 'arbeit';
     let endRunden = plan.endabnahme?.runden ?? 0;
-    while (weiter(f)) {
-      const [k] = naechstePakete(plan);
-      if (!k) {
-        if (allesFertig(plan)) {
-          // 3) Endabnahme gegen das Gesamtziel (höchstens 2 Nacharbeitsrunden)
-          f.phase = 'endabnahme'; notiere(f, 'Endabnahme des Gesamtergebnisses …');
-          const r = await sitzung(f, 'endabnahme', endPrompt(plan));
-          const a = abnahmeAus(r.text);
-          plan.endabnahme = { runden: ++endRunden, befunde: a.befunde };
-          if (a.abgenommen || endRunden > 2) { speichernPlan(f, plan); break; }
-          plan.pakete.push(...nacharbeitPakete(plan, a.befunde, endRunden));
-          speichernPlan(f, plan);
-          notiere(f, `Endabnahme: ${a.befunde.length} Mängel → Nacharbeit`);
-          f.phase = 'arbeit';
-          continue;
+    const laufend = new Map<string, Promise<void>>();
+    const p = plan;
+    while (weiter(f) || laufend.size) {
+      const frei = weiter(f) ? Math.max(1, plaetze()) - laufend.size : 0;
+      if (frei > 0) {
+        for (const k of naechstePakete(p, frei)) {
+          k.status = 'laeuft';   // sofort belegen, damit es nicht doppelt startet
+          laufend.set(k.id, paketBearbeiten(f, p, k).catch((e) => { k.status = 'offen'; notiere(f, `Fehler in ${k.id}: ${String((e as Error).message)}`, k); }).finally(() => laufend.delete(k.id)));
         }
-        if (wartetAufNutzer(plan)) { f.phase = 'wartet'; notiere(f, 'Das Team braucht deine Antwort, um weiterzumachen.'); return; }
-        throw new Error('Keine bearbeitbaren Pakete mehr (Abhängigkeiten blockiert).');
       }
-      const rolle = plan.rollen.find((r) => r.name === k.rolle);
-      k.status = 'laeuft'; k.versuche += 1; speichernPlan(f, plan);
-      notiere(f, `${k.rolle} arbeitet an ${k.id} „${k.titel}“ (Versuch ${k.versuche}${k.gross ? ', großes Modell' : ''})`, k);
-      const fortschritt = existsSync(join(f.projekt, FORTSCHRITT_DATEI)) ? readFileSync(join(f.projekt, FORTSCHRITT_DATEI), 'utf8') : '';
-      const arbeit = await sitzung(f, k.id, paketPrompt(plan, k, rolle, fortschritt), !!k.gross);
-      if (!weiter(f)) { k.status = 'offen'; speichernPlan(f, plan); break; }
-
-      k.status = 'pruefung'; speichernPlan(f, plan);
-      notiere(f, `Prüfer kontrolliert ${k.id}`, k);
-      const pruefung = await sitzung(f, `${k.id}-pruefung`, pruefPrompt(plan, k, arbeit.fehler ? `FEHLER: ${arbeit.fehler}\n${arbeit.text}` : arbeit.text));
-      const a = abnahmeAus(pruefung.text);
-      const schritt = nachAbnahme(k, a);
-      k.befunde = a.befunde.length ? a.befunde : k.befunde;
-      if (schritt === 'fertig') { k.status = 'fertig'; notiere(f, `✅ ${k.id} abgenommen`, k); }
-      else if (schritt === 'nacharbeit') { k.status = 'offen'; notiere(f, `↩ ${k.id} zurück: ${a.befunde.slice(0, 2).join('; ')}`, k); }
-      else if (schritt === 'recherche') {
-        notiere(f, `🔎 ${k.id} steckt fest – recherchiere eine Lösung`, k);
-        k.recherche = (await recherchiere(`${k.titel}: ${a.befunde[0] ?? k.auftrag}`.slice(0, 200))) || 'Keine verwertbaren Treffer – probiere einen grundlegend anderen Ansatz.';
-        k.status = 'offen';
-      } else if (schritt === 'gross') { k.gross = true; k.status = 'offen'; notiere(f, `⬆ ${k.id}: nächster Versuch mit dem größten Modell`, k); }
-      else {
-        k.status = 'braucht_dich';
-        k.frage = `Paket „${k.titel}“ klappt nach ${k.versuche} Versuchen nicht. Offene Punkte: ${a.befunde.slice(0, 3).join('; ')}. Wie soll das Team vorgehen?`;
-        notiere(f, `❓ ${k.id} braucht dich: ${k.frage}`, k);
+      if (laufend.size) { await Promise.race(laufend.values()); continue; }
+      if (!weiter(f)) break;
+      if (allesFertig(p)) {
+        // 3) Endabnahme gegen das Gesamtziel (höchstens 2 Nacharbeitsrunden)
+        f.phase = 'endabnahme'; notiere(f, 'Endabnahme des Gesamtergebnisses …');
+        const r = await sitzung(f, 'endabnahme', endPrompt(p));
+        const a = abnahmeAus(r.text);
+        p.endabnahme = { runden: ++endRunden, befunde: a.befunde };
+        if (a.abgenommen || endRunden > 2) { speichernPlan(f, p); break; }
+        p.pakete.push(...nacharbeitPakete(p, a.befunde, endRunden));
+        speichernPlan(f, p);
+        notiere(f, `Endabnahme: ${a.befunde.length} Mängel → Nacharbeit`);
+        f.phase = 'arbeit';
+        continue;
       }
-      f.aktuell = fortschrittText(plan);
-      speichernPlan(f, plan);
+      if (wartetAufNutzer(p)) { f.phase = 'wartet'; notiere(f, 'Das Team braucht deine Antwort, um weiterzumachen.'); return; }
+      throw new Error('Keine bearbeitbaren Pakete mehr (Abhängigkeiten blockiert).');
     }
 
     // 4) Bericht
