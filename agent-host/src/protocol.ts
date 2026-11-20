@@ -39,6 +39,8 @@ export interface EinrichtungPunkt { id: string; gruppe: 'system' | 'programm' | 
 export interface EinrichtungStand { punkte: EinrichtungPunkt[]; erledigt: boolean; laeuft: boolean }
 export interface Alles18Stand { laeuft: boolean; schritt: number; schritte: number; text: string; fehler: string[] }
 export type { LoraInfo } from './lorasLogik.js';
+export type { FeintuningStand, FeintuningAuftrag, FeintuningQuellen, DatenUebersicht, FtModell, BasisId, TrainingsPlan } from './feintuningLogik.js';
+import type { FeintuningStand, FeintuningAuftrag, FeintuningQuellen, DatenUebersicht, BasisId } from './feintuningLogik.js';
 export type { Fakt, FaktArt } from './gedaechtnisLogik.js';
 export type { Lektion } from './lektionenLogik.js';
 export type { DesktopFaehigkeiten } from './bildschirmLogik.js';
@@ -256,7 +258,15 @@ export type ClientMsg =
   | { type: 'trainingStand' }
   | { type: 'trainingInstallieren' }
   | { type: 'figurTrainieren'; id: string; figur: string }
-  | { type: 'trainingAbbrechen' };
+  | { type: 'trainingAbbrechen' }
+  // Sprachmodell feintunen (0.21)
+  | { type: 'feintuningStand' }
+  | { type: 'feintuningInstallieren' }
+  | { type: 'feintuningDaten'; quellen: FeintuningQuellen }
+  | { type: 'feintuningStarten'; auftrag: FeintuningAuftrag }
+  | { type: 'feintuningAbbrechen' }
+  | { type: 'feintuningExport'; modell: string }
+  | { type: 'feintuningEinbinden'; datei: string; basis?: BasisId; name?: string };
 
 export interface ProzessInfo {
   id: string; titel: string; befehl: string; ordner: string; art: 'vorschau' | 'build';
@@ -331,6 +341,9 @@ export type ServerMsg =
   | { type: 'animeProjekt'; projekt: AnimeProjekt }
   | { type: 'tonStand'; stand: { stimmen: TonPaketStand; musik: TonPaketStand } }
   | { type: 'trainingStand'; stand: TrainingStand }
+  | { type: 'feintuningStand'; stand: FeintuningStand }
+  | { type: 'feintuningDaten'; uebersicht: DatenUebersicht }
+  | { type: 'feintuningMeldung'; text: string; fehler?: boolean; datei?: string }
   | { type: 'dauerlaeufe'; liste: Dauerlauf[] }
   | { type: 'firmen'; liste: Firma[] }
   | { type: 'pruefstaende'; liste: Pruefstand[]; klon: boolean }

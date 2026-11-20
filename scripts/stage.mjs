@@ -59,6 +59,8 @@ cpSync(join(root, 'skills'), join(side, 'skills'), { recursive: true });
 copyFileSync(join(host, 'src', 'anime', 'tts_batch.py'), join(side, 'tts_batch.py'));
 copyFileSync(join(host, 'src', 'anime', 'tts_dienst.py'), join(side, 'tts_dienst.py'));
 copyFileSync(join(host, 'src', 'anime', 'tts_stream.py'), join(side, 'tts_stream.py'));
+// Sprachmodell feintunen (Unsloth-Training + GGUF-Umwandlung)
+copyFileSync(join(host, 'src', 'feintuning_train.py'), join(side, 'feintuning_train.py'));
 // Feste AIRIS-Stimme (Anime-Mädchen, je Sprache eine Referenz – Deutsch ohne Akzent)
 cpSync(join(host, 'src', 'anime', 'stimmen'), join(side, 'stimmen'), { recursive: true });
 

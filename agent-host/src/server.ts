@@ -62,6 +62,8 @@ import { pruefeDrehbuch } from './anime/drehbuchLogik.js';
 import { tonEvents, tonStand, tonInstallieren } from './anime/ton.js';
 import { trainingEvents, trainingStand, trainingInstallieren, trainingAbbrechen, type TrainingStand } from './anime/training.js';
 import { figurTrainieren } from './anime/produktion.js';
+import { feintuningEvents, feintuningStand, feintuningAuffrischen, feintuningInstallieren, datenPruefen, feintuningStarten, feintuningAbbrechen, feintuningExport, adapterEinbinden } from './feintuning.js';
+import type { FeintuningStand } from './protocol.js';
 import type { AnimeProjekt } from './protocol.js';
 import { modellEvents, paketStaende, paketLaden, paketAbbrechen } from './modelle.js';
 import { ohneHinweis } from './hinweis.js';
@@ -231,6 +233,8 @@ bildEvents.on('status', bildMelden);
 animeEvents.on('projekt', (p: AnimeProjekt) => broadcast({ type: 'animeProjekt', projekt: { ...p, laeuft: projekteListe().find((x) => x.id === p.id)?.laeuft } }));
 animeEvents.on('liste', () => broadcast({ type: 'animeListe', projekte: projekteListe() }));
 trainingEvents.on('stand', (stand: TrainingStand) => broadcast({ type: 'trainingStand', stand }));
+let feinTimer: NodeJS.Timeout | undefined;
+feintuningEvents.on('stand', (stand: FeintuningStand) => { clearTimeout(feinTimer); feinTimer = setTimeout(() => broadcast({ type: 'feintuningStand', stand }), 150); });
 tonEvents.on('aenderung', () => broadcast({ type: 'tonStand', stand: tonStand() }));
 teamEvents.on('stand', (stand: TeamStand) => broadcast({ type: 'teamStand', stand }));
 modellEvents.on('aenderung', () => broadcast({ type: 'modellPakete', pakete: paketStaende() }));
@@ -411,6 +415,17 @@ wss.on('connection', (ws) => {
         case 'trainingInstallieren': void trainingInstallieren(); return;
         case 'figurTrainieren': void figurTrainieren(m.id, m.figur).catch((e) => reply({ type: 'error', message: String((e as Error).message) })); return;
         case 'trainingAbbrechen': trainingAbbrechen(); return;
+        case 'feintuningStand': void feintuningAuffrischen(); return reply({ type: 'feintuningStand', stand: feintuningStand() });
+        case 'feintuningInstallieren': void feintuningInstallieren(); return;
+        case 'feintuningDaten': return reply({ type: 'feintuningDaten', uebersicht: datenPruefen(m.quellen) });
+        case 'feintuningStarten': void feintuningStarten(m.auftrag).catch((e) => reply({ type: 'feintuningMeldung', fehler: true, text: String((e as Error).message) })); return;
+        case 'feintuningAbbrechen': feintuningAbbrechen(); return;
+        case 'feintuningExport': {
+          const datei = feintuningExport(m.modell);
+          zeigeImOrdner(datei);
+          return reply({ type: 'feintuningMeldung', text: `Adapter exportiert: ${datei} – diese Datei auf den Linux-PC kopieren und dort unter „Adapter einbinden“ wählen.`, datei });
+        }
+        case 'feintuningEinbinden': void adapterEinbinden(m).catch((e) => reply({ type: 'feintuningMeldung', fehler: true, text: String((e as Error).message) })); return;
         case 'tonStand': return reply({ type: 'tonStand', stand: tonStand() });
         case 'tonInstallieren': void tonInstallieren(m.paket); return;
         case 'modellPakete': return reply({ type: 'modellPakete', pakete: paketStaende() });
