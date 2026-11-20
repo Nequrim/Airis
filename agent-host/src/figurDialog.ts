@@ -4,6 +4,10 @@
 import { OLLAMA } from './env.js';
 import { istHandlung } from './aufgabeLogik.js';
 import { ergebnisPrompt, ergebnisRueckfall, figurAntwortAus, figurNachrichten, figurSystem, gesprochen, VERLAUF_MAX, type FigurAntwort, type Wechsel } from './figurPersona.js';
+import { automatischMerken, fakten, merke, vergiss } from './gedaechtnis.js';
+import { gedaechtnisBlock, merkBefehl, nameAus } from './gedaechtnisLogik.js';
+import { lektionen, lektionenAendern } from './lektionen.js';
+import { direktAuslassen, lektionenBlock, oeffnenBeleg, lektionenFuer, missverstanden, oeffnenErfolg, oeffnenFehlschlag } from './lektionenLogik.js';
 
 /** Ihr eigenes Modell; Grundlage: das kleinste, das im Test natürlich Deutsch sprach und richtig entschied. */
 export const FIGUR_MODELL = 'airis-figur';
@@ -58,10 +62,30 @@ export async function figurEntladen() {
   await fetch(`${OLLAMA}/api/generate`, { method: 'POST', body: JSON.stringify({ model: FIGUR_MODELL, keep_alive: 0 }) }).catch(() => {});
 }
 
+/**
+ * Systemprompt: Persönlichkeit (figurPersona, unverändert) + getrennt davon Gedächtnis und Gelerntes.
+ * Gedächtnis/Lektionen sind Wissen und Hinweise – sie ersetzen nie die Persönlichkeit.
+ */
+export function figurSystemMitWissen(eingabe: string, jetzt = new Date()): string {
+  const f = fakten();
+  return [figurSystem(jetzt, nameAus(f)), gedaechtnisBlock(f), lektionenBlock(lektionenFuer(lektionen(), eingabe, jetzt.getTime()))].filter(Boolean).join('\n\n');
+}
+
 /** Auf eine Äußerung antworten: erst reden, dann (falls nötig) handeln. */
 export async function figurAntworten(eingabe: string): Promise<FigurAntwort & { modell: boolean; ms: number }> {
   const t = Date.now();
-  const roh = await frage(figurSystem(new Date()), figurNachrichten(verlauf, eingabe));
+  // „Merk dir …“ / „Vergiss …“: kontrollierbar und sofort, ohne Modell
+  const befehl = merkBefehl(eingabe);
+  if (befehl) {
+    const meldung = befehl.art === 'merken' ? merke(befehl.inhalt, 'figur') : vergiss(befehl.inhalt);
+    const sagen = befehl.art === 'merken' ? (meldung.startsWith('Wusste') ? 'Weiß ich schon!' : 'Okay, merk ich mir.') : meldung.startsWith('Vergessen') ? 'Okay, hab ich vergessen.' : 'Dazu hatte ich mir nichts gemerkt.';
+    const a: FigurAntwort = { sagen, art: 'reden', ziel: '', programm: '', gefuehl: 'freude', geste: 'nicken' };
+    verlauf.push({ nutzer: eingabe, airis: sagen, antwort: { art: 'reden', ziel: '', programm: '', gefuehl: 'freude', geste: 'nicken' } });
+    while (verlauf.length > VERLAUF_MAX) verlauf.shift();
+    return { ...a, modell: false, ms: Date.now() - t };
+  }
+  automatischMerken(eingabe, 'figur');
+  const roh = await frage(figurSystemMitWissen(eingabe), figurNachrichten(verlauf, eingabe));
   const a: FigurAntwort = roh ? figurAntwortAus(roh, eingabe)
     // Rückfall ohne Modell: alte Wortliste, kurze menschliche Bestätigung
     : istHandlung(eingabe) ? { sagen: 'Okay, mach ich!', art: 'handeln', ziel: eingabe, programm: '', gefuehl: 'freude', geste: 'nicken' }
@@ -75,7 +99,7 @@ export async function figurAntworten(eingabe: string): Promise<FigurAntwort & { 
 /** Ergebnis einer Aufgabe bzw. Recherche menschlich sagen. */
 export async function figurErgebnis(ziel: string, status: 'erledigt' | 'gescheitert' | 'abgebrochen', antwort: string): Promise<FigurAntwort & { ms: number }> {
   const t = Date.now();
-  const roh = await frage(figurSystem(new Date()), [{ role: 'user', content: ergebnisPrompt(ziel, status, antwort) }], 120);
+  const roh = await frage(figurSystemMitWissen(ziel), [{ role: 'user', content: ergebnisPrompt(ziel, status, antwort) }], 120);
   const a = roh ? figurAntwortAus(roh, ziel) : ergebnisRueckfall(status, antwort);
   const ergebnis: FigurAntwort = { ...a, art: 'reden', ziel: '', programm: '' };
   if (!roh || !gesprochen(ergebnis.sagen)) Object.assign(ergebnis, ergebnisRueckfall(status, antwort));
@@ -83,3 +107,30 @@ export async function figurErgebnis(ziel: string, status: 'erledigt' | 'gescheit
   while (verlauf.length > VERLAUF_MAX) verlauf.shift();
   return { ...ergebnis, ms: Date.now() - t };
 }
+
+/**
+ * Programm öffnen – mit Lernen: Scheitert der direkte Start mehrmals, nimmt sie beim nächsten Mal gleich den
+ * Aufgaben-Weg (die Oberfläche startet dann die Aufgabe wie bei jedem Fehlschlag). Klappt er, ist die Lektion erledigt.
+ */
+export async function figurOeffnenMitLernen(programm: string, starten: (name: string) => Promise<{ ok: boolean; text: string }>): Promise<{ ok: boolean; text: string; gelernt?: boolean }> {
+  if (direktAuslassen(lektionen(), programm, Date.now())) return { ok: false, text: `Gelernt: „${programm}“ startet hier nicht direkt – ich nehme gleich den Aufgaben-Weg.`, gelernt: true };
+  const r = await starten(programm).catch((e: Error) => ({ ok: false, text: String(e.message) }));
+  const beleg = oeffnenBeleg(r.ok, r.text);
+  if (beleg) lektionenAendern((l) => (beleg === 'erfolg' ? oeffnenErfolg(l, programm) : oeffnenFehlschlag(l, programm, Date.now())));
+  return { ok: beleg === 'erfolg', text: r.text };
+}
+
+/**
+ * Der Nutzer hat sie gestoppt bzw. korrigiert, BEVOR die angekündigte Handlung lief: Missverständnis merken.
+ * Belegt wird nur, was sie wirklich angekündigt hatte (letzte passende Antwort im Verlauf).
+ */
+export function figurKorrektur(eingabe: string, korrektur?: string): boolean {
+  const w = [...verlauf].reverse().find((x) => x.nutzer === eingabe && x.antwort && x.antwort.art !== 'reden');
+  if (!w?.antwort) return false;
+  const { art, ziel } = w.antwort;
+  lektionenAendern((l) => missverstanden(l, { eingabe, art, ziel, korrektur }, Date.now()));
+  return true;
+}
+
+/** Kurzzeitgedächtnis (Gesprächsverlauf der Figur) leeren. */
+export function figurGespraechVergessen() { verlauf.length = 0; }

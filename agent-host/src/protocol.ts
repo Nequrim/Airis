@@ -39,6 +39,10 @@ export interface EinrichtungPunkt { id: string; gruppe: 'system' | 'programm' | 
 export interface EinrichtungStand { punkte: EinrichtungPunkt[]; erledigt: boolean; laeuft: boolean }
 export interface Alles18Stand { laeuft: boolean; schritt: number; schritte: number; text: string; fehler: string[] }
 export type { LoraInfo } from './lorasLogik.js';
+export type { Fakt, FaktArt } from './gedaechtnisLogik.js';
+export type { Lektion } from './lektionenLogik.js';
+import type { Fakt } from './gedaechtnisLogik.js';
+import type { Lektion } from './lektionenLogik.js';
 export type { OffloadArt, VerbundEinstellung, BenchErgebnis, BenchKonfig, Entscheidung, KartenPlan } from './gpuVerbundLogik.js';
 import type { OffloadArt, VerbundEinstellung, BenchErgebnis, Entscheidung } from './gpuVerbundLogik.js';
 /** GPU-Verbund: Einstellung + Plan je Sprachmodell (passt es komplett in die GPUs, was würde sonst passieren). */
@@ -129,6 +133,13 @@ export type ClientMsg =
   | { type: 'chatLoeschenMehrere'; ids: string[] }
   | { type: 'gedaechtnis' }
   | { type: 'gedaechtnisVergessen'; text?: string }
+  /** Figur: gelernte Lektionen (Paket 5) */
+  | { type: 'lektionen' }
+  | { type: 'lektionVergessen'; id?: string }
+  /** Figur wurde vor einer angekündigten Handlung gestoppt/korrigiert → Missverständnis lernen */
+  | { type: 'figurKorrektur'; eingabe: string; korrektur?: string }
+  /** Kurzzeitgedächtnis der Figur (Gesprächsverlauf) leeren */
+  | { type: 'figurGespraechVergessen' }
   | { type: 'bilderListe' }
   | { type: 'bildSerie'; prompt: string; anzahl: number; breite: number; hoehe: number; schritte?: number; seed?: number; startbild?: string; staerke?: number; team?: 'schnell' | 'team' | 'beste'; anime?: boolean; aufwand?: Aufwand; herkunft?: string; auftragId?: string; lightning?: boolean; bearbeiten?: string }
   | { type: 'bildLoeschen'; datei: string }
@@ -297,7 +308,8 @@ export type ServerMsg =
   | { type: 'chatDelta'; id: string; /** true = bisherigen Antworttext verwerfen */ textNeu?: boolean; text?: string; denken?: string; werkzeug?: ChatWerkzeug; bild?: string; karte?: ChatKarte }
   | { type: 'pcEinstellungen'; einstellungen: { bereiche: Record<string, boolean>; homeAssistant?: { url: string; token: string }; ssh: { name: string; adresse: string; benutzer: string; schluessel?: string }[] } }
   | { type: 'chatKarte'; id: string; karte: ChatKarte }
-  | { type: 'gedaechtnis'; fakten: { text: string; seit: number }[] }
+  | { type: 'gedaechtnis'; fakten: Fakt[] }
+  | { type: 'lektionen'; liste: Lektion[] }
   | { type: 'chatEnde'; id: string; nachricht?: ChatNachricht; fehler?: string }
   | { type: 'bilder'; bilder: GalerieBild[] }
   | { type: 'artefakte'; liste: Artefakt[] }

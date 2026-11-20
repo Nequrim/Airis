@@ -68,7 +68,7 @@ export function Begleiter() {
   const r = useRef({ wartendeRede: null as string | null, zuletzt: Date.now(), sitzt: false, perch: null as [number, number, number, number] | null, antwort: '', sichtbar: false, blaseZeit: 0, spricht: false, player: false,
     // Dialog mit ihrem eigenen Modell: Antwort-Id, Nachschlagen, Ergebnis; „erst reden, dann handeln“
     dialogId: '', ergebnisId: '', nachschlagen: '', oeffnen: null as { id: string; ziel: string } | null, nachSprechen: null as (() => void) | null, sprachGestartet: false,
-    kommentar: null as { zeit: number; anlass: string } | null, laeuft: false, naechsterLauf: Date.now() + 20_000, zurArbeit: false });
+    kommentar: null as { zeit: number; anlass: string } | null, letzteEingabe: '', laeuft: false, naechsterLauf: Date.now() + 20_000, zurArbeit: false });
   r.current.player = player;
   const groesse = conf.groesse ?? 1;
 
@@ -165,6 +165,9 @@ export function Begleiter() {
       befehl: () => {},
       // Mitten im Satz unterbrochen: geplante „danach“-Aktion verwerfen; nicken (Stopp) bzw. aufhorchen macht die Engine
       unterbrochen: (u) => {
+        // Angekündigte Handlung noch nicht gelaufen und der Mensch stoppt/korrigiert → Missverständnis lernen (Paket 5)
+        if (r.current.nachSprechen && r.current.letzteEingabe && (u.art === 'stopp' || u.art === 'neu'))
+          socket.send({ type: 'figurKorrektur', eingabe: r.current.letzteEingabe, ...(u.art === 'neu' ? { korrektur: u.befehl } : {}) });
         r.current.nachSprechen = null; r.current.wartendeRede = null;
         sende('USER_INTERRUPTED', { art: u.art });
         if (u.art === 'stopp' && !aufgabeRef.current) setBlase('');
@@ -179,7 +182,7 @@ export function Begleiter() {
       },
       ausfuehren: (text) => {
         if (STOPP.test(text.trim())) { socket.send({ type: 'aufgabeStoppen' }); sende('EMOTION_CHANGED', { stimmung: 'ruhe', dauerMs: 0 }); sagRef.current('Okay, ich höre auf.', 4000, true); return true; }
-        r.current.antwort = '';
+        r.current.antwort = ''; r.current.letzteEingabe = text;
         sende('AI_THINKING_STARTED', { quelle: 'sprache' });
         setBlase('…');
         r.current.dialogId = `d-${Date.now()}`;

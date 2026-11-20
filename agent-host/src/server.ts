@@ -8,7 +8,8 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import { readFileSync, writeFileSync, existsSync, statSync, readdirSync, createReadStream, copyFileSync, mkdirSync, mkdtempSync, rmSync, type Dirent } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { hoeren, hoerenVorwaermen } from './hoeren.js';
-import { figurAntworten, figurEntladen, figurErgebnis, figurVorwaermen } from './figurDialog.js';
+import { figurAntworten, figurEntladen, figurErgebnis, figurGespraechVergessen, figurKorrektur, figurOeffnenMitLernen, figurVorwaermen } from './figurDialog.js';
+import { lektionen, lektionVergessen } from './lektionen.js';
 import { execFile } from 'node:child_process';
 import { basename } from 'node:path';
 import { chatListe, chatVerlauf, chatSenden, chatStopp, chatUmbenennen, chatLoeschen } from './chat.js';
@@ -431,7 +432,12 @@ wss.on('connection', (ws) => {
         case 'medienSteuern': await medienSteuern(m.aktion); await new Promise((r) => setTimeout(r, 400)); return broadcast({ type: 'medien', stand: await medienStand() });
         case 'begleiterAktion': begleiterAktion(m.aktion, m.text); return;
         case 'figurSprechen': void figurAntworten(m.text).then((a) => reply({ type: 'figurAntwort', id: m.id, ...a })); return;
-        case 'figurOeffnen': void pcAusfuehren('programm_starten', { name: m.programm }).then((r) => reply({ type: 'figurOffen', id: m.id, ok: r.ok && /^Gestartet/.test(r.text), text: r.text })).catch((e) => reply({ type: 'figurOffen', id: m.id, ok: false, text: String((e as Error).message) })); return;
+        // mit Lernen: mehrfach gescheiterte Programme startet sie nicht mehr direkt (Paket 5)
+        case 'figurOeffnen': void figurOeffnenMitLernen(m.programm, (name) => pcAusfuehren('programm_starten', { name })).then((r) => reply({ type: 'figurOffen', id: m.id, ok: r.ok, text: r.text })); return;
+        case 'figurKorrektur': figurKorrektur(m.eingabe, m.korrektur); return reply({ type: 'lektionen', liste: lektionen() });
+        case 'figurGespraechVergessen': figurGespraechVergessen(); return;
+        case 'lektionen': return reply({ type: 'lektionen', liste: lektionen() });
+        case 'lektionVergessen': lektionVergessen(m.id); return reply({ type: 'lektionen', liste: lektionen() });
         case 'figurErgebnis': void figurErgebnis(m.ziel, m.status, m.antwort).then((a) => reply({ type: 'figurAntwort', id: m.id, ...a })); return;
         case 'aufgabeStarten': try { void figurEntladen(); aufgabeStarten(m.ziel, m.quelle ?? 'sprache'); } catch (e) { reply({ type: 'aufgabeFehler', text: String((e as Error).message) }); } return;
         case 'aufgabeStoppen': aufgabeStoppen(m.id); return;

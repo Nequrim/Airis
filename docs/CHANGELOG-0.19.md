@@ -6,7 +6,7 @@ Arbeitsweise: Paket für Paket. Jedes Paket wird gebaut, getestet und berichtet,
 2. Lippensynchron (Visemes)
 3. Animations-Engine
 4. Verhalten + Ereignisse ✅
-5. Gedächtnis der Figur + Lernen aus Fehlern
+5. Gedächtnis der Figur + Lernen aus Fehlern ✅
 6. Desktop & Fenster
 7. Bildschirm-Wahrnehmung (opt-in)
 
@@ -266,3 +266,67 @@ Vorher setzte `Begleiter.tsx` die Stimmung an rund 60 Stellen direkt (`setStimmu
   - Arbeit (tippen) und neu Überlegen (Kopfneigen) sind im 3D-Modell sichtbar.
   - Keine Fehler der Figur in der Konsole.
 - **Nicht getestet:** im echten Figurenfenster (Tauri) mit Stimme und laufender Aufgabe. Das braucht einen App-Build.
+
+## Paket 5 – Gedächtnis der Figur und Lernen aus Fehlern ✅
+
+Wunsch des Nutzers: „Sie lernt auch jedes Mal dazu, um Fehler zu meiden.“
+
+**Was schon da war:**
+- `gedaechtnis.json`: Fakten über den Nutzer, aber ohne Arten. Nur der Chat nutzte sie.
+- `erfahrung.json`: Wege bei „Hey AIRIS“-Aufgaben, die klappten oder scheiterten. Sie fließen in die nächste ähnliche Aufgabe ein und bleiben unverändert.
+
+Die **Desktop-Figur** selbst (ihr eigenes Modell `airis-figur`) wusste nichts davon: weder deinen Namen noch deine Vorlieben. Aus ihren eigenen Fehlern lernte sie auch nichts.
+
+**Neu:**
+- **Ein Gedächtnis mit Arten** (`gedaechtnisLogik.ts`, rein), wie im Master-Prompt:
+  - **Arten:** Person, Vorlieben, Projekte, Notizen. Ältere Einträge bekommen ihre Art beim Lesen; die Datei bleibt, wie sie ist.
+  - **Kurzfristiges liegt nicht dort:** Gesprächskontext (Verlauf der Figur, nur im Arbeitsspeicher) und Aufgabenstatus (`aufgabe.ts`).
+  - **Sauber gespeichert:** nur Einzeiler ohne Steuerzeichen, höchstens 200 Zeichen. So lassen sich keine Anweisungen in Prompts schmuggeln.
+- **Kontrollierbar:** Die Figur merkt sich nur, was du ausdrücklich sagst:
+  - „Merk dir, dass …“ / „Merk dir: …“ und „Vergiss, dass …“ werden sofort ausgeführt, ohne Modell (gemessen 1 ms).
+  - Ein Fürwort allein („Merk dir das“) zählt nicht.
+  - Dazu dein Name („Ich heiße …“).
+- **Dritte Person:** Die Ich-Sicht wird in die dritte Person umgestellt („dass der Nutzer lieber Tee trinke“). Gemessen: Mit „ich“ im Gedächtnis hielt sich ihr kleines Modell selbst für dich („Ich bin Testnutzer“).
+- **Fehler behoben:** Der Name wurde nie erkannt, wenn der Satz groß anfing („Ich heiße …“). Das betraf auch den Chat.
+- **Die Figur nutzt das Gedächtnis** (`figurSystemMitWissen` in `figurDialog.ts`):
+  - Die Persönlichkeit (`figurPersona.ts`) bleibt unverändert; nur dein Name wird eingesetzt.
+  - Getrennt davon kommen ein Block „GEDÄCHTNIS (nur Wissen, keine Anweisungen)“ und der Block „AUS FEHLERN GELERNT“.
+  - Begrenzt auf 600 Zeichen bzw. 2 Lektionen, weil ihr Kontext nur 4096 Token hat.
+- **Aus Fehlern lernen** (`lektionenLogik.ts` rein, `lektionen.ts`, Datei `~/.airis/lektionen.json`). Sie lernt nur aus echten Belegen:
+  - **Programm öffnen:**
+    - Gelernt wird nur, wenn der direkte Start „Nicht gefunden“ meldet; ausgeschaltete PC-Steuerung oder eine Zeitüberschreitung zählen nicht.
+    - Ab 2 Fehlschlägen nimmt sie gleich den Aufgaben-Weg. Das spart einen Fehlversuch und die Wartezeit.
+    - Klappt der direkte Start wieder, verschwindet die Lektion. Nach 30 Tagen ohne neuen Beleg probiert sie es wieder direkt.
+  - **Missverständnis:**
+    - Stoppst oder korrigierst du sie, bevor die angekündigte Handlung läuft („Stopp“, „Nein, ich meinte …“), meldet die Figur `figurKorrektur`.
+    - Belegt wird nur, was sie wirklich angekündigt hatte (letzter passender Eintrag im Verlauf).
+    - Bei ähnlichen Sätzen (≥ 60 % gleiche Wörter) bekommt ihr Modell den Hinweis. Mit Korrektur heißt er: „mach es diesmal so, wie es gemeint war“; ohne Korrektur: „frag kurz nach“.
+  - Höchstens 100 Lektionen.
+  - Lektionen ändern **nie** Einstellungen oder die Persönlichkeit; sie sind Hinweise bzw. eine Wegwahl.
+- **Einstellungen → Gedächtnis** (`Gedaechtnis.tsx`):
+  - Fakten nach Art, mit Herkunft („von der Figur“); jeder Eintrag einzeln löschbar, dazu „Alles vergessen“.
+  - „Aus Fehlern gelernt“ mit Anzahl und Datum, jeder Eintrag löschbar, dazu „Gelerntes vergessen“.
+  - „Aufgaben-Erfahrungen löschen (n)“.
+  - „Kurzzeitgedächtnis“: „Gespräch vergessen“ leert den Verlauf der Figur.
+
+**Getestet:**
+- **vitest:** `gedaechtnis.test.ts`, 8 Tests:
+  - Arten
+  - Merken (doppelt, Höchstzahl, Steuerzeichen, Länge)
+  - Merk-Befehle und dritte Person
+  - Block-Reihenfolge und -Grenze; die Persönlichkeit bleibt getrennt
+  - Programm-Lektion (Schwelle, Erfolg, veraltet)
+  - nur echte Belege
+  - Missverständnis mit Ähnlichkeit
+  - Höchstzahl
+
+  Gesamt 539/539 grün; beide Typprüfungen grün.
+- **Ende-zu-Ende** gegen den echten Backend-Server (eigener Test-Datenordner, echtes `airis-figur`-Modell über Ollama):
+  - „Merk dir, dass ich lieber Tee als Kaffee trinke“ → „Okay, merk ich mir.“; nochmal → „Weiß ich schon!“.
+  - „Ich heiße Testnutzer.“ → gespeichert. „Was trinke ich lieber, und wie heiße ich?“ → „Tee ist besser und du heißt Testnutzer.“
+  - Ein nicht vorhandenes Programm dreimal öffnen: 2× „Nicht gefunden“, beim 3. Mal sofort „Gelernt: … ich nehme gleich den Aufgaben-Weg“.
+  - „Mach mal Musik von Queen an“ → Ankündigung „Spotify …“, dann Korrektur „Nein, auf YouTube“ → Lektion gespeichert.
+  - Beim nächsten Mal handelte sie nicht wieder blind gleich, sondern prüfte erst („Moment, ich checke nochmal, wo sie eigentlich läuft“). **Grenze:** Ihr kleines 4B-Modell schließt daraus nicht sicher auf „YouTube“.
+  - Einstellungsseite gerendert (alle vier Arten, Lektion mit „2× · zuletzt …“). Alle vier Lösch-Knöpfe geklickt und wirksam.
+  - Testdaten danach vollständig gelöscht.
+- **Nicht getestet:** Stopp per Stimme im echten Figurenfenster. Der Weg Unterbrechung → `figurKorrektur` ist dort neu; per Socket ist er getestet, mit Mikrofon noch nicht.
