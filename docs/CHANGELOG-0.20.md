@@ -1,4 +1,4 @@
-# AIRIS 0.20.0 (in Arbeit) – AIRIS-Firma: ein selbstorganisiertes KI-Team für jedes Projekt
+# AIRIS 0.20.0 – AIRIS-Firma: ein selbstorganisiertes KI-Team für jedes Projekt
 
 **Wunsch des Nutzers (20.11.2026):** AIRIS soll im Hintergrund selbst ein KI-Team aus Agenten und Unteragenten bilden. Das Team stellt Projekte jeder Art selbstständig fertig, wie eine darauf spezialisierte Firma. Steckt es fest, sucht es selbst nach einer Lösung.
 
