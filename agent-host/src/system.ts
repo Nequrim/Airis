@@ -45,11 +45,27 @@ export function setzeKontextModus(m: KontextModus) { kontextModus = m; variantsC
 export function variantenPruefen() { variantsChecked = false; }
 export const aktuellerKontextModus = () => kontextModus;
 
+/** AIRIS-LLM-Einstellung, wenn der Dienst läuft (30 s zwischengespeichert – wird bei jeder Statusabfrage gefragt). */
+let llmCache: { zeit: number; wert: { parallel?: number; kvTyp?: string; maxGeladen?: number } | null } = { zeit: 0, wert: null };
+function llmEinstellung() {
+  if (Date.now() - llmCache.zeit < 30_000) return llmCache.wert;
+  let wert = null;
+  try {
+    const l = JSON.parse(readFileSync('/etc/airis-llm/einstellungen.json', 'utf8'));
+    if (execFileSync('systemctl', ['is-active', 'airis-llm'], { encoding: 'utf8' }).trim() === 'active') wert = l;
+  } catch { /* kein AIRIS-LLM oder nicht aktiv */ }
+  llmCache = { zeit: Date.now(), wert };
+  return wert;
+}
+
 /** OLLAMA_KV_CACHE_TYPE – aus der eigenen Umgebung oder (falls AIRIS vor dem Setzen gestartet wurde) aus HKCU\Environment. */
 let kvTypCache: string | undefined | null = null;
 export function ollamaUmgebung(name: string): string | undefined {
   if (process.env[name]) return process.env[name];
   if (!WIN) {
+    // Linux mit AIRIS-LLM (llama.cpp statt Ollama): Werte aus dessen Einstellung
+    const l = llmEinstellung();
+    if (l) { const wert = ({ OLLAMA_NUM_PARALLEL: l.parallel, OLLAMA_KV_CACHE_TYPE: l.kvTyp, OLLAMA_MAX_LOADED_MODELS: l.maxGeladen } as Record<string, unknown>)[name]; if (wert !== undefined) return String(wert); }
     // Linux: Ollama läuft als systemd-Dienst – Variablen stehen in dessen Override-Dateien
     for (const d of ['/etc/systemd/system/ollama.service.d', '/etc/systemd/system']) {
       try {

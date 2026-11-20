@@ -170,3 +170,61 @@ export function dropinSkript(inhalt: string): string {
   const q = inhalt.replace(/'/g, `'"'"'`);
   return `mkdir -p ${OLLAMA_DROPIN_ORDNER} && printf '%s' '${q}' > ${OLLAMA_DROPIN_ORDNER}/${OLLAMA_DROPIN} && rm -f ${OLLAMA_DROPIN_ORDNER}/${OLLAMA_DROPIN_ALT} && systemctl daemon-reload && systemctl restart ollama`;
 }
+
+// ---------- AIRIS-LLM: llama.cpp statt Ollama (nur Linux) ----------
+/** Fest eingetragene llama.cpp-Ausgabe (Vulkan, Linux x64) mit Prüfsumme – Update = neue Zeile hier. */
+export const LLAMA_CPP = {
+  version: 'b12590',
+  url: 'https://github.com/ggml-org/llama.cpp/releases/download/b12590/llama-b12590-bin-ubuntu-vulkan-x64.tar.gz',
+  sha256: '3b9b3c8a6412523b2a75f87b81b97c2f7c690b66dcad42e9c23f5859402a8c3a',
+  ordner: '/opt/llama.cpp',
+} as const;
+export const LLM_EINSTELLUNG = '/etc/airis-llm/einstellungen.json';
+export const LLM_UNIT = '/etc/systemd/system/airis-llm.service';
+
+export interface LlmVerbund { parallel: number; maxGeladen: number; kvTyp: 'q8_0' | 'f16' | 'q4_0' }
+/** Einstellungsdatei für AIRIS-LLM aus GPU-Plan (sichtbare Karten) und GPU-Verbund (wie zuvor die OLLAMA_*-Variablen). */
+export function llmEinstellungAus(karten: number[], v: LlmVerbund): Record<string, unknown> {
+  return {
+    llamaServer: `${LLAMA_CPP.ordner}/current/llama-server`, modelle: '/usr/share/ollama/.ollama/models', host: '127.0.0.1', port: 11434,
+    kvTyp: v.kvTyp, parallel: v.parallel, maxGeladen: v.maxGeladen, karten: karten.join(','), keepAlive: -1,
+    cacheRamMiB: 512, fitZielMiB: 256, flashAttention: 'on', standardKontext: 8192,
+  };
+}
+export const llmEinstellungText = (e: Record<string, unknown>) => `${JSON.stringify(e, null, 1)}\n`;
+
+/** systemd-Dienst: läuft als Benutzer „ollama“ (Modellablage gehört ihm), mit dem Node von AIRIS. */
+export function llmUnitText(node: string, skript: string): string {
+  return [
+    '[Unit]', 'Description=AIRIS-LLM – Sprachmodell-Dienst (llama.cpp, Ollama-kompatibel)', 'After=network-online.target gpu-stromlimit.service', 'Conflicts=ollama.service', '',
+    '[Service]', 'User=ollama', 'Group=ollama', 'Environment=HOME=/usr/share/ollama', `ExecStart=${node} ${skript} --einstellungen ${LLM_EINSTELLUNG}`,
+    'Restart=always', 'RestartSec=3', 'KillMode=mixed', 'TimeoutStopSec=20', '',
+    '[Install]', 'WantedBy=multi-user.target', '',
+  ].join('\n');
+}
+
+const q = (s: string) => `'${s.replace(/'/g, `'"'"'`)}'`;
+/**
+ * Root-Skript: llama.cpp (geprüft) installieren, falls die Version fehlt; Einstellung + Dienst schreiben; Ollama ABSCHALTEN
+ * (nicht deinstallieren – Rückfall), AIRIS-LLM starten; earlyoom schützt llama-server wie zuvor ollama.
+ */
+export function llmDienstSkript(einstellung: string, unit: string): string {
+  const v = `${LLAMA_CPP.ordner}/${LLAMA_CPP.version}`;
+  return [
+    'set -e',
+    `if [ ! -x ${v}/llama-${LLAMA_CPP.version}/llama-server ]; then`,
+    `  mkdir -p ${v} && curl -fsSL -o /tmp/llama-${LLAMA_CPP.version}.tgz ${LLAMA_CPP.url}`,
+    `  echo "${LLAMA_CPP.sha256}  /tmp/llama-${LLAMA_CPP.version}.tgz" | sha256sum -c -`,
+    `  tar -xzf /tmp/llama-${LLAMA_CPP.version}.tgz -C ${v} && rm -f /tmp/llama-${LLAMA_CPP.version}.tgz`,
+    'fi',
+    `ln -sfn ${v}/llama-${LLAMA_CPP.version} ${LLAMA_CPP.ordner}/current`,
+    `mkdir -p /etc/airis-llm && printf '%s' ${q(einstellung)} > ${LLM_EINSTELLUNG}`,
+    `printf '%s' ${q(unit)} > ${LLM_UNIT}`,
+    `if [ -f /etc/default/earlyoom ] && ! grep -q llama-server /etc/default/earlyoom; then sed -i 's/|ollama)/|ollama|llama-server|airis-llm)/' /etc/default/earlyoom && systemctl restart earlyoom || true; fi`,
+    'systemctl daemon-reload',
+    'systemctl disable --now ollama 2>/dev/null || true',
+    'systemctl enable airis-llm && systemctl restart airis-llm',
+  ].join('\n');
+}
+/** Zurück zu Ollama (Rückfall). */
+export const ollamaRueckfallSkript = () => 'systemctl disable --now airis-llm 2>/dev/null || true; systemctl enable --now ollama';

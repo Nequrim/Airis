@@ -6,7 +6,7 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { DATA_DIR, OLLAMA } from './env.js';
-import { gpuEinstellung, modellOrdner } from './hardware.js';
+import { gpuEinstellung, sprachInstanz } from './hardware.js';
 import { ollamaDienstUmgebung } from './hardwareLogik.js';
 import { SPRACHMODELLE } from './katalog.js';
 import { gpuStatus, verbundMasse } from './system.js';
@@ -51,12 +51,11 @@ async function entladeHauptOllama() {
 async function laufe(modell: string, k: BenchKonfig): Promise<BenchErgebnis> {
   const basis: BenchErgebnis = { konfig: k, modell, ok: false };
   const e = verbundEinstellung();
-  const env = {
-    ...process.env,
-    ...ollamaDienstUmgebung({ hauptKarten: k.karten, helfer: [] }, 'zusammen', [], { ...e, kvTyp: k.kvTyp, parallel: k.parallel, maxGeladen: 1, verteilen: true }),
-    OLLAMA_NUM_PARALLEL: String(k.parallel), OLLAMA_HOST: `127.0.0.1:${PORT}`, OLLAMA_MODELS: modellOrdner(), OLLAMA_KEEP_ALIVE: '1m',
-  };
-  proz = spawn('ollama', ['serve'], { env, stdio: 'ignore', windowsHide: true });
+  const inst = sprachInstanz(PORT, k.karten, {
+    parallel: k.parallel, kvTyp: k.kvTyp, keepAliveS: 60,
+    env: { ...ollamaDienstUmgebung({ hauptKarten: k.karten, helfer: [] }, 'zusammen', [], { ...e, kvTyp: k.kvTyp, parallel: k.parallel, maxGeladen: 1, verteilen: true }), OLLAMA_NUM_PARALLEL: String(k.parallel) },
+  });
+  proz = spawn(inst.exe, inst.args, { env: inst.env, stdio: 'ignore', windowsHide: true });
   const ende = new Promise<void>((r) => proz?.once('exit', () => r()));
   proz.once('error', () => { /* kein ollama im PATH – bereit() schlägt fehl */ });
   try {

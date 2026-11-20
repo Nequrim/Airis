@@ -1,9 +1,10 @@
 // Hardware-Scan (GPUs, RAM, CPU, Speicher) und Verwaltung mehrerer GPUs:
 // „Zusammen“ = ein Ollama über alle Karten, „Verteilen“ = je Karte ein eigenes Ollama (Unteragenten/Jury/Bild-KI parallel).
-import { execFile, spawn, type ChildProcess } from 'node:child_process';
+import { execFile, execFileSync, spawn, type ChildProcess } from 'node:child_process';
 import { existsSync, readFileSync, readdirSync, realpathSync, writeFileSync, statfsSync } from 'node:fs';
 import { cpus, homedir, totalmem } from 'node:os';
-import { basename, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { gpusAusSysfs, istKarte, kartenInPciReihenfolge, lspciNamen, vulkanGeraete, type SysfsKarte, type VulkanGeraet } from './einrichtungLogik.js';
 import { EventEmitter } from 'node:events';
 import { DATA_DIR, OLLAMA } from './env.js';
@@ -127,16 +128,33 @@ export function modellOrdner(): string {
   return join(homedir(), '.ollama', 'models');
 }
 
+/**
+ * Weitere Sprachmodell-Instanz (Modus „Verteilen“, GPU-Benchmark): unter Linux mit AIRIS-LLM eine eigene AIRIS-LLM-Instanz
+ * (llama.cpp) auf eigenem Port und eigenen Karten, sonst `ollama serve`.
+ */
+export function sprachInstanz(port: number, karten: number[], o: { parallel?: number; kvTyp?: string; keepAliveS?: number; env?: Record<string, string> }): { exe: string; args: string[]; env: NodeJS.ProcessEnv } {
+  const skript = join(dirname(fileURLToPath(import.meta.url)), 'airis-llm.mjs');
+  const llm = process.platform === 'linux' && existsSync(skript) && existsSync('/etc/airis-llm/einstellungen.json')
+    && (() => { try { return execFileSync('systemctl', ['is-active', 'airis-llm'], { encoding: 'utf8' }).trim() === 'active'; } catch { return false; } })();
+  if (llm) {
+    return {
+      exe: process.execPath,
+      args: [skript, '--einstellungen', '/etc/airis-llm/einstellungen.json', '--port', String(port), '--karten', karten.join(','),
+        ...(o.parallel ? ['--parallel', String(o.parallel)] : []), ...(o.kvTyp ? ['--kv', o.kvTyp] : []), ...(o.keepAliveS !== undefined ? ['--keep-alive', String(o.keepAliveS)] : [])],
+      env: { ...process.env },
+    };
+  }
+  return { exe: 'ollama', args: ['serve'], env: { ...process.env, ...(o.env ?? {}), OLLAMA_HOST: `127.0.0.1:${port}`, OLLAMA_MODELS: modellOrdner(), ...(o.keepAliveS !== undefined ? { OLLAMA_KEEP_ALIVE: `${o.keepAliveS}s` } : {}) } };
+}
+
 export async function instanzenStarten() {
   const p = plan();
   const soll = new Set(p.helfer.map((h) => h.port));
   for (const [port, proz] of helfer) if (!soll.has(port)) { proz.kill(); helfer.delete(port); }
   for (const h of p.helfer) {
     if (helfer.has(h.port)) continue;
-    const proz = spawn('ollama', ['serve'], {
-      env: { ...process.env, ...ollamaDienstUmgebung({ hauptKarten: [h.karte], helfer: [] }, 'verteilen', herstellerVon([h.karte])), OLLAMA_HOST: `127.0.0.1:${h.port}`, OLLAMA_MODELS: modellOrdner(), OLLAMA_KEEP_ALIVE: '30m' },
-      stdio: 'ignore', windowsHide: true,
-    });
+    const i = sprachInstanz(h.port, [h.karte], { keepAliveS: 1800, env: ollamaDienstUmgebung({ hauptKarten: [h.karte], helfer: [] }, 'verteilen', herstellerVon([h.karte])) });
+    const proz = spawn(i.exe, i.args, { env: i.env, stdio: 'ignore', windowsHide: true });
     proz.on('error', () => helfer.delete(h.port));
     proz.on('exit', () => helfer.delete(h.port));
     helfer.set(h.port, proz);

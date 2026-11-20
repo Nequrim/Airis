@@ -4,7 +4,8 @@ import { EventEmitter } from 'node:events';
 import { execFile, spawn } from 'node:child_process';
 import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, renameSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { DATA_DIR, OLLAMA } from './env.js';
 import { verbundEinstellung } from './gpuVerbund.js';
 import { WIN, LINUX } from './plattform.js';
@@ -21,6 +22,7 @@ import { ALLE_SPRACHMODELLE, downloadGb } from './katalog.js';
 import { ollamaUmgebung, variantenPruefen } from './system.js';
 import type { EinrichtungPunkt, EinrichtungStand } from './protocol.js';
 import { stimmeVorbereiten } from './vorlesen.js';
+import { llmDienstSkript, llmEinstellungAus, llmEinstellungText, llmUnitText, LLAMA_CPP, LLM_EINSTELLUNG, ollamaRueckfallSkript } from './einrichtungLogik.js';
 import { altGefunden, aptBefehl, aptUnbekannt, aufraeumPlan, dropinHinweis, dropinSkript, GRUB_DATEI, OLLAMA_DROPIN, OLLAMA_DROPIN_ALT, OLLAMA_DROPIN_ORDNER, pkexecHindernis, POLKIT_AGENT_MUSTER, runpmEingetragen, runpmSkript, runpmZustand, vulkanOk } from './einrichtungLogik.js';
 
 export const einrichtungEvents = new EventEmitter();
@@ -28,10 +30,19 @@ const MERKER = join(DATA_DIR, 'einrichtung.json');
 const melde = () => einrichtungEvents.emit('aenderung');
 
 let ollamaLaeuft = false, ollamaVersion = '';
+/** Läuft auf Port 11434 AIRIS-LLM (llama.cpp) statt Ollama? */
+let llmDienst = false;
 async function pruefeOllama() {
   try { const v = await (await fetch(`${OLLAMA}/api/version`, { signal: AbortSignal.timeout(15_000) })).json() as { version: string }; ollamaLaeuft = true; ollamaVersion = v.version; }
   catch { ollamaLaeuft = false; }
+  try { llmDienst = ollamaLaeuft && (await (await fetch(`${OLLAMA}/api/airis`, { signal: AbortSignal.timeout(5000) })).json() as { dienst?: string }).dienst === 'airis-llm'; }
+  catch { llmDienst = false; }
 }
+export const llmDienstAktiv = () => llmDienst;
+/** Gebündelter AIRIS-LLM-Dienst neben dem Backend (installierte App: sidecar/airis-llm.mjs). */
+const LLM_SKRIPT = join(dirname(fileURLToPath(import.meta.url)), 'airis-llm.mjs');
+/** Soll-Inhalt der Einstellungsdatei (Karten aus dem GPU-Plan, Parallelität/KV aus dem GPU-Verbund). */
+const llmSoll = () => { const v = verbundEinstellung(); return llmEinstellungText(llmEinstellungAus(plan().hauptKarten, { parallel: v.parallel, maxGeladen: v.maxGeladen, kvTyp: v.kvTyp })); };
 let modellNamen = new Set<string>();
 async function pruefeModelle() {
   try { const j = await (await fetch(`${OLLAMA}/api/tags`, { signal: AbortSignal.timeout(15_000) })).json() as { models: { name: string }[] }; modellNamen = new Set(j.models.flatMap((m) => [m.name, m.name.replace(/:latest$/, '')])); } catch { /* Ollama aus */ }
@@ -107,7 +118,8 @@ export function einrichtungStand(): EinrichtungStand {
     return { status: ok ? 'ok' : 'fehlt' };
   };
   // --- System / Treiber ---
-  punkte.push({ id: 'ollama', gruppe: 'system', name: 'Ollama', zweck: 'Läuft die Sprachmodelle lokal', empfohlen: true, ...st('ollama', ollamaLaeuft), ...(ollamaLaeuft ? { text: `Version ${ollamaVersion}` } : {}) });
+  if (llmDienst) punkte.push({ id: 'ollama', gruppe: 'system', name: 'Sprachmodell-Dienst', zweck: 'Läuft die Sprachmodelle lokal', empfohlen: true, status: 'ok', text: `AIRIS-LLM mit llama.cpp ${LLAMA_CPP.version} (Ollama ist aus, bleibt als Rückfall installiert)` });
+  else punkte.push({ id: 'ollama', gruppe: 'system', name: 'Ollama', zweck: 'Läuft die Sprachmodelle lokal', empfohlen: true, ...st('ollama', ollamaLaeuft), ...(ollamaLaeuft ? { text: `Version ${ollamaVersion}` } : {}) });
   if (WIN) {
     const nv = hw?.gpus.find((g) => g.hersteller === 'nvidia');
     const alt = nv?.treiber && Number(nv.treiber.split('.')[0]) < 570;
@@ -125,9 +137,16 @@ export function einrichtungStand(): EinrichtungStand {
         ? { id: 'amd-runpm', gruppe: 'system', name: 'AMD-Mehrkarten-Stabilität', zweck, empfohlen: true, status: 'manuell', text: 'Neustart nötig – danach ist die Einstellung aktiv.' }
         : { id: 'amd-runpm', gruppe: 'system', name: 'AMD-Mehrkarten-Stabilität', zweck, empfohlen: true, ...st('amd-runpm', runpm === 'ok') });
     }
+    // llama.cpp statt Ollama (AIRIS-LLM): nur mit gebündeltem Dienst (installierte App)
+    if (existsSync(LLM_SKRIPT) || llmDienst) {
+      const aktuell = llmDienst && lies(LLM_EINSTELLUNG) === llmSoll();
+      const v = verbundEinstellung();
+      punkte.push({ id: 'llm-dienst', gruppe: 'system', name: 'llama.cpp statt Ollama', zweck: `AIRIS-LLM: llama.cpp ${LLAMA_CPP.version} (Vulkan) mit Ollama-Schnittstelle – AIRIS, KID, BauBot laufen unverändert. Karten ${plan().hauptKarten.join(', ') || '–'}, ${v.parallel} Anfrage(n) gleichzeitig, KV ${v.kvTyp}`, empfohlen: true, ...st('llm-dienst', aktuell), ...(llmDienst && !aktuell ? { text: 'Einstellung geändert – „Einrichten“ übernimmt sie (Dienst startet neu).' } : {}) });
+      if (llmDienst) punkte.push({ id: 'ollama-rueckfall', gruppe: 'system', name: 'Zurück zu Ollama', zweck: 'Nur falls mit llama.cpp etwas nicht läuft: AIRIS-LLM aus, Ollama wieder an', empfohlen: false, ...st('ollama-rueckfall', false) });
+    }
     const dienst = st('ollama-dienst', overrideAktuell());
     const fremd = dienst.status === 'ok' || dienst.status === 'fehlt' ? dropinHinweis(dropinDateien()) : null;
-    punkte.push({ id: 'ollama-dienst', gruppe: 'system', name: 'Ollama für deine Grafikkarten', zweck: `Vulkan an, Flash Attention + Cache q8_0, Karten ${plan().hauptKarten.join(', ') || '–'} (${gpuEinstellung().modus === 'zusammen' ? (plan().hauptKarten.length > 1 ? 'zusammen wie eine GPU, über alle Karten verteilt' : 'zusammen wie eine GPU') : 'Aufgaben verteilt'})`, empfohlen: true, ...dienst, ...(fremd ? { text: fremd } : {}) });
+    if (!llmDienst) punkte.push({ id: 'ollama-dienst', gruppe: 'system', name: 'Ollama für deine Grafikkarten', zweck: `Vulkan an, Flash Attention + Cache q8_0, Karten ${plan().hauptKarten.join(', ') || '–'} (${gpuEinstellung().modus === 'zusammen' ? (plan().hauptKarten.length > 1 ? 'zusammen wie eine GPU, über alle Karten verteilt' : 'zusammen wie eine GPU') : 'Aufgaben verteilt'})`, empfohlen: true, ...dienst, ...(fremd ? { text: fremd } : {}) });
     punkte.push({ id: 'pakete', gruppe: 'system', name: 'Systemprogramme', zweck: 'ffmpeg, ripgrep, GitHub CLI (Updates), zenity (Dialoge), vulkan-tools', empfohlen: true, ...st('pakete', ['ffmpeg', 'rg', 'gh', 'zenity', 'vulkaninfo'].every((b) => befehle[b])) });
     if (altGefunden(altDateien(), HOME) || altVerschoben || laufend.has('alt-aufraeumen')) {
       punkte.push({ id: 'alt-aufraeumen', gruppe: 'system', name: 'Alte Version aufräumen', zweck: 'Eine alte selbstgebaute AIRIS (~/Airis) verdeckt im Menü die neue – wird nur nach ~/airis-alt verschoben, nichts gelöscht', empfohlen: true,
@@ -202,6 +221,17 @@ async function ausfuehren(id: string) {
       mkdirSync(auf.ziel, { recursive: true });
       for (const s of auf.schritte) renameSync(s.von, s.nach);          // nur verschieben, nie löschen
       altVerschoben = auf.ziel.replace(HOME, '~');
+    } else if (id === 'llm-dienst') {
+      if (!existsSync(LLM_SKRIPT)) throw new Error('AIRIS-LLM ist in dieser Version nicht enthalten (nur in der installierten App).');
+      text(`Installiert llama.cpp ${LLAMA_CPP.version} und den Dienst (Passwortdialog) …`);
+      await alsRoot(llmDienstSkript(llmSoll(), llmUnitText(process.execPath, LLM_SKRIPT)));
+      for (let i = 0; i < 30 && !llmDienst; i++) { await new Promise((r) => setTimeout(r, 1000)); await pruefeOllama(); }
+      if (!llmDienst) throw new Error('AIRIS-LLM antwortet nicht – Protokoll: journalctl -u airis-llm');
+      variantenPruefen();
+    } else if (id === 'ollama-rueckfall') {
+      text('Schaltet Ollama wieder ein (Passwortdialog) …');
+      await alsRoot(ollamaRueckfallSkript());
+      for (let i = 0; i < 30 && (llmDienst || !ollamaLaeuft); i++) { await new Promise((r) => setTimeout(r, 1000)); await pruefeOllama(); }
     } else if (id === 'ollama-dienst') {
       text('Richtet den Ollama-Dienst ein (Passwortdialog) …');
       await alsRoot(dropinSkript(ollamaOverride()));

@@ -51,6 +51,8 @@ copyFileSync(join(root, 'vm', 'diener.ps1'), join(stage, 'stream', 'diener.ps1')
 
 // 2) Backend bündeln (eigener Code in eine Datei, Pakete bleiben extern)
 run(`npx esbuild src/server.ts --bundle --platform=node --format=esm --target=node22 --outfile="${join(side, 'server.mjs')}" --external:@anthropic-ai/* --external:ws`, host);
+// 2a) AIRIS-LLM: Ollama-kompatibler Sprachmodell-Dienst mit llama.cpp (Linux statt Ollama), eigenes Bündel ohne Pakete
+run(`npx esbuild src/llm/server.ts --bundle --platform=node --format=esm --target=node22 --outfile="${join(side, 'airis-llm.mjs')}"`, host);
 // 2b) Skills (SKILL.md + baum.json) neben das Backend
 cpSync(join(root, 'skills'), join(side, 'skills'), { recursive: true });
 // Python-Skripte, die das Backend startet (Stimmen für das Anime-Studio) – liegen im Paket neben server.mjs
