@@ -1,6 +1,6 @@
 [package]
 name = "airis"
-version = "0.18.1"
+version = "0.18.2"
 description = "AIRIS – lokaler Coding-Agent mit Claude Code und Qwen"
 edition = "2021"
 
@@ -18,3 +18,7 @@ opt-level = "s"
 lto = true
 codegen-units = 1
 strip = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+# Mikrofon/Kamera in WebKitGTK freigeben (siehe mikrofon_freigeben in main.rs) – gleiche Version wie wry/tauri
+webkit2gtk = { version = "=2.0.2", features = ["v2_6"] }

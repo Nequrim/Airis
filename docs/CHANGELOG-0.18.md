@@ -76,3 +76,10 @@ Getestet auf 4× RX 580, i5-6500, 8 GB RAM, COSMIC/Wayland. Der Bericht liegt be
 - Tests: `ui/src/lib/fixes0181.test.ts`, 9 Tests.
 
 Server-Einstellungen (nicht im Repo): Die Auslagerungsdatei auf der NVMe ist abgeschaltet (nur noch zram), dazu `earlyoom`. Viel Swap-Verkehr ließ die angeschlagene 970 EVO wieder vom Bus fallen, mit Kernel-Panic.
+
+# 0.18.2 – Mikrofon unter Linux
+
+- **„Hey AIRIS“, Diktat und KID-Kamera unter Linux:** WebKitGTK hat `getUserMedia` standardmäßig aus (`enable-media-stream = false`). wry überlässt die Freigabe dem eingebauten Dialog, und den gibt es in Tauri nicht. Deshalb hat AIRIS unter Linux nie ein Mikrofon geöffnet; im Live-Test auf Pop!_OS las nur eine Testaufnahme vom USB-Mikrofon.
+  - `mikrofon_freigeben()` in `src-tauri/src/main.rs` schaltet Media-Stream und MediaSource ein und gibt Mikrofon und Kamera frei. Das gilt nur für Hauptfenster und Figur und **nur**, solange sie die eigene Seite `http://127.0.0.1:<port>/` zeigen. Anfragen fremder Seiten werden abgelehnt.
+  - Neue Linux-Abhängigkeit `webkit2gtk =2.0.2` (Feature `v2_6`, dieselbe Version wie wry/tauri).
+- Windows (WebView2) bleibt unverändert.

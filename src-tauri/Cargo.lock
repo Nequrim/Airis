@@ -19,13 +19,14 @@ dependencies = [
 
 [[package]]
 name = "airis"
-version = "0.18.1"
+version = "0.18.2"
 dependencies = [
  "serde_json",
  "tauri",
  "tauri-build",
  "tauri-plugin-process",
  "tauri-plugin-updater",
+ "webkit2gtk",
 ]
 
 [[package]]

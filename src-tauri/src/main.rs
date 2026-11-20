@@ -157,6 +157,34 @@ fn linux_vorbereiten() {
     }
 }
 
+/// Linux (WebKitGTK): Mikrofon und Kamera für die EIGENE Seite freigeben. WebKitGTK hat getUserMedia standardmäßig aus
+/// (enable-media-stream = false) und wry fragt bei „Standard“ nur den eingebauten Dialog – den gibt es in Tauri nicht.
+/// Folge (Test Pop!_OS 20.11.2026): „Hey AIRIS“ hörte nie etwas, nur Windows (WebView2) funktionierte.
+/// Freigegeben wird NUR, wenn das Fenster gerade die eigene AIRIS-Seite zeigt (`http://127.0.0.1:<port>/…`) –
+/// jede andere Seite (falls je dorthin navigiert würde) bekommt eine Ablehnung.
+#[cfg(target_os = "linux")]
+fn mikrofon_freigeben(fenster: &tauri::WebviewWindow, eigene_seite: String) {
+    let _ = fenster.with_webview(move |wv| {
+        use webkit2gtk::{PermissionRequestExt, SettingsExt, UserMediaPermissionRequest, WebViewExt};
+        use webkit2gtk::glib::object::Cast;
+        let ansicht = wv.inner();
+        if let Some(einstellungen) = WebViewExt::settings(&ansicht) {
+            einstellungen.set_enable_media_stream(true);
+            einstellungen.set_enable_mediasource(true);
+        }
+        ansicht.connect_permission_request(move |v, anfrage| {
+            if anfrage.downcast_ref::<UserMediaPermissionRequest>().is_some() {
+                let eigene = v.uri().map(|u| u.as_str().starts_with(eigene_seite.as_str())).unwrap_or(false);
+                if eigene { anfrage.allow() } else { anfrage.deny() }
+                return true;
+            }
+            false
+        });
+    });
+}
+#[cfg(not(target_os = "linux"))]
+fn mikrofon_freigeben(_fenster: &tauri::WebviewWindow, _eigene_seite: String) {}
+
 fn main() {
     #[cfg(target_os = "linux")]
     linux_vorbereiten();
@@ -250,12 +278,14 @@ fn main() {
             if fehler {
                 eprintln!("AIRIS: Start fehlgeschlagen – Fehlerseite unter {url}");
             }
-            WebviewWindowBuilder::new(app, "main", WebviewUrl::External(url.parse().unwrap()))
+            let haupt = WebviewWindowBuilder::new(app, "main", WebviewUrl::External(url.parse().unwrap()))
                 .title("AIRIS")
                 .inner_size(1320.0, 860.0)
                 .min_inner_size(760.0, 520.0)
                 .center()
                 .build()?;
+            let eigene_seite = format!("http://127.0.0.1:{port}/");
+            mikrofon_freigeben(&haupt, eigene_seite.clone());
 
             // Desktop-Figur: transparentes, rahmenloses Fenster, immer oben, nicht in der Taskleiste. Startet unsichtbar –
             // die Seite selbst zeigt sich, wenn Einstellungen → Desktop-Figur an ist (oder AIRIS sie im Chat auftauchen lässt).
@@ -293,6 +323,9 @@ fn main() {
                     .focused(false)
                     .visible(false)
                     .build()?;
+                if let Some(figur) = app.get_webview_window("begleiter") {
+                    mikrofon_freigeben(&figur, eigene_seite.clone());
+                }
             }
             Ok(())
         })
