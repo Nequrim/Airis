@@ -132,6 +132,11 @@ export const CHAT_WERKZEUGE = [
     ziel: { type: 'string', description: 'Was am Ende fertig sein soll' },
     stunden: { type: 'number', description: 'Dauer in Stunden (0.25–24)' },
   }, ['ordner', 'ziel', 'stunden']),
+  fn('firma_starten', 'Startet die AIRIS-FIRMA: ein selbstorganisiertes KI-Team (Projektleiter plant Rollen + Arbeitspakete, Fachrollen setzen um, Prüfer nehmen jedes Paket ab, bei Problemen wird recherchiert) stellt ein GANZES Projekt selbstständig fertig – egal welche Art (Software, Spiel, 3D, Video, Dokumente, Recherche, Daten …). Nutze es bei großen Aufträgen wie „bau mir …“, „erstelle ein komplettes …“, „mach ein ganzes Projekt“. Der Nutzer bestätigt per Karte.', {
+    ordner: { type: 'string', description: 'Projektordner (absoluter Pfad oder ~/…); für neue Projekte z. B. ~/AIRIS/Projekte/<name>' },
+    ziel: { type: 'string', description: 'Der vollständige Auftrag des Kunden – konkret, mit allen Wünschen' },
+    stunden: { type: 'number', description: 'Höchstdauer in Stunden (0.5–48), Standard 6' },
+  }, ['ordner', 'ziel']),
   fn('pc_steuern', 'Steuert den PC des Nutzers. aktion: programme_liste (name=Suchwort), programm_starten (name oder pfad, argumente), programm_beenden (name), fenster_liste, fenster_fokus (name=Fenstertitel), bildschirmfoto (du siehst danach den Bildschirm), tastatur (text ODER tasten im SendKeys-Format wie "^s", "{ENTER}"; name=Fenster), maus (x, y, klick=links|rechts|doppel|keiner), lautstaerke (wert 0-100, leer = abfragen), stumm (modus=an|aus), helligkeit (wert), drucken (pfad), bluetooth_geraete, energie (modus=sperren|standby|neustart|herunterfahren|abmelden), dateien_suchen (muster, ordner), datei_verschieben (pfad, ziel), in_papierkorb (pfad), home_assistant (ohne dienst = Zustände lesen; dienst z. B. "light.turn_on", entity z. B. "light.wohnzimmer"), ssh_befehl (host=Name eines eingerichteten Rechners, befehl). Riskante Aktionen bestätigt der Nutzer per Karte. Nie Passwörter eintippen.', {
     aktion: { type: 'string', description: 'Aktion', enum: Object.keys(PC_AKTIONEN) },
     name: { type: 'string', description: 'Programm-/Fenstername oder Suchwort' }, pfad: { type: 'string', description: 'Datei/Programmpfad' }, ziel: { type: 'string', description: 'Zielpfad' },
@@ -204,7 +209,7 @@ const UNTERAGENT = fn('unteragent', 'Startet einen Unteragenten (gleiches Modell
 /** Nur lesende Werkzeuge für Unteragenten. */
 const NUR_LESEN = new Set(['web_suche', 'webseite_lesen', 'datei_lesen', 'ordner_auflisten', 'video_info', 'skill_laden']);
 
-const GRUNDWERKZEUGE = new Set(['bild_bearbeiten', 'pc_steuern', 'dauerlauf_starten', 'dokument_erstellen', 'bild_erzeugen', 'web_suche', 'webseite_lesen', 'datei_lesen', 'ordner_auflisten', 'merken', 'vergessen', 'skill_laden']);
+const GRUNDWERKZEUGE = new Set(['bild_bearbeiten', 'pc_steuern', 'dauerlauf_starten', 'firma_starten', 'dokument_erstellen', 'bild_erzeugen', 'web_suche', 'webseite_lesen', 'datei_lesen', 'ordner_auflisten', 'merken', 'vergessen', 'skill_laden']);
 const VIDEO = new Set(['video_erzeugen', 'video_bearbeiten', 'video_info', 'transkribieren']);
 const DREI_D = new Set(['modell_3d']);
 const WILL_3D = /\b3d\b|3-d|blender|\bmodell(?!e? ?wechsel)|\bfigur|\bmesh\b|\.blend\b|\.glb\b|low.?poly|skulptur/i;
@@ -462,6 +467,14 @@ ${r.ok ? 'Der Nutzer sieht das Modell jetzt live. Beschreibe kurz, was zu sehen 
         return { ok: true, info: '🌙 Dauerlauf vorgeschlagen',
           karte: { id: `dauer-${randomUUID().slice(0, 8)}`, art: 'bestaetigen', titel: `Dauerlauf ${stunden} h starten?`, text: `Der Code-Agent arbeitet bis zu ${stunden} Stunden selbstständig in ${ordner}: „${ziel}“. Er darf dabei Tests und Builds ausführen, aber nichts außerhalb des Ordners ändern.`, knopf: 'Dauerlauf starten', aktion: { type: 'dauerStart', projekt: ordner, ziel, stunden, effort: 'hoch', befehle: true } },
           text: 'Der Nutzer sieht eine Karte „Dauerlauf starten“ und entscheidet selbst. Den Fortschritt sieht er im Code-Fenster.' };
+      }
+      case 'firma_starten': {
+        const ordner = pfadVon(String(args.ordner ?? ''));
+        const stunden = Math.min(48, Math.max(0.5, Number(args.stunden) || 6)), ziel = String(args.ziel ?? '').slice(0, 4000);
+        if (!ziel.trim()) return { ok: false, info: 'Auftrag fehlt', text: 'Frag den Nutzer, was genau das Team bauen soll.' };
+        return { ok: true, info: '🏢 AIRIS-Firma vorgeschlagen',
+          karte: { id: `firma-${randomUUID().slice(0, 8)}`, art: 'bestaetigen', titel: `KI-Team für dieses Projekt starten (bis ${stunden} h)?`, text: `Ein Projektleiter stellt ein Team zusammen und plant Arbeitspakete; Fachrollen setzen um, ein Prüfer nimmt jedes Paket ab. Ordner: ${ordner}. Auftrag: „${ziel.slice(0, 400)}“. Es darf Tests und Builds ausführen, aber nichts außerhalb des Ordners ändern.`, knopf: 'Team starten', aktion: { type: 'firmaStart', projekt: ordner, ziel, stunden, effort: 'hoch', befehle: true } },
+          text: 'Der Nutzer sieht eine Karte „Team starten“ und entscheidet selbst. Den Fortschritt (Rollen, Pakete, Abnahmen) sieht er im Code-Fenster unter „Team“.' };
       }
       case 'pc_steuern': {
         const aktion = String(args.aktion ?? '');

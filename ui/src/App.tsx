@@ -12,6 +12,7 @@ import { PeitschenFlaeche, useSlave } from './code/SlaveMode';
 import { LiveModell } from './components/LiveModell';
 import { LiveBild } from './components/LiveBild';
 import { DauerlaufLeiste } from './code/Dauerlauf';
+import { FirmaLeiste } from './code/Firma';
 import { useApp, neuerSchluessel, ordnerName } from './shell/app';
 import { Maskottchen } from './ui/Maskottchen';
 import { StartHinweis } from './shell/StartHinweis';
@@ -206,6 +207,7 @@ export default function CodeTab() {
             <button className="underline" onClick={() => send('/compact')}>Jetzt komprimieren (/compact)</button></div>
         )}
         <DauerlaufLeiste projekt={project ?? null} modell={model} busy={chat.busy} />
+        <FirmaLeiste projekt={project ?? null} />
         {perm && (perm.toolName === 'AskUserQuestion' ? <Rueckfrage key={perm.id} req={perm} onAnswer={(d, msg, x) => answer(perm, d, msg, x)} />
           : perm.toolName === 'ExitPlanMode' ? <PlanFreigabe key={perm.id} req={perm} onAnswer={(d, msg, x) => answer(perm, d, msg, x)} />
           : <PermissionPrompt key={perm.id} req={perm} onAnswer={(d, msg) => answer(perm, d, msg)} />)}

@@ -159,6 +159,11 @@ export type ClientMsg =
   | { type: 'dauerStart'; projekt: string; ziel: string; stunden: number; effort: Aufwand; befehle: boolean; modell?: string }
   | { type: 'dauerStopp'; id: string }
   | { type: 'dauerEntfernen'; id: string }
+  | { type: 'firmaListe' }
+  | { type: 'firmaStart'; projekt: string; ziel: string; stunden: number; effort: Aufwand; befehle: boolean }
+  | { type: 'firmaStopp'; id: string }
+  | { type: 'firmaEntfernen'; id: string }
+  | { type: 'firmaAntwort'; id: string; paket: string; antwort: string }
   | { type: 'pruefstandListe' }
   | { type: 'pruefstandStart'; auftrag: string; stunden: number; effort?: Aufwand; modell?: string; behalten?: boolean }
   | { type: 'pruefstandStopp'; id: string }
@@ -327,6 +332,7 @@ export type ServerMsg =
   | { type: 'tonStand'; stand: { stimmen: TonPaketStand; musik: TonPaketStand } }
   | { type: 'trainingStand'; stand: TrainingStand }
   | { type: 'dauerlaeufe'; liste: Dauerlauf[] }
+  | { type: 'firmen'; liste: Firma[] }
   | { type: 'pruefstaende'; liste: Pruefstand[]; klon: boolean }
   /** original = gewählte Datei, kopie = Kopie in ~/.airis/anhaenge (für Vorschau und Chat-Bilder) */
   | { type: 'dateiGewaehlt'; zweck: string; original: string; kopie: string }
@@ -347,6 +353,18 @@ export interface DauerRunde { nr: number; start: number; ende: number; text: str
 export interface Dauerlauf {
   id: string; projekt: string; ziel: string; start: number; bis: number; effort: Aufwand; befehle: boolean; modell?: string;
   runde: number; laeuft: boolean; stopp?: boolean; aktuell?: string; ende?: 'fertig' | 'zeit' | 'gestoppt' | 'fehler'; beendet?: number; runden: DauerRunde[];
+}
+
+// ---------- AIRIS-Firma: selbstorganisiertes KI-Team für ein Projekt ----------
+export type FirmaPhase = 'planung' | 'arbeit' | 'endabnahme' | 'bericht' | 'wartet' | 'fertig' | 'gestoppt' | 'fehler';
+export interface FirmaEintrag { zeit: number; text: string; paket?: string; rolle?: string }
+export interface Firma {
+  id: string; projekt: string; ziel: string; start: number; bis: number; effort: Aufwand; befehle: boolean;
+  phase: FirmaPhase; laeuft: boolean; stopp?: boolean; aktuell?: string; beendet?: number; fehler?: string;
+  /** Plan aus team.json (Rollen, Pakete mit Status) – für die Team-Ansicht */
+  plan?: import('./firmaLogik.js').TeamPlan;
+  protokoll: FirmaEintrag[];
+  bericht?: string;
 }
 
 // ---------- Prüfstand: AIRIS testet eine 1:1-Kopie von sich selbst ----------

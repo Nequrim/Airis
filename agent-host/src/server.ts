@@ -70,6 +70,7 @@ import { setzeVram } from './katalog.js';
 import { pcAusfuehren, pcMerkeBestaetigt, pcEinstellungen, pcEinstellungenAnzeige, setzePcEinstellungen, type PcEinstellungen } from './pc.js';
 import { istPcAktion, pcRisiko, type PcArgs } from './pcLogik.js';
 import { dauerlaufVerbinden, dauerlaufStarten, dauerlaufStoppen, dauerlaufEntfernen, dauerlaeufe, dauerEvents } from './dauerlauf.js';
+import { firmaVerbinden, firmaStarten, firmaStoppen, firmaEntfernen, firmaAntwort, firmen, firmaEvents } from './firma.js';
 import { fernEvents, fernStand, fernSetzen, fernKopplung, fernTrennen, fernAntwort, fernGeraet, fernAnfragenOffen, fernAutostart, fernStoppen, fernExtrasPruefen, fernInstallieren } from './fern.js';
 
 const PORT = Number(process.env.AIRIS_PORT ?? 4317);
@@ -298,6 +299,11 @@ dauerlaufVerbinden(async (o) => {
   const model = await katalogModell('code', o.effort, o.modell || AUTO);
   return sessions.run({ key: o.key, cwd: o.cwd, text: o.text, model, mode: 'acceptEdits', effort: o.effort, erwachsen: einstellungen().erwachsen, unbeaufsichtigt: o.befehle ? 'befehle' : true });
 }, (key) => { void sessions.interrupt(key); });
+// AIRIS-Firma: jede Rolle/Prüfung ist eine eigene Code-Sitzung; Eskalation „gross“ = größtes Code-Modell (Aufwand max)
+firmaVerbinden(async (o) => {
+  const model = await katalogModell('code', o.gross ? 'max' : o.effort);
+  return sessions.run({ key: o.key, cwd: o.cwd, text: o.text, model, mode: 'acceptEdits', effort: o.gross ? 'max' : o.effort, erwachsen: einstellungen().erwachsen, unbeaufsichtigt: o.befehle ? 'befehle' : true });
+}, (key) => { void sessions.interrupt(key); });
 aufgabeVerbinden(async (o) => {
   const model = await katalogModell('code', o.effort);
   return sessions.run({ key: o.key, cwd: o.cwd, text: o.text, model, mode: 'default', effort: o.effort, unbeaufsichtigt: 'aufgabe' });
@@ -313,6 +319,8 @@ aufgabeEvents.on('stand', (aufgabe) => {
 });
 aufgabeEvents.on('liste', () => broadcast({ type: 'aufgaben', liste: aufgaben(), erfahrungen: erfahrungAnzahl() }));
 dauerEvents.on('aenderung', () => broadcast({ type: 'dauerlaeufe', liste: dauerlaeufe() }));
+let firmaTimer: NodeJS.Timeout | undefined;
+firmaEvents.on('aenderung', () => { clearTimeout(firmaTimer); firmaTimer = setTimeout(() => broadcast({ type: 'firmen', liste: firmen() }), 200); });
 pruefstandVerbinden(async (o) => {
   const model = await katalogModell('code', o.effort, o.modell || AUTO);
   const r = await sessions.run({ key: o.key, cwd: o.cwd, text: o.text, model, mode: 'acceptEdits', effort: o.effort, unbeaufsichtigt: 'pruefstand', mcp: { pruefstand: o.mcp } });
@@ -515,6 +523,14 @@ wss.on('connection', (ws) => {
         case 'pruefstandStopp': pruefstandStoppen(m.id); return;
         case 'pruefstandEntfernen': pruefstandEntfernen(m.id); return;
         case 'dauerEntfernen': dauerlaufEntfernen(m.id); return;
+        case 'firmaListe': return reply({ type: 'firmen', liste: firmen() });
+        case 'firmaStart': {
+          try { firmaStarten(m); } catch (e) { return reply({ type: 'error', message: String((e as Error).message) }); }
+          return;
+        }
+        case 'firmaStopp': firmaStoppen(m.id); return;
+        case 'firmaEntfernen': firmaEntfernen(m.id); return;
+        case 'firmaAntwort': firmaAntwort(m.id, m.paket, m.antwort); return;
         case 'modell18Laden': void ladeModell(m.groesse); return;
         case 'sprachmodellLaden': void ollamaPull(m.quelle, 'katalog', async () => { variantenPruefen(); }); return;
         case 'pullAbbrechen': pullAbbrechen(m.tag); return;

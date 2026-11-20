@@ -12,6 +12,7 @@ import { einstellungen } from './einstellungen.js';
 import { HELFER_KURZ } from './blenderHelfer.js';
 import { blenderAusfuehren, blenderVorschau, blenderExport } from './blender.js';
 import { videoInfo, videoEinzelbilder, ffmpegAusfuehren, transkribieren } from './video.js';
+import { firmaStarten } from './firma.js';
 import { fuehreAus } from './chatWerkzeuge.js';
 import { WIN } from './plattform.js';
 import { dauerlaufStarten } from './dauerlauf.js';
@@ -145,6 +146,14 @@ export function airisTools(cwd: () => string, erlaubt?: Set<string>) {
           try {
             const d = dauerlaufStarten({ projekt: cwd(), ziel: a.ziel, stunden: a.stunden, effort: 'hoch', befehle: a.befehle ?? true });
             return text(`Dauerlauf ${d.id} gestartet: bis ${new Date(d.bis).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })} Uhr. Der Nutzer sieht ihn oben mit Stopp-Knopf. Beende jetzt diese Antwort mit einem Satz.`);
+          } catch (e) { return text(String((e as Error).message), true); }
+        }),
+      tool('firma_starten', 'Startet die AIRIS-FIRMA für dieses Projekt: ein selbstorganisiertes KI-Team (Projektleiter → Fachrollen → Prüfer, Recherche bei Problemen) stellt das GANZE Projekt selbstständig fertig. Nutze es, wenn der Nutzer ein komplettes Projekt will („bau mir das ganze …“, „mach das fertig wie eine Firma“). Danach diese Antwort kurz beenden.',
+        { ziel: z.string().describe('Der vollständige Auftrag – konkret, mit allen Wünschen'), stunden: z.number().optional().describe('Höchstdauer in Stunden (0.5–48), Standard 6') },
+        async (a) => {
+          try {
+            const f = firmaStarten({ projekt: cwd(), ziel: a.ziel, stunden: a.stunden ?? 6, effort: 'hoch', befehle: true });
+            return text(`AIRIS-Firma ${f.id} gestartet. Der Projektleiter plant jetzt das Team; der Nutzer sieht den Fortschritt unter „Team“. Beende jetzt diese Antwort mit einem Satz.`);
           } catch (e) { return text(String((e as Error).message), true); }
         }),
       tool('vorschau_stoppen', 'Stoppt einen mit vorschau_starten gestarteten Prozess.', { id: z.string().describe('Prozess-ID, z. B. "p1"') },
