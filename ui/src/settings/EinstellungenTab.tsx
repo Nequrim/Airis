@@ -7,6 +7,7 @@ import { FeintuningBereich } from './Feintuning';
 import { KatalogBereich } from './Katalog';
 import { PcSteuerungBereich } from './PcSteuerung';
 import { FernzugriffBereich } from './Fernzugriff';
+import { Netz3dBereich } from './Netz3d';
 import { AirisPcBereich } from './AirisPc';
 import { KontextBereich } from './Kontext';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
@@ -45,6 +46,7 @@ const ABSCHNITTE: Abschnitt[] = [
   { id: 'gpuverbund', titel: 'GPU-Verbund', icon: '🧮', inhalt: <GpuVerbundBereich /> },
   { id: 'pc', titel: 'PC-Steuerung', icon: '🕹️', inhalt: <PcSteuerungBereich /> },
   { id: 'fern', titel: 'Fernzugriff', icon: '🖥️', inhalt: <FernzugriffBereich /> },
+  { id: 'netz3d', titel: '3D-Rechner im Netz', icon: '🌐', inhalt: <Netz3dBereich /> },
   { id: 'airispc', titel: 'AIRIS-PC', icon: '🧪', inhalt: <AirisPcBereich /> },
   { id: 'loras', titel: 'LoRAs', icon: '🧩', inhalt: <LorasBereich /> },
   { id: 'feintuning', titel: 'Sprachmodell feintunen', icon: '🎓', inhalt: <FeintuningBereich /> },
