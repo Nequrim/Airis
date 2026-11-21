@@ -22,6 +22,8 @@ import { KATALOG } from './katalog.js';
 import { skillAnleitung, skillListe } from './skilltree.js';
 import { dokumentErstellen, dokumentOrdner } from './dokumente.js';
 import { blenderAusfuehren } from './blender.js';
+import { modell3dErzeugen, trellis2Bereit } from './trellis2.js';
+import { stufeAusAufwand } from './trellis2Logik.js';
 import { dreiDHinweis, HELFER_KURZ } from './blenderHelfer.js';
 import { dokumentTyp, DOKUMENT_TYPEN } from './dokumenteLogik.js';
 import { pcAusfuehren, pcErlaubt, neueKartenId } from './pc.js';
@@ -127,6 +129,11 @@ export const CHAT_WERKZEUGE = [
     skript: { type: 'string', description: 'Python-Code mit den Helfern, z. B. neu(); boden(); haus = kasten("Haus", 6, 4, 3, farbe="beige")' },
     datei: { type: 'string', description: 'Optional: vorhandene .blend in AIRIS/3D weiterbearbeiten, z. B. "haus.blend"' },
   }, ['skript']),
+  fn('modell_3d_erzeugen', 'Erzeugt mit der lokalen 3D-KI TRELLIS.2 ein fertiges, texturiertes 3D-Modell (GLB) aus einer Beschreibung oder einem Bild aus diesem Chat. Nimm das für „mach mir ein 3D-Modell von …“ (Figuren, Tiere, Gegenstände, Requisiten). Nur für exakte technische Formen oder zum Weiterbearbeiten modell_3d (Blender) nehmen. Dauert 1–5 Minuten; der Nutzer sieht den Fortschritt und danach eine drehbare 3D-Ansicht.', {
+    prompt: { type: 'string', description: 'Beschreibung des EINEN Objekts auf ENGLISCH (Form, Material, Farben, Stil), falls kein Bild' },
+    bild: { type: 'string', description: 'Optional: Bild aus dem Chat als Vorlage – Nummer („1“) oder leer lassen; „letztes“ = das zuletzt gezeigte Bild' },
+    blender: { type: 'string', description: 'ja = danach in Blender aufräumen (auf den Boden stellen, Ursprung unten) und als .blend speichern', enum: ['ja', 'nein'] },
+  }, []),
   fn('dauerlauf_starten', 'Startet einen Dauerlauf: der Code-Agent arbeitet stundenlang selbstständig an einem Projektordner weiter (z. B. „arbeite die Nacht durch an meinem Spiel“). Der Nutzer bestätigt per Karte.', {
     ordner: { type: 'string', description: 'Projektordner (absoluter Pfad oder ~/…)' },
     ziel: { type: 'string', description: 'Was am Ende fertig sein soll' },
@@ -226,7 +233,9 @@ export function werkzeugeFuer(ctx: Pick<WerkzeugKontext, 'aufwand' | 'tiefe'>, g
   if (ctx.tiefe > 0) return CHAT_WERKZEUGE.filter((w) => NUR_LESEN.has(w.function.name));
   const video = WILL_VIDEO.test(gespraech), anime = WILL_ANIME.test(gespraech);
   const dreiD = WILL_3D.test(gespraech);
-  const liste = CHAT_WERKZEUGE.filter((w) => GRUNDWERKZEUGE.has(w.function.name) || (video && VIDEO.has(w.function.name)) || (anime && ANIME.has(w.function.name)) || (dreiD && DREI_D.has(w.function.name)));
+  // TRELLIS.2 nur anbieten, wenn es eingerichtet ist – sonst bleibt für 3D der Blender-Weg (modell_3d)
+  const trellis = dreiD && trellis2Bereit();
+  const liste = CHAT_WERKZEUGE.filter((w) => GRUNDWERKZEUGE.has(w.function.name) || (video && VIDEO.has(w.function.name)) || (anime && ANIME.has(w.function.name)) || (dreiD && DREI_D.has(w.function.name)) || (trellis && w.function.name === 'modell_3d_erzeugen'));
   const mitMusik = WILL_MUSIK.test(gespraech) ? [...liste, MUSIK_WERKZEUG] : liste;
   const mitErinnern = WILL_ERINNERN.test(gespraech) ? [...mitMusik, ERINNERUNG_WERKZEUG] : mitMusik;
   const mitFigur = WILL_FIGUR.test(gespraech) ? [...mitErinnern, FIGUR_WERKZEUG] : mitErinnern;
@@ -459,6 +468,28 @@ export async function fuehreAus(name: string, args: Record<string, any>, ctx: We
         return { ok: r.ok, info: r.ok ? '🧊 3D-Modell aktualisiert (Live-Ansicht)' : '3D-Fehler', text: `${r.text}
 
 ${r.ok ? 'Der Nutzer sieht das Modell jetzt live. Beschreibe kurz, was zu sehen ist, oder verbessere es mit einem weiteren Schritt.' : `Korrigiere das Skript und RUFE modell_3d SOFORT erneut auf (nicht nur ankündigen). ${dreiDHinweis(String(r.text))}`}` };
+      }
+      case 'modell_3d_erzeugen': {
+        if (!trellis2Bereit()) return { ok: false, info: 'TRELLIS.2 fehlt', text: 'TRELLIS.2 ist nicht eingerichtet. Baue das Modell stattdessen mit modell_3d (Blender).' };
+        const wahl = args.bild != null && String(args.bild).trim() ? bildWaehlen(ctx.bilder?.() ?? [], String(args.bild) === 'letztes' ? undefined : String(args.bild)) : undefined;
+        const prompt = String(args.prompt ?? '').trim();
+        if (!wahl && !prompt) return { ok: false, info: 'Keine Vorlage', text: 'Gib eine Beschreibung (prompt) oder ein Bild aus dem Chat an.' };
+        const id = `3d-${randomUUID().slice(0, 8)}`, titel = (prompt || `Bild ${wahl?.nr}`).slice(0, 80);
+        ctx.karte?.({ id, art: 'modell3d', titel, laeuft: true, anteil: 0, text: 'Startet …' });
+        let zuletzt = 0;
+        try {
+          const e = await modell3dErzeugen({ prompt: wahl ? undefined : prompt, bild: wahl?.pfad, blender: args.blender === 'ja', stufe: stufeAusAufwand(ctx.aufwand), aufwand: ctx.aufwand, erwachsen }, (s) => {
+            if (!s.laeuft || Date.now() - zuletzt < 700) return;
+            zuletzt = Date.now();
+            ctx.karte?.({ id, art: 'modell3d', titel, laeuft: true, anteil: s.anteil, text: s.text, bild: s.bild });
+          });
+          ctx.karte?.({ id, art: 'modell3d', titel, datei: e.blender ?? e.datei, bild: e.bild, text: e.hinweis });
+          return { ok: true, info: '🧊 3D-Modell erzeugt (TRELLIS.2)', text: `${e.text}\nDer Nutzer sieht das Modell als drehbare 3D-Ansicht in einer Karte. Beschreibe kurz, was entstanden ist; kein Pfad, kein Markdown-Bild. Für Änderungen an der Form kann es mit modell_3d (Blender) weiterbearbeitet werden.` };
+        } catch (err) {
+          const f = String((err as Error).message);
+          ctx.karte?.({ id, art: 'modell3d', titel, fehler: f });
+          return { ok: false, info: '3D-Fehler', text: `TRELLIS.2 ist fehlgeschlagen: ${f}\nErkläre dem Nutzer kurz den Grund. Falls sinnvoll, baue das Modell stattdessen mit modell_3d (Blender).` };
+        }
       }
       case 'dauerlauf_starten': {
         const ordner = pfadVon(String(args.ordner ?? ''));

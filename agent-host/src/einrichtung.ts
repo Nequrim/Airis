@@ -14,7 +14,7 @@ import { installiert as werkzeugDa, installiere as werkzeugInstallieren, werkzeu
 import { tonInstallieren, stimmenBereit, musikBereit, tonEvents } from './anime/ton.js';
 import { trainingInstallieren, trainingStand, trainingEvents } from './anime/training.js';
 import { hatNvidia } from './plattform.js';
-import { PAKETE, paketBereit, paketLaden, paketStaende, modellEvents, type ModellPaket } from './modelle.js';
+import { istPaket, paketBereit, paketLaden, paketStaende, modellEvents } from './modelle.js';
 import { ollamaPull, pullStaende, einstellungsEvents } from './einstellungen.js';
 import { hardware, gpuEinstellung, scanne, plan, herstellerVon, hardwareEvents } from './hardware.js';
 import { modellVorschlag, ollamaDienstUmgebung, overrideText } from './hardwareLogik.js';
@@ -166,8 +166,9 @@ export function einrichtungStand(): EinrichtungStand {
   punkte.push({ id: 'bild', gruppe: 'modell', name: 'Bild-KI (Z-Image Turbo)', zweck: 'Bilder – Stufe Niedrig/Mittel', gb: 9, empfohlen: true, ...st('bild', b.installiert), ...(b.installation.laeuft ? { status: 'laeuft' as const, text: b.installation.datei, geladen: b.installation.geladen, gesamt: b.installation.gesamt } : {}) });
   punkte.push({ id: 'video', gruppe: 'modell', name: 'Video-KI (Wan 2.2 5B)', zweck: 'Videos – Stufe Niedrig/Mittel', gb: 11, empfohlen: true, ...st('video', b.video.installiert) });
   for (const p of paketStaende()) {
+    // gesperrt (z. B. TRELLIS.2 ohne NVIDIA/unter Linux): sichtbar mit Grund, aber nicht installierbar
     punkte.push({ id: `paket:${p.id}`, gruppe: 'modell', name: p.name, zweck: p.zweck, gb: p.gb, empfohlen: p.id === 'flux2' || p.id === 'seedvr2' || p.id === 'ltx',
-      status: p.bereit ? 'ok' : p.laeuft ? 'laeuft' : p.fehler ? 'fehler' : 'fehlt', text: p.laeuft ? p.datei : p.fehler, geladen: p.geladen, gesamt: p.gesamt });
+      status: p.gesperrt ? 'manuell' : p.bereit ? 'ok' : p.laeuft ? 'laeuft' : p.fehler ? 'fehler' : 'fehlt', text: p.gesperrt ?? (p.laeuft ? p.datei : p.fehler), geladen: p.geladen, gesamt: p.gesamt });
   }
   // --- Werkzeuge ---
   const w = werkzeugStaende();
@@ -249,10 +250,13 @@ async function ausfuehren(id: string) {
       const s = bildStatus();
       if (id === 'bild' ? !s.installiert : !s.video.installiert) throw new Error(s.installation.fehler || 'nicht vollständig');
     } else if (id.startsWith('paket:')) {
-      const p = id.slice(6) as ModellPaket;
-      if (!PAKETE[p]) throw new Error('Unbekanntes Paket');
+      const p = id.slice(6);
+      if (!istPaket(p)) throw new Error('Unbekanntes Paket');
+      const gesperrt = paketStaende().find((x) => x.id === p)?.gesperrt;
+      if (gesperrt) throw new Error(gesperrt);
       laufend.delete(id); melde();
       paketLaden(p);
+      await new Promise((r) => setTimeout(r, 300));   // TRELLIS.2 meldet „läuft“ erst nach dem Start
       while (paketStaende().find((x) => x.id === p)?.laeuft) await new Promise((r) => setTimeout(r, 1500));
       if (!paketBereit(p)) throw new Error(paketStaende().find((x) => x.id === p)?.fehler ?? 'nicht vollständig');
     } else if (id.startsWith('werkzeug:')) {

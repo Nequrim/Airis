@@ -8,7 +8,8 @@ import { useUi } from '../lib/ui';
 import { Maskottchen } from '../ui/Maskottchen';
 import { EntstehendesBild } from './EntstehendesBild';
 import { TeamLeiste } from './TeamLeiste';
-import { IBild, IVideo, IChat, ICode, IDownload, IMuell, INochmal, IOrdner, IPfeilHoch, IPfeilLinks, IPfeilRechts, IStift, IX } from '../ui/icons';
+import { DreiD } from './DreiD';
+import { IBild, IVideo, IWuerfel, IChat, ICode, IDownload, IMuell, INochmal, IOrdner, IPfeilHoch, IPfeilLinks, IPfeilRechts, IStift, IX } from '../ui/icons';
 
 const FORMATE = [
   { id: '1:1', b: 1024, h: 1024 }, { id: '4:3', b: 1152, h: 896 }, { id: '3:4', b: 896, h: 1152 },
@@ -34,7 +35,8 @@ export function BilderTab() {
   const [schritte, setSchritte] = useState(8);
   const [seed, setSeed] = useState('');
   const [gross, setGross] = useState<number | null>(null);
-  const [art, setArt] = useState<'bild' | 'video'>('bild');
+  const [art, setArt] = useState<'bild' | 'video' | '3d'>('bild');
+  const [dreiDBild, setDreiDBild] = useState<string | null>(null);
   const [vFormat, setVFormat] = useState('16:9');
   const [sekunden, setSekunden] = useState(4);
   // KI-Team (mehrere Modelle + Jury) ist ein eigener Schalter, standardmäßig aus – sonst arbeitet pro Aufwand-Stufe genau EIN Bildmodell
@@ -89,6 +91,7 @@ export function BilderTab() {
     setVFormat(b.breite > b.hoehe ? '16:9' : b.breite < b.hoehe ? '9:16' : '1:1');
     setGross(null);
   };
+  const zu3D = (b: GalerieBild) => { setArt('3d'); setDreiDBild(b.datei); setGross(null); };
   const loeschen = async (b: GalerieBild) => {
     const ok = await ui.dialog<boolean>(istVideo(b) ? 'Video löschen?' : 'Bild löschen?', 'Die Datei wird endgültig von der Festplatte gelöscht.', [{ text: 'Abbrechen', wert: false }, { text: 'Löschen', wert: true, art: 'gefahr' }]);
     if (ok) { socket.send({ type: 'bildLoeschen', datei: b.datei }); setGross(null); }
@@ -132,9 +135,10 @@ export function BilderTab() {
           <div className="flex items-center gap-0.5 bg-panel/70 rounded-xl p-0.5 border border-line/60">
             <button className={`segment ${art === 'bild' ? 'segment-an' : ''}`} onClick={() => setArt('bild')}><IBild groesse={15} />Bild</button>
             <button className={`segment ${art === 'video' ? 'segment-an' : ''}`} onClick={() => setArt('video')}><IVideo groesse={15} />Video</button>
+            <button className={`segment ${art === '3d' ? 'segment-an' : ''}`} onClick={() => setArt('3d')}><IWuerfel groesse={15} />3D</button>
           </div>
         </div>
-        {art === 'video' && !st.video?.installiert ? (
+        {art === '3d' ? <DreiD startbild={dreiDBild} startbildWeg={() => setDreiDBild(null)} /> : art === 'video' && !st.video?.installiert ? (
           <div className="max-w-xl mx-auto mt-[8vh] text-center">
             <Maskottchen groesse={56} className="mx-auto" />
             <div className="text-2xl mt-5 mb-2 font-medium">Videos – komplett lokal</div>
@@ -281,6 +285,7 @@ export function BilderTab() {
                   <div className="flex gap-1 mt-1.5" onClick={(e) => e.stopPropagation()}>
                     {!istVideo(b) && <button className="chip !text-white/90 !px-1.5 hover:!bg-white/15" title="An Chat schicken" onClick={() => app.schickeAn('chat', { bild: b.datei })}><IChat groesse={14} /></button>}
                     {!istVideo(b) && <button className="chip !text-white/90 !px-1.5 hover:!bg-white/15" title="Animieren (Bild → Video)" onClick={() => animieren(b)}><IVideo groesse={14} /></button>}
+                    {!istVideo(b) && <button className="chip !text-white/90 !px-1.5 hover:!bg-white/15" title="3D-Modell daraus machen (TRELLIS.2)" onClick={() => zu3D(b)}><IWuerfel groesse={14} /></button>}
                     <button className="chip !text-white/90 !px-1.5 hover:!bg-white/15" title="An Code schicken" onClick={() => app.schickeAn('code', { bild: b.datei })}><ICode groesse={14} /></button>
                     <button className="chip !text-white/90 !px-1.5 hover:!bg-white/15" title="Prompt wiederverwenden" onClick={() => wiederverwenden(b)}><IStift groesse={14} /></button>
                     <button className="chip !text-white/90 !px-1.5 hover:!bg-white/15 ml-auto" title="Löschen" onClick={() => void loeschen(b)}><IMuell groesse={14} /></button>

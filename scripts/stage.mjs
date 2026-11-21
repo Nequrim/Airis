@@ -61,6 +61,8 @@ copyFileSync(join(host, 'src', 'anime', 'tts_dienst.py'), join(side, 'tts_dienst
 copyFileSync(join(host, 'src', 'anime', 'tts_stream.py'), join(side, 'tts_stream.py'));
 // Sprachmodell feintunen (Unsloth-Training + GGUF-Umwandlung)
 copyFileSync(join(host, 'src', 'feintuning_train.py'), join(side, 'feintuning_train.py'));
+// Bild → 3D mit TRELLIS.2 (startet trellis2.ts in der eigenen uv-Umgebung)
+copyFileSync(join(host, 'src', 'trellis2_laeufer.py'), join(side, 'trellis2_laeufer.py'));
 // Feste AIRIS-Stimme (Anime-Mädchen, je Sprache eine Referenz – Deutsch ohne Akzent)
 cpSync(join(host, 'src', 'anime', 'stimmen'), join(side, 'stimmen'), { recursive: true });
 

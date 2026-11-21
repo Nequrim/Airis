@@ -61,6 +61,7 @@ import { animeEvents, projekteListe, projektAnlegen, drehbuchErstellen, drehbuch
 import { pruefeDrehbuch } from './anime/drehbuchLogik.js';
 import { tonEvents, tonStand, tonInstallieren } from './anime/ton.js';
 import { trainingEvents, trainingStand, trainingInstallieren, trainingAbbrechen, type TrainingStand } from './anime/training.js';
+import { trellisEvents, trellis2Stand, trellis2Installieren, trellis2Abbrechen, modell3dErzeugen, hfTokenSetzen } from './trellis2.js';
 import { figurTrainieren } from './anime/produktion.js';
 import { feintuningEvents, feintuningStand, feintuningAuffrischen, feintuningInstallieren, datenPruefen, feintuningStarten, feintuningAbbrechen, feintuningExport, adapterEinbinden } from './feintuning.js';
 import type { FeintuningStand } from './protocol.js';
@@ -236,6 +237,8 @@ animeEvents.on('liste', () => broadcast({ type: 'animeListe', projekte: projekte
 trainingEvents.on('stand', (stand: TrainingStand) => broadcast({ type: 'trainingStand', stand }));
 let feinTimer: NodeJS.Timeout | undefined;
 feintuningEvents.on('stand', (stand: FeintuningStand) => { clearTimeout(feinTimer); feinTimer = setTimeout(() => broadcast({ type: 'feintuningStand', stand }), 150); });
+let trellisTimer: NodeJS.Timeout | undefined;
+trellisEvents.on('stand', () => { clearTimeout(trellisTimer); trellisTimer = setTimeout(() => broadcast({ type: 'trellis2Stand', stand: trellis2Stand() }), 200); });
 tonEvents.on('aenderung', () => broadcast({ type: 'tonStand', stand: tonStand() }));
 teamEvents.on('stand', (stand: TeamStand) => broadcast({ type: 'teamStand', stand }));
 modellEvents.on('aenderung', () => broadcast({ type: 'modellPakete', pakete: paketStaende() }));
@@ -414,6 +417,12 @@ wss.on('connection', (ws) => {
         case 'animeLoeschen': projektLoeschen(m.id); return;
         case 'trainingStand': return reply({ type: 'trainingStand', stand: trainingStand() });
         case 'trainingInstallieren': void trainingInstallieren(); return;
+        case 'trellis2Stand': return reply({ type: 'trellis2Stand', stand: trellis2Stand() });
+        case 'trellis2Installieren': void trellis2Installieren(); return;
+        // Fehler landen im Stand (fehler) – die UI zeigt sie dort an
+        case 'modell3dStarten': void modell3dErzeugen({ bild: m.bild, prompt: m.prompt, stufe: m.stufe, blender: m.blender, erwachsen: einstellungen().erwachsen }).catch(() => {}); return;
+        case 'modell3dAbbrechen': trellis2Abbrechen(); return;
+        case 'hfTokenSetzen': { const f = hfTokenSetzen(m.token); return reply({ type: 'hfTokenAntwort', ...(f ? { fehler: f } : {}) }); }
         case 'figurTrainieren': void figurTrainieren(m.id, m.figur).catch((e) => reply({ type: 'error', message: String((e as Error).message) })); return;
         case 'trainingAbbrechen': trainingAbbrechen(); return;
         case 'feintuningStand': void feintuningAuffrischen(); return reply({ type: 'feintuningStand', stand: feintuningStand() });

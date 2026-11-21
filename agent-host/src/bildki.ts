@@ -196,7 +196,7 @@ async function installiereJetzt(was: Paket) {
 
 export function installationAbbrechen() { abbrechen?.abort(); }
 
-async function entladeOllama() {
+export async function entladeOllama() {
   try {
     const ps = await (await fetch(`${OLLAMA}/api/ps`)).json() as { models: { name: string }[] };
     await Promise.all(ps.models.map((m) => fetch(`${OLLAMA}/api/generate`, { method: 'POST', body: JSON.stringify({ model: m.name, keep_alive: 0 }) })));

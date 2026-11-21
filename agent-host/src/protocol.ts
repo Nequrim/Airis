@@ -12,7 +12,9 @@ export type ChatKarte =
   | { id: string; art: 'anime'; projektId: string }
   | { id: string; art: 'unteragent'; rolle: string; aufgabe: string; ergebnis?: string; laeuft?: boolean; schritte?: string[] }
   | { id: string; art: 'bestaetigen'; titel: string; text: string; knopf: string; aktion: ClientMsg; erledigt?: boolean; ergebnis?: string }
-  | { id: string; art: 'datei'; titel: string; datei: string };
+  | { id: string; art: 'datei'; titel: string; datei: string }
+  /** 3D-Modell mit TRELLIS.2: Fortschritt, danach drehbare Vorschau */
+  | { id: string; art: 'modell3d'; titel: string; laeuft?: boolean; anteil?: number; text?: string; datei?: string; bild?: string; fehler?: string };
 export interface ChatNachricht { rolle: 'user' | 'assistant'; text: string; denken?: string; bilder?: string[]; werkzeuge?: ChatWerkzeug[]; karten?: ChatKarte[]; tps?: number; sekunden?: number; modell?: string; fehler?: string }
 export interface GalerieBild { datei: string; prompt: string; seed: number; breite: number; hoehe: number; schritte: number; erstellt: number; art?: 'bild' | 'video'; erwachsen?: boolean; frames?: number; loras?: string[]; quelle?: string; sekunden?: number; team?: { modus: string; modell: string; note?: number; begruendung?: string }; herkunft?: string }
 /** Desktop-Figur (AIRIS als animierter Begleiter auf dem Desktop, Idee nach Capri) */
@@ -64,7 +66,7 @@ export interface BenchStand { laeuft: boolean; modell?: string; schritt: number;
 export interface TeamNote { kandidat: number; gesamt: number; prompt: number; anatomie: number; stil: number; fehler: number; figur?: number; begruendung: string; schwaechen: string[] }
 export interface TeamKandidat { modell: string; datei?: string; note?: TeamNote; gewinner?: boolean }
 export interface TeamStand { laeuft: boolean; phase: string; text: string; kandidaten: TeamKandidat[]; abschnitt?: { nr: number; von: number } }
-export interface PaketStand { id: 'ltx' | 's2v' | 'anima' | 'flux2' | 'seedvr2' | 'qwenimage'; name: string; zweck: string; gb: number; bereit: boolean; laeuft: boolean; datei: string; geladen: number; gesamt: number; fehler?: string }
+export interface PaketStand { id: 'ltx' | 's2v' | 'anima' | 'flux2' | 'seedvr2' | 'qwenimage' | 'trellis2'; name: string; zweck: string; gb: number; bereit: boolean; laeuft: boolean; datei: string; geladen: number; gesamt: number; fehler?: string; /** Läuft auf diesem Rechner nicht (z. B. TRELLIS.2 ohne NVIDIA) – mit Grund */ gesperrt?: string }
 import type { LoraInfo } from './lorasLogik.js';
 export interface Artefakt { pfad: string; projekt: string; werkzeug: string; zeit: number }
 export interface SessionInfo { sessionId: string; title: string; updatedAt: number; cwd?: string }
@@ -245,8 +247,8 @@ export type ClientMsg =
   | { type: 'loraLoeschen'; name: string; ziel: 'bild' | 'video' }
   | { type: 'videoSerie'; prompt: string; anzahl: number; breite: number; hoehe: number; frames: number; seed?: number; startbild?: string; team?: 'schnell' | 'team' | 'beste'; sekunden?: number; fps?: number; anime?: boolean; aufwand?: Aufwand; herkunft?: string; auftragId?: string }
   | { type: 'modellPakete' }
-  | { type: 'modellPaketLaden'; id: 'ltx' | 's2v' | 'anima' | 'flux2' | 'seedvr2' | 'qwenimage' }
-  | { type: 'modellPaketAbbrechen'; id: 'ltx' | 's2v' | 'anima' | 'flux2' | 'seedvr2' | 'qwenimage' }
+  | { type: 'modellPaketLaden'; id: PaketStand['id'] }
+  | { type: 'modellPaketAbbrechen'; id: PaketStand['id'] }
   | { type: 'animeListe' }
   | { type: 'animeNeu'; thema: string; sekunden: number; stil: string; direkt?: boolean }
   | { type: 'animeDrehbuch'; id: string }
@@ -257,6 +259,11 @@ export type ClientMsg =
   | { type: 'tonStand' }
   | { type: 'tonInstallieren'; paket: 'stimmen' | 'musik' }
   | { type: 'trainingStand' }
+  | { type: 'trellis2Stand' }
+  | { type: 'trellis2Installieren' }
+  | { type: 'modell3dStarten'; bild?: string; prompt?: string; stufe?: 'schnell' | 'normal' | 'fein'; blender?: boolean }
+  | { type: 'modell3dAbbrechen' }
+  | { type: 'hfTokenSetzen'; token: string }
   | { type: 'trainingInstallieren' }
   | { type: 'figurTrainieren'; id: string; figur: string }
   | { type: 'trainingAbbrechen' }
@@ -346,6 +353,8 @@ export type ServerMsg =
   | { type: 'feintuningStand'; stand: FeintuningStand }
   | { type: 'feintuningDaten'; uebersicht: DatenUebersicht }
   | { type: 'feintuningMeldung'; text: string; fehler?: boolean; datei?: string }
+  | { type: 'trellis2Stand'; stand: Trellis2Stand }
+  | { type: 'hfTokenAntwort'; fehler?: string }
   | { type: 'dauerlaeufe'; liste: Dauerlauf[] }
   | { type: 'firmen'; liste: Firma[] }
   | { type: 'pruefstaende'; liste: Pruefstand[]; klon: boolean }
@@ -395,6 +404,14 @@ export interface Pruefstand {
 
 // ---------- Anime-Studio ----------
 export interface TrainingStand { laeuft: boolean; phase: string; text: string; schritt: number; schritte: number; fehler?: string; ergebnis?: string; bereit: boolean; installiertLaeuft?: boolean }
+/** Bild → 3D mit TRELLIS.2 4B (nur Windows + NVIDIA) */
+export interface Trellis2Stand {
+  bereit: boolean; verfuegbar: boolean; grund?: string; tokenDa: boolean;
+  installiertLaeuft: boolean; installText: string; installFehler?: string;
+  laeuft: boolean; phase: string; text: string; anteil: number; titel?: string; bild?: string; hinweis?: string; fehler?: string;
+  ergebnis?: { datei: string; bild: string; sekunden: number; stufe: 'schnell' | 'normal' | 'fein'; dreiecke?: number; blender?: string };
+  modelle: { datei: string; zeit: number; bild?: string }[];
+}
 export interface TonPaketStand { laeuft: boolean; text: string; fehler?: string; bereit: boolean }
 export interface AnimeEinstellungStand { sig?: string; bild?: string; clip?: string; ton?: string; zeilen?: number[]; note?: number; art?: string; fehler?: string }
 export interface AnimeProjekt {

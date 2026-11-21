@@ -5,6 +5,8 @@ import { existsSync, mkdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { DATA_DIR } from './env.js';
 import { ladeDatei } from './bildki.js';
+import { trellis2Abbrechen, trellis2Bereit, trellis2Installieren, trellis2Stand, trellisEvents } from './trellis2.js';
+import { TRELLIS2 } from './trellis2Logik.js';
 
 export const MODELL_ORDNER = join(DATA_DIR, 'modelle');
 const HF = 'https://huggingface.co';
@@ -68,19 +70,30 @@ export const PAKETE: Record<ModellPaket, PaketInfo> = {
   },
 };
 
+/** Alle Pakete der Downloads-Seite: Datei-Pakete oben plus TRELLIS.2 (eigene Python-Umgebung, nur Windows + NVIDIA). */
+export type PaketId = ModellPaket | 'trellis2';
+export const istPaket = (p: string): p is PaketId => p === 'trellis2' || p in PAKETE;
+
 export const dateiPfad = (p: ModellPaket, rolle: string) => {
   const d = PAKETE[p].dateien.find((x) => x.rolle === rolle);
   return d ? join(MODELL_ORDNER, p, d.name) : '';
 };
-export const paketBereit = (p: ModellPaket) => PAKETE[p].dateien.every((d) => existsSync(join(MODELL_ORDNER, p, d.name)));
+export const paketBereit = (p: PaketId) => p === 'trellis2' ? trellis2Bereit() : PAKETE[p].dateien.every((d) => existsSync(join(MODELL_ORDNER, p, d.name)));
 
 import type { PaketStand } from './protocol.js';
 export type { PaketStand };
 export const modellEvents = new EventEmitter();
 const laufend: Partial<Record<ModellPaket, { datei: string; geladen: number; gesamt: number; fehler?: string; abbruch: AbortController }>> = {};
 
+function trellisPaket(): PaketStand {
+  const t = trellis2Stand();
+  return { id: 'trellis2', name: TRELLIS2.name, zweck: TRELLIS2.zweck, gb: TRELLIS2.gb, bereit: t.bereit, laeuft: t.installiertLaeuft,
+    datei: t.installText, geladen: 0, gesamt: 0, fehler: t.installFehler, gesperrt: t.verfuegbar ? undefined : t.grund };
+}
+trellisEvents.on('stand', () => modellEvents.emit('aenderung'));
+
 export function paketStaende(): PaketStand[] {
-  return (Object.keys(PAKETE) as ModellPaket[]).map((id) => {
+  return [...(Object.keys(PAKETE) as ModellPaket[]).map((id) => {
     const p = PAKETE[id], l = laufend[id];
     const fertigGB = p.dateien.filter((d) => existsSync(join(MODELL_ORDNER, id, d.name))).reduce((s, d) => s + d.gb, 0);
     const gb = +p.dateien.reduce((s, d) => s + d.gb, 0).toFixed(1);
@@ -88,12 +101,13 @@ export function paketStaende(): PaketStand[] {
       id, name: p.name, zweck: p.zweck, gb, bereit: paketBereit(id), laeuft: !!l && !l.fehler && !l.abbruch.signal.aborted,
       datei: l?.datei ?? '', geladen: l ? fertigGB * 1e9 + l.geladen : fertigGB * 1e9, gesamt: gb * 1e9, fehler: l?.fehler,
     };
-  });
+  }), trellisPaket()];
 }
 
 /** Lädt fehlende Dateien eines Pakets (fortsetzbar). Mehrere Pakete laufen nacheinander. */
 let kette: Promise<void> = Promise.resolve();
-export function paketLaden(id: ModellPaket): void {
+export function paketLaden(id: PaketId): void {
+  if (id === 'trellis2') { void trellis2Installieren(); return; }
   if (laufend[id] && !laufend[id]!.fehler) return;
   const abbruch = new AbortController();
   laufend[id] = { datei: 'wartet …', geladen: 0, gesamt: 0, abbruch };
@@ -119,7 +133,7 @@ export function paketLaden(id: ModellPaket): void {
     modellEvents.emit('aenderung');
   });
 }
-export function paketAbbrechen(id: ModellPaket) { laufend[id]?.abbruch.abort(); }
+export function paketAbbrechen(id: PaketId) { if (id === 'trellis2') trellis2Abbrechen(); else laufend[id]?.abbruch.abort(); }
 
 /** Belegter Platz eines Pakets in GB (auch Teil-Downloads). */
 export function paketGroesse(id: ModellPaket): number {
