@@ -395,7 +395,7 @@ export function generateAlsChat(g: OllamaGenerate): OllamaChat {
   const messages: OllamaNachricht[] = [];
   if (g.system) messages.push({ role: 'system', content: g.system });
   messages.push({ role: 'user', content: g.prompt ?? '', ...(g.images?.length ? { images: g.images } : {}) });
-  return { model: g.model, messages, stream: g.stream, think: g.think, format: g.format, options: g.options };
+  return { model: g.model, messages, stream: g.stream, think: g.think, format: g.format, options: g.options, keep_alive: g.keep_alive };
 }
 /** Leere Anfrage = nur laden bzw. (keep_alive 0) entladen – wie bei Ollama. */
 export const nurLadenOderEntladen = (g: { prompt?: string; messages?: unknown[] }) => (g.messages ? g.messages.length === 0 : !g.prompt);

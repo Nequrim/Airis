@@ -147,6 +147,7 @@ describe('Laden, Entladen, keep_alive', () => {
     expect(keepAliveSekunden(undefined)).toBeUndefined();
   });
   it('/api/generate wird zum Chat mit eigenem Systemtext', () => {
+    expect(generateAlsChat({ model: 'm', prompt: '', keep_alive: 0 }).keep_alive).toBe(0);
     expect(generateAlsChat({ model: 'm', prompt: 'Hi', system: 'S' }).messages).toEqual([{ role: 'system', content: 'S' }, { role: 'user', content: 'Hi' }]);
   });
 });
