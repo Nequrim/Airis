@@ -81,6 +81,13 @@ export function DesktopFigurBereich() {
       <label className="flex items-center gap-2"><input type="checkbox" checked={c.hoeren !== false} onChange={(e) => setze({ hoeren: e.target.checked })} /> Immer auf „Hey AIRIS“ hören, solange die Figur da ist</label>
       <label className="flex items-center gap-2 ml-6"><input type="checkbox" checked={c.hoerTon !== false} onChange={(e) => setze({ hoerTon: e.target.checked })} /> Kurzer Ton, wenn sie zuhört</label>
       <label className="flex items-center gap-2 ml-6"><input type="checkbox" checked={c.unterbrechen !== false} onChange={(e) => setze({ unterbrechen: e.target.checked })} /> Ich darf sie unterbrechen, während sie spricht (mit Lautsprechern evtl. aus, falls sie sich selbst hört)</label>
+      <div className="flex flex-wrap items-center gap-1.5 ml-6">
+        <span className="klein" title="Ein eigener Weckwort-Detektor (openWakeWord) prüft jede Äußerung, bevor sie erkannt wird – „Hey Iris“ und normales Reden lösen dann nichts aus. Einrichten: Einstellungen → Modelle & Downloads.">Weckwort-Erkennung:</span>
+        {([['niedrig', 'Streng'], ['mittel', 'Normal'], ['hoch', 'Empfindlich'], ['aus', 'Aus (nur Text)']] as const).map(([w, t]) => (
+          <button key={w} className={`chip ${(c.weckwort ?? 'mittel') === w ? '!text-accent !border-accent' : ''}`} onClick={() => setze({ weckwort: w })}>{t}</button>
+        ))}
+      </div>
+      <p className="klein -mt-2 ml-6">Reagiert sie nicht auf dein „Hey AIRIS“, stell „Empfindlich“ ein; springt sie zu oft an, „Streng“. Gilt auch für den Mikrofon-Knopf im Hauptfenster.</p>
       <p className="klein -mt-2 ml-6">Sag z. B. „Hey AIRIS, öffne den Rechner“ oder „Hey AIRIS, installiere VLC“. Sie erledigt das mit Werkzeugen, prüft das Ergebnis und versucht es bei einem Fehler auf anderem Weg (mit Websuche). Lesen, Suchen und Öffnen darf sie frei; Installieren, Löschen und Änderungen fragt sie vorher („Ja, bestätigen“ oder Knopf). „Hey AIRIS, stopp“ bricht ab. Mikrofon und Spracherkennung bleiben auf diesem PC.</p>
       <div className="space-y-1">
         <div className="text-sm">Bildschirm-Wahrnehmung <span className="klein">(freiwillig, Standard aus)</span></div>

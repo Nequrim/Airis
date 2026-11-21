@@ -10,6 +10,8 @@ import { lauf, umgebung, uvExe, uvSicher } from './anime/ton.js';
 
 const ENV = join(WERKZEUG_ORDNER, 'piper-env');
 const STIMMEN = join(WERKZEUG_ORDNER, 'piper-stimmen');
+/** Ordner der Piper-Stimmen (auch fürs Weckwort-Training, spracherkennung.ts) */
+export const PIPER_STIMMEN = STIMMEN;
 /** Deutsche Standardstimme (Thorsten, mittlere Qualität); über AIRIS_PIPER_STIMME änderbar. */
 export const PIPER_STIMME = process.env.AIRIS_PIPER_STIMME ?? 'de_DE-thorsten-medium';
 const py = () => venvPython(ENV);

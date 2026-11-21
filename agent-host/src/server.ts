@@ -148,8 +148,9 @@ const http = createServer(async (req, res) => {
         const dir = mkdtempSync(join(tmpdir(), 'airis-hoeren-'));
         try {
           const datei = join(dir, 'a.wav'); writeFileSync(datei, wav);
-          const r = await hoeren(wav, datei, url.searchParams.get('stufe') === 'gross' ? 'gross' : 'klein');
-          return json(res, r.ok ? 200 : 400, r.ok ? { text: r.text, sicher: r.sicher, genau: r.genau } : { fehler: r.text });
+          // weckwort=1 (optional, ab 0.21): erst der Weckwort-Detektor – ohne „Hey AIRIS“ kommt leerer Text zurück
+          const r = await hoeren(wav, datei, url.searchParams.get('stufe') === 'gross' ? 'gross' : 'klein', true, { weckwort: url.searchParams.get('weckwort') === '1', empfindlichkeit: einstellungen().begleiter?.weckwort });
+          return json(res, r.ok ? 200 : 400, r.ok ? { text: r.text, sicher: r.sicher, genau: r.genau, ...(r.weckwort !== undefined ? { weckwort: r.weckwort, wachwert: r.wachwert } : {}), ...(r.engine ? { engine: r.engine } : {}) } : { fehler: r.text });
         } finally { rmSync(dir, { recursive: true, force: true }); }
       }
       if (p === '/api/datei') {

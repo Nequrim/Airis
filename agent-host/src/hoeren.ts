@@ -1,4 +1,7 @@
 // Dauerhaftes Zuhören („Hey AIRIS“): ein Python-Prozess bleibt geladen und erkennt kurze 16-kHz-WAV-Aufnahmen.
+// Ab 0.21 wählt hoerenLogik.sttWahl die Engine nach Hardware: Parakeet (CPU, sherpa-onnx) bzw. Qwen3-ASR (NVIDIA) laufen
+// in spracherkennung.ts; faster-whisper (dieser Dienst) bleibt Standard ohne neue Engine und Rückfall, wenn eine scheitert.
+// Davor kann ein Weckwort-Detektor (openWakeWord, weckwort=1) Äußerungen ohne „Hey AIRIS“ verwerfen, bevor sie erkannt werden.
 // Mit NVIDIA-GPU (cuBLAS aus Ollama, siehe hoerenLogik.ts) erkennt immer large-v3-turbo – genau und in ≈ 0,15 s.
 // Ohne GPU zwei Stufen auf der CPU: „klein“ (Whisper small) prüft jede Äußerung aufs Weckwort, erst danach erkennt
 // „gross“ (large-v3-turbo) den Befehl genau. Klappt die GPU nicht (fehlende DLL, Grafikspeicher voll), beendet sich der
@@ -9,7 +12,8 @@ import { existsSync, mkdirSync } from 'node:fs';
 import { PYTHON_EXE } from './env.js';
 import { PYLIB, WHISPER_MODELLE, installiert } from './werkzeuge.js';
 import { diktat } from './video.js';
-import { cudaOrdner, HOTWORD, nurKlein, whisperThreads } from './hoerenLogik.js';
+import { cudaOrdner, einDurchgang, HOTWORD, nurKlein, weckwortVorfilter, whisperThreads, type WeckwortEmpfindlichkeit } from './hoerenLogik.js';
+import { aktuelleWahl, qwenAnfrage, sprachAnfrage, spracheBeenden, spracheEvents, spracheVorwaermen, sttKaputt, weckwortBereit, type DienstAntwort } from './spracherkennung.js';
 import { cpus } from 'node:os';
 
 /** CPU-Erkennung: Threads und ob nur das kleine Modell läuft (siehe hoerenLogik.nurKlein). */
@@ -43,7 +47,7 @@ if cuda:
         import ctranslate2
         if ctranslate2.get_cuda_device_count() < 1:
             raise RuntimeError("keine CUDA-Grafikkarte")
-        modelle["gpu"] = WhisperModel("large-v3-turbo", device="cuda", compute_type="int8_float16", download_root=os.environ["AIRIS_WHISPER"])
+        modelle["gpu"] = WhisperModel(os.environ.get("AIRIS_WHISPER_GPU") or "large-v3-turbo", device="cuda", compute_type="int8_float16", download_root=os.environ["AIRIS_WHISPER"])
         list(modelle["gpu"].transcribe(np.zeros(8000, np.float32), language="de", beam_size=1, without_timestamps=True)[0])
         geraet = "cuda"
     except Exception as e:
@@ -75,6 +79,8 @@ for zeile in sys.stdin:
 `;
 
 let dienst: ChildProcessWithoutNullStreams | null = null;
+// large-v3 frisch geladen → beim nächsten Gebrauch mit dem neuen Modell starten
+spracheEvents.on('whisperNeu', () => { baumBeenden(dienst); dienst = null; });
 /** GPU hat in dieser Sitzung versagt → nur noch CPU */
 let nurCpu = false;
 let geraet: 'cuda' | 'cpu' | null = null;
@@ -89,7 +95,7 @@ function starte(): ChildProcessWithoutNullStreams {
   if (dienst && dienst.exitCode === null) return dienst;
   mkdirSync(WHISPER_MODELLE, { recursive: true });
   const cuda = nurCpu ? null : cudaOrdner(process.env, process.platform, existsSync);
-  const p = spawn(PYTHON_EXE, ['-u', '-c', DIENST_PY], { windowsHide: true, env: { ...process.env, AIRIS_PYLIB: PYLIB, AIRIS_WHISPER: WHISPER_MODELLE, HF_HUB_DISABLE_SYMLINKS_WARNING: '1', PYTHONIOENCODING: 'utf-8', AIRIS_HOTWORD: HOTWORD, AIRIS_CUDA_DLLS: cuda ?? '', ...cpuEinstellung(cuda) } });
+  const p = spawn(PYTHON_EXE, ['-u', '-c', DIENST_PY], { windowsHide: true, env: { ...process.env, AIRIS_PYLIB: PYLIB, AIRIS_WHISPER: WHISPER_MODELLE, HF_HUB_DISABLE_SYMLINKS_WARNING: '1', PYTHONIOENCODING: 'utf-8', AIRIS_HOTWORD: HOTWORD, AIRIS_CUDA_DLLS: cuda ?? '', AIRIS_WHISPER_GPU: gpuModell(), ...cpuEinstellung(cuda) } });
   let puffer = '';
   p.stdout.setEncoding('utf8');
   p.stdout.on('data', (d: string) => {
@@ -116,9 +122,45 @@ function starte(): ChildProcessWithoutNullStreams {
   return p;
 }
 
-/** Erkennt eine WAV-Datei (16 kHz mono) mit der gewählten Stufe. Fällt bei Problemen auf das alte Diktat zurück. */
-export async function hoeren(wav: Buffer, datei: string, stufe: 'klein' | 'gross', nochmal = true): Promise<{ ok: boolean; text: string; sicher?: number; genau?: boolean }> {
-  if (!installiert('whisper')) return { ok: false, text: 'Die Spracherkennung (faster-whisper) ist noch nicht installiert – Einstellungen → Modelle & Downloads.' };
+/** GPU-Modell für faster-whisper: large-v3, sobald es geladen ist (sttWahl), sonst large-v3-turbo. */
+const gpuModell = () => { const w = aktuelleWahl(); return w.engine === 'whisper' && w.geraet === 'cuda' ? w.modell : 'large-v3-turbo'; };
+
+export interface HoerErgebnis { ok: boolean; text: string; sicher?: number; genau?: boolean; weckwort?: boolean; wachwert?: number; engine?: string }
+export interface HoerOptionen {
+  /** Erst den Weckwort-Detektor fragen (weckwort=1 von der Oberfläche); ohne „Hey AIRIS“ → leerer Text, nichts erkannt. */
+  weckwort?: boolean;
+  empfindlichkeit?: WeckwortEmpfindlichkeit;
+}
+
+/**
+ * Erkennt eine WAV-Datei (16 kHz mono). Mit `weckwort` prüft zuerst der Detektor (openWakeWord) – ohne Treffer gibt es
+ * sofort `{ text: '', weckwort: false }`. Dann erkennt die Engine aus sttWahl (Parakeet/Qwen3-ASR/faster-whisper);
+ * scheitert eine neue Engine, übernimmt faster-whisper, zuletzt das alte Diktat.
+ */
+export async function hoeren(wav: Buffer, datei: string, stufe: 'klein' | 'gross', nochmal = true, o: HoerOptionen = {}): Promise<HoerErgebnis> {
+  const wahl = aktuelleWahl();
+  let weckwort: Pick<HoerErgebnis, 'weckwort' | 'wachwert'> = {};
+  const schwelle = weckwortVorfilter({ angefragt: !!o.weckwort, bereit: weckwortBereit(), empfindlichkeit: o.empfindlichkeit });
+  if (schwelle !== null) {
+    // Mit Parakeet in EINEM Durchgang: Detektor, und nur bei Treffer gleich erkennen
+    const r = await sprachAnfrage(datei, { schwelle, erkennen: wahl.engine === 'parakeet' }).catch((e: Error): DienstAntwort => ({ fehler: e.message }));
+    if (!r.fehler) {
+      weckwort = { weckwort: !!r.erkannt, wachwert: r.wert };
+      if (!r.erkannt) return { ok: true, text: '', genau: true, engine: 'weckwort', ...weckwort };
+      if (wahl.engine === 'parakeet' && typeof r.text === 'string') return { ok: true, text: r.text, genau: true, engine: 'parakeet', ...weckwort };
+    } else console.warn('Weckwort-Detektor:', r.fehler, '– weiter ohne Vorfilter');
+  }
+  if (wahl.engine === 'parakeet' || wahl.engine === 'qwen3-asr') {
+    const r = await (wahl.engine === 'parakeet' ? sprachAnfrage(datei, { erkennen: true }) : qwenAnfrage(datei)).catch((e: Error): DienstAntwort => ({ fehler: e.message }));
+    if (!r.fehler && typeof r.text === 'string') return { ok: true, text: r.text, genau: true, engine: wahl.engine, ...weckwort };
+    // Zeitüberschreitung zählt nicht als kaputt (z. B. erster Start); alles andere → für diese Sitzung Whisper
+    if (r.fehler !== 'Zeitüberschreitung') sttKaputt(wahl.engine, r.fehler ?? 'keine Antwort');
+  }
+  return { ...(await whisperHoeren(wav, datei, stufe, nochmal)), ...weckwort };
+}
+
+async function whisperHoeren(wav: Buffer, datei: string, stufe: 'klein' | 'gross', nochmal: boolean): Promise<HoerErgebnis> {
+  if (!installiert('whisper')) return { ok: false, text: 'Die Spracherkennung ist noch nicht installiert – Einstellungen → Modelle & Downloads → „Spracherkennung“.' };
   try {
     const p = starte();
     const id = naechste++;
@@ -128,18 +170,26 @@ export async function hoeren(wav: Buffer, datei: string, stufe: 'klein' | 'gross
       warten.set(id, (x) => { clearTimeout(t); ok(x); });
       p.stdin.write(JSON.stringify({ id, wav: datei, stufe, sprache: 'de' }) + '\n');
     });
-    if (r.fehler === 'gpu' && nochmal) return hoeren(wav, datei, stufe, false);
+    if (r.fehler === 'gpu' && nochmal) return whisperHoeren(wav, datei, stufe, false);
     if (r.fehler) throw new Error(r.fehler);
     // genau = großes Modell hat erkannt (auf der GPU immer) → die Oberfläche braucht keinen zweiten Durchgang
     // Nur-klein-Modus (CPU mit wenigen Kernen): es gibt keinen genaueren zweiten Durchgang – die Oberfläche soll keinen anfragen
-    return { ok: true, text: r.text ?? '', sicher: r.sicher, genau: r.stufe === 'gross' || nurKlein(cpus().length, !!geraetCuda()) };
+    return { ok: true, text: r.text ?? '', sicher: r.sicher, genau: r.stufe === 'gross' || nurKlein(cpus().length, !!geraetCuda()), engine: 'whisper' };
   } catch {
     return diktat(wav, 'de');
   }
 }
 
-/** Dienst schon starten (lädt auf der GPU das Modell), damit das erste „Hey AIRIS“ nicht aufs Laden wartet. */
-export function hoerenVorwaermen() { if (installiert('whisper')) starte(); }
+/** Dienste schon starten (lädt die Modelle), damit das erste „Hey AIRIS“ nicht aufs Laden wartet. Whisper nur, wenn es
+ *  die gewählte Engine ist – auf dem 8-GB-Rechner soll neben Parakeet nicht noch ein Whisper im Speicher liegen. */
+export function hoerenVorwaermen() {
+  const w = aktuelleWahl();
+  spracheVorwaermen(w);
+  if (w.engine === 'whisper' && installiert('whisper')) starte();
+}
+
+/** Wo und womit die Erkennung läuft (für Einstellungen/Diagnose). */
+export const hoerStand = () => { const w = aktuelleWahl(); return { ...w, einDurchgang: einDurchgang(w), weckwortDetektor: weckwortBereit(), whisper: hoerGeraet() }; };
 
 /** Ganzen Baum beenden: unter Windows startet ein venv-python.exe das echte Python als Kind – .kill() träfe nur den Starter. */
-export function hoerenBeenden() { baumBeenden(dienst); dienst = null; }
+export function hoerenBeenden() { baumBeenden(dienst); dienst = null; spracheBeenden(); }

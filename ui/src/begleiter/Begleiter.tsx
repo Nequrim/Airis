@@ -189,6 +189,8 @@ export function Begleiter() {
       meldung: (t, fehler) => { if (fehler) sagRef.current(`Mikrofon: ${t}`, 6000); },
       // „Stopp!“/„Halt!“ ohne „Hey AIRIS“ zählt, solange eine Aufgabe läuft (in kurzen Sätzen verschluckt Whisper das
       // Weckwort manchmal – gemessen bei „Hey AIRIS, stopp.“)
+      // Läuft keine Aufgabe, nimmt `ohneWeckwort` nichts an → der Weckwort-Detektor darf vorfiltern
+      ohneWeckwortAktiv: () => !!aufgabeRef.current,
       ohneWeckwort: (text) => {
         if (!aufgabeRef.current || !STOPP.test(text.replace(/^[^\p{L}]+/u, ''))) return false;
         socket.send({ type: 'aufgabeStoppen' }); sende('EMOTION_CHANGED', { stimmung: 'ruhe', dauerMs: 0 }); sagRef.current('Okay, ich höre auf.', 4000, true);

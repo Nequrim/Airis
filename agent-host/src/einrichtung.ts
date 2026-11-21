@@ -22,6 +22,8 @@ import { ALLE_SPRACHMODELLE, downloadGb } from './katalog.js';
 import { ollamaUmgebung, variantenPruefen } from './system.js';
 import type { EinrichtungPunkt, EinrichtungStand } from './protocol.js';
 import { stimmeVorbereiten } from './vorlesen.js';
+import { spracheEvents, spracheStand, sttInstallieren, weckwortInstallieren } from './spracherkennung.js';
+import { sttPunktText } from './hoerenLogik.js';
 import { llmDienstSkript, llmEinstellungAus, llmEinstellungText, llmUnitText, LLAMA_CPP, LLM_EINSTELLUNG, ollamaRueckfallSkript } from './einrichtungLogik.js';
 import { altGefunden, aptBefehl, aptUnbekannt, aufraeumPlan, dropinHinweis, dropinSkript, GRUB_DATEI, OLLAMA_DROPIN, OLLAMA_DROPIN_ALT, OLLAMA_DROPIN_ORDNER, pkexecHindernis, POLKIT_AGENT_MUSTER, runpmEingetragen, runpmSkript, runpmZustand, vulkanOk } from './einrichtungLogik.js';
 
@@ -176,6 +178,16 @@ export function einrichtungStand(): EinrichtungStand {
     punkte.push({ id: `werkzeug:${id}`, gruppe: 'werkzeug', name: { ffmpeg: 'ffmpeg (Videoschnitt)', whisper: 'Spracherkennung (Whisper)', blender: 'Blender (3D)', godot: 'Godot 4.7 (Spiele)' }[id], zweck: { ffmpeg: 'Videos schneiden, zusammenfügen', whisper: 'Untertitel, Diktat', blender: '3D-Modelle', godot: 'Spiele bauen und testen' }[id], gb: x.gb, empfohlen: id === 'ffmpeg' || id === 'whisper',
       status: x.installiert ? 'ok' : x.laeuft ? 'laeuft' : x.fehler ? 'fehler' : 'fehlt', text: x.laeuft ? x.text : x.fehler, geladen: x.geladen, gesamt: x.gesamt });
   }
+  // --- Spracherkennung nach Hardware + Weckwort-Detektor (0.21) ---
+  const sp = spracheStand();
+  const sttText = sttPunktText(sp.empfehlung);
+  punkte.push({ id: 'sprache:stt', gruppe: 'werkzeug', name: sttText.name, zweck: `${sttText.zweck} · aktiv: ${sp.wahl.engine} ${sp.wahl.modell} (${sp.wahl.geraet === 'cuda' ? 'GPU' : `CPU, ${sp.wahl.threads} Threads`})`, gb: sttText.gb, empfohlen: true,
+    status: sp.stt.laeuft ? 'laeuft' : sp.stt.fehler ? 'fehler' : sp.sttOk ? 'ok' : 'fehlt',
+    text: sp.stt.laeuft ? sp.stt.text : sp.stt.fehler ?? (sp.qwenKaputt ? (sp.sttOk ? 'Whisper large-v3 (Qwen3-ASR scheiterte)' : `Qwen3-ASR scheiterte: ${sp.qwenKaputt.slice(0, 120)}`) : undefined) });
+  const test = sp.weckwortInfo?.test?.['0.5'];
+  punkte.push({ id: 'sprache:weckwort', gruppe: 'werkzeug', name: 'Weckwort „Hey AIRIS“ (openWakeWord)', zweck: 'Eigener Detektor vor der Erkennung – „Hey Iris“ und normales Reden lösen nichts mehr aus. Wird lokal mit Piper-Stimmen trainiert (einige Minuten).', gb: 0.4, empfohlen: true,
+    status: sp.weckwort.laeuft ? 'laeuft' : sp.weckwort.fehler ? 'fehler' : sp.weckwortOk ? 'ok' : 'fehlt',
+    text: sp.weckwort.laeuft ? sp.weckwort.text : sp.weckwort.fehler ?? (test ? `Treffer ${Math.round(test.trefferquote * 100)} % · Fehlalarme ${Math.round(Math.max(test.fehlalarmeVerwechsler, test.fehlalarmeSaetze) * 100)} %` : undefined) });
   punkte.push({ id: 'ton:stimmen', gruppe: 'werkzeug', name: 'Stimmen (Qwen3-TTS)', zweck: 'Vorlesen im Chat, Anime-Stimmen', gb: 8, empfohlen: true, ...st('ton:stimmen', stimmenBereit()) });
   punkte.push({ id: 'ton:musik', gruppe: 'werkzeug', name: 'Musik (ACE-Step)', zweck: 'Anime-Musik', gb: 6, empfohlen: false, ...st('ton:musik', musikBereit()) });
   if (hatNvidia()) {
@@ -265,6 +277,12 @@ async function ausfuehren(id: string) {
       await trainingInstallieren();
       const t = trainingStand();
       if (!t.bereit) throw new Error(t.fehler ?? 'nicht vollständig');
+    } else if (id === 'sprache:stt' || id === 'sprache:weckwort') {
+      laufend.delete(id); melde();
+      await (id === 'sprache:stt' ? sttInstallieren() : weckwortInstallieren());
+      const s = spracheStand();
+      const f = id === 'sprache:stt' ? s.stt.fehler : s.weckwort.fehler;
+      if (f) throw new Error(f);
     } else if (id.startsWith('ton:')) {
       text('Richtet die Python-Umgebung ein (mehrere GB) …');
       await tonInstallieren(id.slice(4) as 'stimmen' | 'musik');
@@ -306,6 +324,6 @@ setInterval(() => { if (!ollamaLaeuft || !modellNamen.size) void aktualisieren()
 let drossel: NodeJS.Timeout | undefined;
 const gedrosselt = () => { if (!drossel) drossel = setTimeout(() => { drossel = undefined; melde(); }, 500); };
 // hardwareEvents: neue Kartenwahl/Arbeitsweise → „Ollama für deine Grafikkarten“ sofort neu mit dem Override vergleichen
-for (const e of [einstellungsEvents, bildEvents, modellEvents, werkzeugEvents, trainingEvents, tonEvents, hardwareEvents]) for (const n of ['aenderung', 'status', 'pull', 'modelle', 'stand']) e.on(n, gedrosselt);
+for (const e of [einstellungsEvents, bildEvents, modellEvents, werkzeugEvents, trainingEvents, tonEvents, hardwareEvents, spracheEvents]) for (const n of ['aenderung', 'status', 'pull', 'modelle', 'stand']) e.on(n, gedrosselt);
 einstellungsEvents.on('modelle', () => void pruefeModelle().then(melde));
 setInterval(() => { if ([...laufend.values()].some((l) => !l.fehler)) melde(); }, 1500).unref();

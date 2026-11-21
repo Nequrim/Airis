@@ -59,6 +59,8 @@ cpSync(join(root, 'skills'), join(side, 'skills'), { recursive: true });
 copyFileSync(join(host, 'src', 'anime', 'tts_batch.py'), join(side, 'tts_batch.py'));
 copyFileSync(join(host, 'src', 'anime', 'tts_dienst.py'), join(side, 'tts_dienst.py'));
 copyFileSync(join(host, 'src', 'anime', 'tts_stream.py'), join(side, 'tts_stream.py'));
+// Spracherkennung (Parakeet/Qwen3-ASR) und Weckwort „Hey AIRIS“ (0.21) – flach neben server.mjs
+for (const f of ['sprach_dienst.py', 'qwen_asr_dienst.py', 'weckwort_merkmale.py', 'weckwort_training.py']) copyFileSync(join(host, 'src', 'sprache', f), join(side, f));
 // Feste AIRIS-Stimme (Anime-Mädchen, je Sprache eine Referenz – Deutsch ohne Akzent)
 cpSync(join(host, 'src', 'anime', 'stimmen'), join(side, 'stimmen'), { recursive: true });
 

@@ -8,7 +8,7 @@ import { hoerTon, tonKlingt } from './hoerTon';
 import { useEffect, useRef } from 'react';
 import { socket } from './socket';
 import { abonniere as vorleseAbo, autoVorlesen, gesprochenerText, stoppen as vorlesenStoppen, vorlesen, type VorleseStand } from './vorlesen';
-import { alsWav, befehlAus, unsicher, bestaetigtPerSprache, herunterrechnen, istNurWeckwort, istUnterbrechung, rms, Vad, VAD_BEIM_SPRECHEN, verbinden, type Unterbrechung } from './sprachsteuerungLogik';
+import { alsWav, befehlAus, unsicher, bestaetigtPerSprache, herunterrechnen, istNurWeckwort, istUnterbrechung, rms, Vad, weckwortVorpruefen, VAD_BEIM_SPRECHEN, verbinden, type Unterbrechung } from './sprachsteuerungLogik';
 
 export const SPRACHBEFEHL = 'airis:sprachbefehl';
 export const BESTAETIGEN = 'airis:bestaetigen';
@@ -109,6 +109,9 @@ export interface Rueckmeldung {
   weckwort?: () => void;
   /** Optional: Äußerung OHNE Weckwort anbieten (z. B. „Stopp“, während eine Aufgabe läuft). true = angenommen. */
   ohneWeckwort?: (text: string) => boolean;
+  /** Optional: nimmt `ohneWeckwort` gerade überhaupt etwas an? false → das Backend darf Äußerungen ohne „Hey AIRIS“ schon
+   *  vor der Erkennung verwerfen (Weckwort-Detektor). Fehlt es, gilt ein vorhandenes `ohneWeckwort` als immer bereit. */
+  ohneWeckwortAktiv?: () => boolean;
   /** Optional: Sie wurde beim Sprechen unterbrochen (kommt VOR dem Anhalten der Stimme – geplante „danach“-Aktionen verwerfen). */
   unterbrochen?: (u: Exclude<Unterbrechung, { art: 'echo' | 'nichts' }>) => void;
 }
@@ -135,9 +138,11 @@ let weckwortBis = 0;
 let letzteSicherheit: number | undefined;
 /** Hat schon das große Modell erkannt (Backend mit GPU erkennt immer groß)? Dann kein zweiter Durchgang. */
 let letzteGenau = false;
-async function erkennen(wav: ArrayBuffer, stufe: 'klein' | 'gross' = 'gross'): Promise<string> {
+async function erkennen(wav: ArrayBuffer, stufe: 'klein' | 'gross' = 'gross', vorpruefen = false): Promise<string> {
   letzteSicherheit = undefined; letzteGenau = false;
-  const h = await fetch(`/api/hoeren?stufe=${stufe}`, { method: 'POST', body: new Blob([wav], { type: 'audio/wav' }), headers: { 'x-airis-token': window.AIRIS_TOKEN ?? '' } }).catch(() => null);
+  // weckwort=1: Backend prüft erst mit dem Weckwort-Detektor (openWakeWord) und erkennt nur nach „Hey AIRIS“ (0.21);
+  // ältere Backends ignorieren den Parameter
+  const h = await fetch(`/api/hoeren?stufe=${stufe}${vorpruefen ? '&weckwort=1' : ''}`, { method: 'POST', body: new Blob([wav], { type: 'audio/wav' }), headers: { 'x-airis-token': window.AIRIS_TOKEN ?? '' } }).catch(() => null);
   if (h && h.status !== 404) {
     const j = await h.json() as { text?: string; fehler?: string; sicher?: number; genau?: boolean };
     if (j.fehler) throw new Error(j.fehler);
@@ -253,8 +258,12 @@ async function starteJetzt(nr: number) {
       return;
     }
     const imFenster = Date.now() < weckwortBis || offeneBestaetigungen() > 0;
+    const vorpruefen = weckwortVorpruefen({
+      imFenster: Date.now() < weckwortBis, offeneBestaetigungen: offeneBestaetigungen(), beimSprechen: false,
+      ohneWeckwortAktiv: rueck?.ohneWeckwortAktiv ? rueck.ohneWeckwortAktiv() : !!rueck?.ohneWeckwort,
+    });
     void (async () => {
-      let text = await erkennen(wav, imFenster ? 'gross' : 'klein');
+      let text = await erkennen(wav, imFenster ? 'gross' : 'klein', vorpruefen);
       // Weckwort mit Befehl: war das kleine Modell unsicher, den Befehl vom großen genau erkennen lassen
       // (gemessen: klein ≈ 1,4 s, groß ≈ 5 s auf der CPU – darum nur bei Bedarf)
       if (!imFenster && !letzteGenau && befehlAus(text) && unsicher(letzteSicherheit)) {
