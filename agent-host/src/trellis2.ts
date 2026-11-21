@@ -18,6 +18,7 @@ import { blenderAusfuehren, blenderExport } from './blender.js';
 import {
   TRELLIS2, STUFEN, bildPromptFuer3D, dateiName, ergebnisText, fehlerText, fortschritt, hfTokenGueltig, installPlan, istGeschuetzterOrdner,
   laeuferUmgebung, nvidiaSpeicher, ordner3D, phaseAusSampler, planen, stufeWaehlen, verfuegbarkeit, wheelAnforderungen, zeileLesen,
+  TRELLIS_CPP, cppArgumente, cppKarteWaehlen, cppPaket, cppPhase, cppUrl, gewichtUrl, motorWahl,
   type Auftrag3D, type Schritt3D, type Stufe3D,
 } from './trellis2Logik.js';
 import type { Aufwand, Trellis2Stand } from './protocol.js';
@@ -37,11 +38,83 @@ const laeuferSkript = () => {
 };
 const token = () => { try { return readFileSync(TOKEN_DATEI, 'utf8').trim(); } catch { return process.env.HF_TOKEN ?? ''; } };
 
-export function trellis2Verfuegbar() {
-  const gpus = hardware()?.gpus ?? (hatNvidia() ? [{ hersteller: 'nvidia', vramMiB: 0 }] : []);
-  return verfuegbarkeit(process.platform, gpus);
+const pythonBereit = () => verfuegbarkeit(process.platform, gpusKurz()).ok && existsSync(python()) && existsSync(join(CODE, 'trellis2')) && existsSync(MERKER);
+const gpusKurz = () => hardware()?.gpus ?? (hatNvidia() ? [{ hersteller: 'nvidia', vramMiB: 0 }] : []);
+
+// --- trellis.cpp (Vulkan/CUDA ohne Python): TRELLIS.2 auch auf AMD/Linux ---
+const CPP_DIR = join(WERKZEUG_ORDNER, 'trellis-cpp');
+export const CPP_MODELLE = join(DATA_DIR, 'modelle', 'trellis-cpp');
+function cppCli(): string | null {
+  const name = process.platform === 'win32' ? 'trellis-cli.exe' : 'trellis-cli';
+  const suche = (d: string, tiefe: number): string | null => {
+    try {
+      for (const e of readdirSync(d, { withFileTypes: true })) {
+        const p = join(d, e.name);
+        if (e.isFile() && e.name === name) return p;
+        if (e.isDirectory() && tiefe < 3) { const t = suche(p, tiefe + 1); if (t) return t; }
+      }
+    } catch { /* fehlt */ }
+    return null;
+  };
+  return suche(CPP_DIR, 0);
 }
-export const trellis2Bereit = () => trellis2Verfuegbar().ok && existsSync(python()) && existsSync(join(CODE, 'trellis2')) && existsSync(MERKER);
+const cppGewichteDa = () => Object.keys(TRELLIS_CPP.gewichte).filter((f) => f !== 'birefnet.gguf').every((f) => existsSync(join(CPP_MODELLE, f)));
+export const cppBereit = () => !!cppCli() && cppGewichteDa();
+/** Welcher Motor läuft hier? (Python-TRELLIS.2 nur Windows+NVIDIA, sonst trellis.cpp) */
+export const motor3d = () => motorWahl(process.platform, gpusKurz(), pythonBereit());
+
+export function trellis2Verfuegbar() {
+  const m = motor3d();
+  if (m === 'keiner') return verfuegbarkeit(process.platform, gpusKurz());
+  return { ok: true as const };
+}
+export const trellis2Bereit = () => (motor3d() === 'python' ? pythonBereit() : motor3d() === 'cpp' && cppBereit());
+
+/** SHA-256 einer Datei prüfen (große Dateien gestreamt). */
+async function shaPruefen(datei: string, soll: string) {
+  const { createHash } = await import('node:crypto');
+  const { createReadStream } = await import('node:fs');
+  const h = createHash('sha256');
+  await new Promise<void>((ok, f) => createReadStream(datei).on('data', (c) => h.update(c)).on('end', () => ok()).on('error', f));
+  if (h.digest('hex') !== soll) { rmSync(datei, { force: true }); throw new Error(`Prüfsumme falsch: ${basename(datei)} – Download wurde gelöscht, bitte erneut einrichten.`); }
+}
+
+/** trellis.cpp + F16-Gewichte laden (Prüfsummen), ≈ 16,5 GB. */
+export async function cppInstallieren() {
+  if (stand.installiertLaeuft) return;
+  melde({ installiertLaeuft: true, installFehler: undefined, installText: 'trellis.cpp wird geladen …' });
+  try {
+    mkdirSync(CPP_DIR, { recursive: true }); mkdirSync(CPP_MODELLE, { recursive: true });
+    if (!cppCli()) {
+      const p = cppPaket(process.platform, gpusKurz().some((g) => g.hersteller === 'nvidia'));
+      const arch = join(CPP_DIR, p.datei);
+      await ladeDatei(cppUrl(p.datei), arch, (g, t) => melde({ installText: `trellis.cpp ${TRELLIS_CPP.version}: ${Math.round((g / Math.max(t, 1)) * 100)} %` }));
+      await shaPruefen(arch, p.sha256);
+      await entpacken(arch, CPP_DIR);
+      rmSync(arch, { force: true });
+      const cli = cppCli();
+      if (cli && process.platform !== 'win32') { const { chmodSync } = await import('node:fs'); chmodSync(cli, 0o755); }
+    }
+    const liste = Object.entries(TRELLIS_CPP.gewichte);
+    for (const [i, [datei, sha]] of liste.entries()) {
+      const ziel = join(CPP_MODELLE, datei);
+      if (existsSync(ziel)) continue;
+      await ladeDatei(gewichtUrl(datei), `${ziel}.tmp`, (g, t) => melde({ installText: `Gewichte ${i + 1}/${liste.length} (${datei}): ${Math.round((g / Math.max(t, 1)) * 100)} %` }));
+      await shaPruefen(`${ziel}.tmp`, sha);
+      renameSync(`${ziel}.tmp`, ziel);
+    }
+    melde({ installText: 'TRELLIS.2 (trellis.cpp) ist bereit.' });
+  } catch (e) {
+    melde({ installFehler: String((e as Error).message) });
+  } finally { melde({ installiertLaeuft: false }); }
+}
+
+/** Freier Grafikspeicher je Karte (MiB) – AMD über sysfs, NVIDIA über nvidia-smi (gpuStatus). */
+async function kartenFrei(): Promise<{ index: number; freiMiB: number }[]> {
+  const { gpuStatus } = await import('./system.js');
+  const { gpus } = await gpuStatus();
+  return gpus.filter((g) => g.totalMiB).map((g) => ({ index: g.index, freiMiB: (g.totalMiB ?? 0) - (g.usedMiB ?? 0) }));
+}
 
 export const trellisEvents = new EventEmitter();
 let stand: Omit<Trellis2Stand, 'bereit' | 'verfuegbar' | 'grund' | 'tokenDa' | 'modelle'> = { installiertLaeuft: false, installText: '', laeuft: false, phase: '', text: '', anteil: 0 };
@@ -64,7 +137,7 @@ let abbruch = false;
 /** Startet ein Programm, liest die Ausgabe zeilenweise (stdout + stderr, auch \r von tqdm). */
 function lauf(exe: string, args: string[], zeile?: (z: string) => void, env: Record<string, string> = {}): Promise<void> {
   return new Promise((res, rej) => {
-    const p = spawn(exe, args, { cwd: TR, windowsHide: true, env: { ...process.env, ...laeuferUmgebung({ code: CODE, hfHome: HF_HOME, token: token() || undefined }),
+    const p = spawn(exe, args, { cwd: existsSync(TR) ? TR : homedir(), windowsHide: true, env: { ...process.env, ...laeuferUmgebung({ code: CODE, hfHome: HF_HOME, token: token() || undefined }),
       UV_CACHE_DIR: join(WERKZEUG_ORDNER, 'uv-cache'), UV_PYTHON_INSTALL_DIR: join(WERKZEUG_ORDNER, 'uv-python'), ...env } });
     proz = p;
     let rest = '', puffer = '';
@@ -90,6 +163,8 @@ const uv = (args: string[], zeile?: (z: string) => void) => lauf(uvExe(), [...ar
 
 /** Python-Umgebung, CUDA-Erweiterungen, TRELLIS.2-Code und Modelle einrichten (≈ 25 GB). */
 export async function trellis2Installieren(): Promise<void> {
+  // Windows + NVIDIA: Python-TRELLIS.2 (Referenz); sonst trellis.cpp (Vulkan/CUDA, kein Python, kein HF-Token)
+  if (!(process.platform === 'win32' && gpusKurz().some((g) => g.hersteller === 'nvidia'))) return cppInstallieren();
   if (stand.installiertLaeuft) return;
   const v = trellis2Verfuegbar();
   if (!v.ok) { melde({ installFehler: v.grund }); return; }
@@ -242,19 +317,37 @@ export async function modell3dErzeugen(a: Auftrag3D & { aufwand?: Aufwand; erwac
     if (wahl.fehler) throw new Error(wahl.fehler);
     if (wahl.hinweis) melde({ hinweis: wahl.hinweis });
     const st = STUFEN[wahl.stufe];
-    // 3) TRELLIS.2
-    zeige('laden', 'TRELLIS.2 wird geladen …');
-    let eigenePhasen = false, sampler = 0, info: Record<string, unknown> = {};
-    await lauf(python(), [laeuferSkript(), '--bild', bild, '--ziel', ziel, '--typ', st.pipelineTyp, '--textur', String(st.textur), '--dreiecke', String(st.dreiecke), '--seed', String(Math.floor(Math.random() * 2 ** 31))], (z) => {
-      const l = zeileLesen(z);
-      if (!l) return;
-      if (l.phase && l.phase !== 'fertig') { if (l.phase !== 'struktur' && l.phase !== 'laden') eigenePhasen = true; zeige(l.phase, l.text ?? phase); }
-      else if (l.phase === 'fertig') info = l.info ?? {};
-      else if (l.schritt && l.schritte && ['struktur', 'form', 'textur'].includes(phase)) {
-        if (!eigenePhasen && l.schritt === l.schritte) { sampler++; zeige(phaseAusSampler(sampler, st.pipelineTyp.includes('cascade')), plan.schritte.find((s) => s.id === phaseAusSampler(sampler, st.pipelineTyp.includes('cascade')))!.text); }
-        else zeige(phase, `${plan.schritte.find((s) => s.id === phase)?.text ?? ''}: Schritt ${l.schritt}/${l.schritte}`, l.schritt / l.schritte);
-      }
-    });
+    let cppStufe: Stufe3D | undefined;
+    // 3) TRELLIS.2 – Python (Windows+NVIDIA) oder trellis.cpp (Vulkan/CUDA, z. B. RX 580 unter Linux)
+    let info: Record<string, unknown> = {};
+    if (motor3d() === 'cpp') {
+      const karten = await kartenFrei();
+      const k = karten.length ? cppKarteWaehlen(karten, wunsch) : { karte: 0, stufe: wunsch };
+      if (!k) throw new Error('Zu wenig Grafikspeicher frei für TRELLIS.2 (trellis.cpp braucht ≈ 6 GB auf einer Karte). Schließe Programme, die die Grafikkarte nutzen, und versuche es noch einmal.');
+      if (k.hinweis) melde({ hinweis: k.hinweis });
+      cppStufe = k.stufe;
+      zeige('laden', `TRELLIS.2 (trellis.cpp) wird geladen – Karte ${k.karte} …`);
+      const nv = gpusKurz().some((g) => g.hersteller === 'nvidia');
+      await lauf(cppCli()!, cppArgumente({ bild, ziel, modelle: CPP_MODELLE, stufe: k.stufe, seed: Math.floor(Math.random() * 2 ** 31) }), (z) => {
+        const p = cppPhase(z);
+        if (p) zeige(p.phase, `${plan.schritte.find((s) => s.id === p.phase)?.text ?? p.phase}${p.teil !== undefined ? ` (${Math.round(p.teil * 100)} %)` : ''}`, p.teil ?? 0);
+        const d = /(\d[\d,.]*)\s*(faces|triangles)/i.exec(z);
+        if (d) info.dreiecke = Number(d[1].replace(/[,.]/g, ''));
+      }, nv ? { CUDA_VISIBLE_DEVICES: String(k.karte) } : { GGML_VK_VISIBLE_DEVICES: String(k.karte) });
+    } else {
+      zeige('laden', 'TRELLIS.2 wird geladen …');
+      let eigenePhasen = false, sampler = 0;
+      await lauf(python(), [laeuferSkript(), '--bild', bild, '--ziel', ziel, '--typ', st.pipelineTyp, '--textur', String(st.textur), '--dreiecke', String(st.dreiecke), '--seed', String(Math.floor(Math.random() * 2 ** 31))], (z) => {
+        const l = zeileLesen(z);
+        if (!l) return;
+        if (l.phase && l.phase !== 'fertig') { if (l.phase !== 'struktur' && l.phase !== 'laden') eigenePhasen = true; zeige(l.phase, l.text ?? phase); }
+        else if (l.phase === 'fertig') info = l.info ?? {};
+        else if (l.schritt && l.schritte && ['struktur', 'form', 'textur'].includes(phase)) {
+          if (!eigenePhasen && l.schritt === l.schritte) { sampler++; zeige(phaseAusSampler(sampler, st.pipelineTyp.includes('cascade')), plan.schritte.find((s) => s.id === phaseAusSampler(sampler, st.pipelineTyp.includes('cascade')))!.text); }
+          else zeige(phase, `${plan.schritte.find((s) => s.id === phase)?.text ?? ''}: Schritt ${l.schritt}/${l.schritte}`, l.schritt / l.schritte);
+        }
+      });
+    }
     if (!existsSync(ziel)) throw new Error('TRELLIS.2 hat keine GLB-Datei geschrieben.');
     // 4) optional Blender
     // Blender ist nur Nachbearbeitung: fehlt es oder scheitert es, bleibt das TRELLIS-Modell trotzdem das Ergebnis
@@ -264,8 +357,9 @@ export async function modell3dErzeugen(a: Auftrag3D & { aufwand?: Aufwand; erwac
       try { blender = await blenderAufraeumen(ziel); } catch (e) { hinweis = [hinweis, String((e as Error).message).slice(0, 300)].filter(Boolean).join(' · '); }
     }
     const sekunden = (Date.now() - start) / 1000, dreiecke = Number(info.dreiecke) || undefined;
-    const e: Ergebnis3D = { datei: ziel, bild, stufe: wahl.stufe, sekunden, dreiecke, blender, hinweis, text: ergebnisText(ziel, { stufe: wahl.stufe, sekunden, dreiecke, blender }) + (hinweis ? `\nHinweis: ${hinweis}` : '') };
-    melde({ laeuft: false, phase: 'fertig', anteil: 1, text: 'Fertig.', hinweis, ergebnis: { datei: ziel, bild: e.bild, sekunden, stufe: wahl.stufe, dreiecke, blender } });
+    const endStufe = cppStufe ?? wahl.stufe;
+    const e: Ergebnis3D = { datei: ziel, bild, stufe: endStufe, sekunden, dreiecke, blender, hinweis, text: ergebnisText(ziel, { stufe: endStufe, sekunden, dreiecke, blender }) + (hinweis ? `\nHinweis: ${hinweis}` : '') };
+    melde({ laeuft: false, phase: 'fertig', anteil: 1, text: 'Fertig.', hinweis, ergebnis: { datei: ziel, bild: e.bild, sekunden, stufe: endStufe, dreiecke, blender } });
     fortschrittCb?.(trellis2Stand());
     return e;
   } catch (e) {

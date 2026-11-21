@@ -218,3 +218,84 @@ export function fehlerText(roh: string): string {
 export function ergebnisText(datei: string, o: { stufe: Stufe3D; sekunden: number; dreiecke?: number; blender?: string }): string {
   return `3D-Modell fertig (${STUFEN[o.stufe].text}, ${Math.round(o.sekunden)} s${o.dreiecke ? `, ${o.dreiecke.toLocaleString('de-DE')} Dreiecke` : ''}): ${datei}${o.blender ? `\nBlender: ${o.blender}` : ''}`;
 }
+
+// --- trellis.cpp (GGML: Vulkan/CUDA, ohne Python) – TRELLIS.2 auch auf AMD/Linux (RX 580) ---
+
+/** Fest eingetragene Ausgabe von trellis.cpp (MIT) und die TRELLIS.2-GGUF-Gewichte in F16 (beste Qualität), mit SHA-256. */
+export const TRELLIS_CPP = {
+  version: 'v0.8.1',
+  pakete: {
+    'linux-vulkan': { datei: 'trellis-vulkan-linux-x64.tar.gz', sha256: '8c2ed7f76ab9f09d3e24dae82b1a52a75d308e853bdfd289e26d57b1f422f33b' },
+    'win32-vulkan': { datei: 'trellis-vulkan-windows-x64.zip', sha256: 'd6c70678635f5367f9aa93261e9310e7c0c327ca8395399cf2ef869ccc2e72ba' },
+    'linux-cuda': { datei: 'trellis-cuda12-linux-x64.tar.gz', sha256: '00e7e459284af23bb529794d2fadffacb5905cd6400f2db43380c0f99f727656' },
+    'win32-cuda': { datei: 'trellis-cuda12-windows-x64.zip', sha256: '8b948b62fc857cab0e064d0962b9f7961a246620bddabbc8a0c00521db78dfb5' },
+  } as Record<string, { datei: string; sha256: string }>,
+  gewichteHf: 'ilintar/trellis2-gguf',
+  /** F16 = ohne Qualitätsverlust (≈ 16,5 GB); jeder Schritt braucht nur ein Fluss-Modell (2,6 GB) gleichzeitig. */
+  gewichte: {
+    'birefnet.gguf': '10c5dd4dcac904cf81c9a16180eb66f167dd52ab55867f54a44567b0b2babbc1',
+    'dinov3.gguf': 'b2e84087aebeb06440da4f5970413153f7f27f71ede7bab993e82accd839d936',
+    'shape_dec.gguf': 'd3230b649031b55728da2d8818f092eab9ad6f1e72fd01f6cbff6bfada5d7d47',
+    'shape_flow_1024.gguf': '7d0e9903bf132a5d78f289eaa2fa4050bcd52c689716406cbf66b76cdfa4656c',
+    'shape_flow_512.gguf': 'fef397f3600e2fab327a98b3edd3cc8377e9741eef870f3ea3f40235875828fb',
+    'ss_dec.gguf': '2790b5eecb261cc877d9bf175ce2bd6dd48cd65be8c042c5f5bc023dfca01cf7',
+    'ss_flow.gguf': '1dfbef1b80ddea422a6189ff9ac29a244c4482cfbaa01870a0c0ea76d3fb9ae6',
+    'tex_dec.gguf': '858d1e0079254e1d1f0596d7fa3a747d21bfe80f83d810e735a1e0b9db550322',
+    'tex_flow_1024.gguf': 'c0a51917c1e5a9dad4d8a49cdf47553e21fd47716d46e53c5f44fcc7bf7f3af1',
+    'tex_flow_512.gguf': '0e81b8213191369dc023eb270650f0ccded29f39bf0bbb7a1fe5d4bcefc15b79',
+  } as Record<string, string>,
+};
+export const cppUrl = (datei: string) => `https://github.com/pwilkin/trellis.cpp/releases/download/${TRELLIS_CPP.version}/${datei}`;
+export const gewichtUrl = (datei: string) => `https://huggingface.co/${TRELLIS_CPP.gewichteHf}/resolve/main/${datei}`;
+/** Paket für diesen Rechner: NVIDIA → CUDA, sonst Vulkan (AMD/Intel). */
+export const cppPaket = (plattform: string, nvidia: boolean) => TRELLIS_CPP.pakete[`${plattform === 'win32' ? 'win32' : 'linux'}-${nvidia ? 'cuda' : 'vulkan'}`];
+
+/** Stufen für trellis.cpp: 512 = leichter Weg, 1024 = Kaskade (schärfere Form). Atlas = Texturgröße. */
+export const CPP_STUFEN: Record<Stufe3D, { res: 512 | 1024; atlas: number; abMiB: number }> = {
+  schnell: { res: 512, atlas: 1024, abMiB: 6000 },
+  normal: { res: 512, atlas: 2048, abMiB: 6000 },
+  fein: { res: 1024, atlas: 2048, abMiB: 7500 },
+};
+
+export type Motor3D = 'python' | 'cpp' | 'keiner';
+/**
+ * Welcher Motor? Windows + NVIDIA mit eingerichtetem Python-TRELLIS.2 → python (Referenz). Sonst trellis.cpp, wenn eine
+ * Karte mit ≥ 7,5 GB da ist (RX 580 8 GB, RTX …). Sonst keiner (Blender-Weg).
+ */
+export function motorWahl(plattform: string, gpus: GpuKurz[], pythonBereit: boolean): Motor3D {
+  if (plattform === 'win32' && pythonBereit && gpus.some((g) => g.hersteller === 'nvidia')) return 'python';
+  if (gpus.some((g) => g.vramMiB === 0 || g.vramMiB >= 7.5 * 1024)) return 'cpp';
+  return 'keiner';
+}
+
+/** Kommandozeile für trellis-cli. */
+export function cppArgumente(o: { bild: string; ziel: string; modelle: string; stufe: Stufe3D; seed: number; ohneTextur?: boolean }): string[] {
+  const s = CPP_STUFEN[o.stufe];
+  return [o.bild, o.ziel, '--models', o.modelle, '--res', String(s.res), '--atlas', String(s.atlas), '--seed', String(o.seed), '--require-gpu', ...(o.ohneTextur ? ['--no-texture'] : [])];
+}
+
+/** Karte für einen Lauf: die mit dem meisten freien Grafikspeicher, die die Stufe trägt (sonst eine Stufe kleiner). */
+export function cppKarteWaehlen(karten: { index: number; freiMiB: number }[], wunsch: Stufe3D): { karte: number; stufe: Stufe3D; hinweis?: string } | null {
+  const beste = [...karten].sort((a, b) => b.freiMiB - a.freiMiB)[0];
+  if (!beste) return null;
+  for (const st of REIHE.slice(REIHE.indexOf(wunsch))) {
+    if (beste.freiMiB >= CPP_STUFEN[st].abMiB) return { karte: beste.index, stufe: st, ...(st !== wunsch ? { hinweis: `Nur ${(beste.freiMiB / 1024).toFixed(1)} GB frei – Stufe „${STUFEN[st].text}“.` } : {}) };
+  }
+  return null;
+}
+
+/**
+ * Fortschritt aus einer Zeile von trellis-cli (Stufen: Bild/DINOv3 → ss_flow → shape → tex → GLB). Gibt die Phase und,
+ * wenn erkennbar, den Anteil innerhalb der Phase zurück; sonst null.
+ */
+export function cppPhase(zeile: string): { phase: Schritt3D['id']; teil?: number } | null {
+  const z = zeile.toLowerCase();
+  const m = /(\d+)\s*\/\s*(\d+)/.exec(z);
+  const teil = m && Number(m[2]) > 0 && Number(m[2]) <= 200 ? Number(m[1]) / Number(m[2]) : undefined;
+  if (/load|weights|backend|vulkan|device/.test(z) && !/flow|dec/.test(z)) return { phase: 'laden' };
+  if (/ss[_ ]?flow|sparse|structure/.test(z)) return { phase: 'struktur', teil };
+  if (/shape/.test(z)) return { phase: 'form', teil };
+  if (/tex/.test(z) && !/texture size|atlas/.test(z)) return { phase: 'textur', teil };
+  if (/glb|xatlas|atlas|bake|uv|export|mesh|decim|simplif/.test(z)) return { phase: 'glb', teil };
+  return null;
+}
