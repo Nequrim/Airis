@@ -81,6 +81,8 @@ export function claudeEnv(model: string, ohneDenken = false, extraPfade: string[
     ANTHROPIC_DEFAULT_OPUS_MODEL: model,
     CLAUDE_CONFIG_DIR: CLAUDE_HOME,
     CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1',
+    // Kein wechselnder Kopf vorne im Prompt: sonst verwirft llama.cpp bei jeder Anfrage den Prefix-Cache und liest ~20k Tokens neu
+    CLAUDE_CODE_ATTRIBUTION_HEADER: '0',
     // Lokale Modelle denken ohne festes Budget – Ausgabegrenze großzügig, aber nie größer als ein Drittel des Fensters
     CLAUDE_CODE_MAX_OUTPUT_TOKENS: String(ausgabeGrenze(ctx)),
     // Echte Fenstergröße: sonst nimmt Claude Code 200k an, fasst nie zusammen und Ollama schneidet still ab („Kontext 502 %“)

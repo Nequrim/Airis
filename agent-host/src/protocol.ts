@@ -22,7 +22,7 @@ export interface Aufgabe { id: string; ziel: string; quelle: 'sprache' | 'text';
 /** AIRIS' eigener PC (Windows Sandbox / Hyper-V-VM) */
 export interface VmStand { voraussetzung: { firmware: boolean; sandbox: boolean; hyperv: boolean; windowsPro: boolean; amd: boolean } | null; schritte: { sandbox: string[]; vm: string[] }; sandbox: { bereit: boolean }; vm: { ip?: string }; skript?: string; meldung?: string }
 export type BegleiterAktion = 'zeigen' | 'verstecken' | 'winken' | 'tanzen' | 'schlafen' | 'aufwachen' | 'freuen' | 'glitch' | 'sagen' | /** Bewegung abspielen, text = Name */ 'animation';
-export interface Einstellungen { erwachsen: boolean; bestaetigt: boolean; kontext?: 'schnell' | 'maximum'; kontextLaeuft?: boolean; begleiter?: BegleiterEinstellung; /** Code-Agent: vor „fertig“ Typprüfung/Tests laufen lassen (Standard an) */ codePruefen?: boolean; /** Avatar-Umstellung auf „AIRIS Cyber“ erledigt (0.17) */ avatar017?: boolean }
+export interface Einstellungen { erwachsen: boolean; bestaetigt: boolean; kontext?: 'schnell' | 'maximum'; kontextLaeuft?: boolean; begleiter?: BegleiterEinstellung; /** Code-Agent: vor „fertig“ Typprüfung/Tests laufen lassen (Standard an) */ codePruefen?: boolean; /** Code-Agent: schlankes Profil – nur passende Skills/Werkzeuge (Etappe 2, nach Messung) */ codeSchlank?: boolean; /** Avatar-Umstellung auf „AIRIS Cyber“ erledigt (0.17) */ avatar017?: boolean }
 export interface PullStand { tag: string; groesse: string; laeuft: boolean; text: string; geladen: number; gesamt: number; fehler?: string }
 export type Paket = 'bild' | 'bild18' | 'video';
 /** ok: true = in Ordnung, false = Problem, null = nur Hinweis */

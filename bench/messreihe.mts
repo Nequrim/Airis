@@ -29,6 +29,7 @@ const stufen = arg('stufen', 'niedrig,mittel').split(',');
 const laeufe = Number(arg('laeufe', '1'));
 const filter = arg('aufgaben', '');
 const name = arg('name', 'lauf');
+const schlank = process.argv.includes('--schlank');
 const aufgaben = AUFGABEN.filter((a: { id: string }) => !filter || filter.split(',').some((f) => a.id.startsWith(f)));
 const ordner = join(hier, 'ergebnisse'); mkdirSync(ordner, { recursive: true });
 const aus = join(ordner, `${name}-${new Date().toISOString().slice(0, 16).replace(/[:T]/g, '')}.jsonl`);
@@ -48,7 +49,7 @@ async function lauf(dir: string, modell: string, stufe: string, text: string) {
     const mitUnteragenten = KATALOG.code[stufe].unteragenten > 0;
     const { prompt, options } = codeOptionen({
       cwd: dir, text, model: modell, mode: 'acceptEdits', effort: stufe, ctx: await kontextVon(modell), abort, aufgabe: false, offen: false,
-      sk, eigene: eigeneAgenten(dir), mitUnteragenten, mitAgent: mitUnteragenten, pruefen: true, unbeaufsichtigt: 'befehle',
+      sk, eigene: eigeneAgenten(dir), mitUnteragenten, mitAgent: mitUnteragenten, pruefen: true, unbeaufsichtigt: 'befehle', schlank,
       melde: () => { st.pruefungen++; },
       canUseTool: async (t: string, input: Record<string, unknown>) => {
         const pfad = String(input.file_path ?? input.notebook_path ?? input.path ?? '');

@@ -12,7 +12,7 @@ import { airisTools } from './tools.js';
 import type { Aufwand, PermissionMode, ServerMsg } from './protocol.js';
 import { merkeArtefakte } from './galerie.js';
 import { ERWACHSEN_SYSTEM } from './schutz.js';
-import { fuerSitzung } from './skilltree.js';
+import { fuerSitzung, fuerSitzungSchlank } from './skilltree.js';
 import { werkzeugPfade } from './werkzeuge.js';
 import { skillHinweis } from './skilltreeLogik.js';
 import { platzFuerSprachmodell } from './vorlesen.js';
@@ -113,9 +113,15 @@ export interface CodeOptionenEingabe {
   ctx: number | null; abort: AbortController; aufgabe: boolean; offen: boolean; rueckfrage?: ReturnType<typeof createSdkMcpServer>;
   sk: ReturnType<typeof fuerSitzung>; eigene: ReturnType<typeof eigeneAgenten>; mitUnteragenten: boolean; mitAgent: boolean;
   pruefen: boolean; canUseTool: CanUseTool; melde?: (pruefung: string) => void;
+  /** Schlankes Profil (Etappe 2): nur passende Skills/Werkzeuge statt aller */
+  schlank?: boolean;
 }
 export function codeOptionen(o: CodeOptionenEingabe): { prompt: string; options: Options } {
-  const { aufgabe, rueckfrage, sk, eigene } = o;
+  const { aufgabe, rueckfrage, eigene } = o;
+  const schlank = o.schlank && !aufgabe && o.unbeaufsichtigt !== 'pruefstand' ? fuerSitzungSchlank(o.text, o.cwd) : null;
+  const sk = schlank ? { skills: schlank.skills, werkzeuge: schlank.werkzeuge } : o.sk;
+  // schlank: Agent-Werkzeug nur über die Stufe (nicht über den Skill „unteragenten“)
+  const mitAgent = schlank ? o.mitUnteragenten || eigene.length > 0 : o.mitAgent;
   const prompt = o.text + skillHinweis(o.text, sk.skills) + (eigene.length ? `
 
 (${agentenUebersicht(eigene)} – benutze sie mit dem Agent-Werkzeug, wenn sie passen.)` : '');
@@ -130,13 +136,13 @@ export function codeOptionen(o: CodeOptionenEingabe): { prompt: string; options:
     // Prüfstand: nichts automatisch erlauben – jede Nutzung läuft durch pruefstandErlaubt (Pfadgrenze auch fürs Lesen)
     allowedTools: o.unbeaufsichtigt === 'pruefstand' ? [] : [...READ_ONLY, ...LESEND, ...(rueckfrage ? ['mcp__nutzer__rueckfrage'] : [])],
     // Werkzeuge wie in Claude Code: dazu Notebooks, Webseiten holen, Hintergrund-Befehle beenden
-    tools: [...(aufgabe && WIN ? TOOLS.map((t) => (t === 'Bash' ? 'PowerShell' : t)) : TOOLS), 'NotebookEdit', 'WebFetch', 'TaskStop', 'Skill', 'ExitPlanMode', ...(o.mitAgent ? ['Agent'] : [])],
+    tools: [...(aufgabe && WIN ? TOOLS.map((t) => (t === 'Bash' ? 'PowerShell' : t)) : TOOLS), 'NotebookEdit', 'WebFetch', 'TaskStop', 'Skill', 'ExitPlanMode', ...(mitAgent ? ['Agent'] : [])],
     ...(o.mitUnteragenten ? { agents: UNTERAGENTEN as unknown as Record<string, { description: string; prompt: string; tools?: string[]; model?: 'inherit' }> } : {}),
     // alle Skills (mitgelieferte, eigene, Projekt- und Plugin-Skills); im Dauerlauf mit Ast-Auswahl nur die gewählten
-    skills: o.nurAeste?.length ? [...sk.skills, ...projektSkills(o.cwd)] : 'all',
+    skills: o.nurAeste?.length || schlank ? [...sk.skills, ...projektSkills(o.cwd)] : 'all',
     ...(o.offen && eigenePlugins().length ? { plugins: eigenePlugins() } : {}),
     strictMcpConfig: true,
-    mcpServers: { ...(o.offen ? eigeneMcp() : {}), airis: airisTools(() => o.cwd, aufgabe ? undefined : sk.werkzeuge), ...(rueckfrage ? { nutzer: rueckfrage } : {}), ...o.mcp } as Record<string, any>,
+    mcpServers: { ...(o.offen ? eigeneMcp() : {}), airis: airisTools(() => o.cwd, aufgabe ? undefined : sk.werkzeuge, schlank?.basis), ...(rueckfrage ? { nutzer: rueckfrage } : {}), ...o.mcp } as Record<string, any>,
     settingSources: ['user', 'project'],
     // Harness für lokale Modelle: Prüfung vor „fertig“ (nicht im Prüfstand/bei Aufgaben auf dem PC), Schleifenschutz, Edit-Hilfe
     hooks: harnessHooks({ cwd: o.cwd, pruefen: o.pruefen, ...(o.melde ? { melde: o.melde } : {}) }),
@@ -211,6 +217,7 @@ export class SessionManager {
     const { prompt, options } = codeOptionen({
       ...opts, ctx, abort, aufgabe, offen, rueckfrage, sk, eigene, mitUnteragenten, mitAgent,
       pruefen: !aufgabe && opts.unbeaufsichtigt !== 'pruefstand' && einstellungen().codePruefen !== false,
+      schlank: einstellungen().codeSchlank === true,
       canUseTool: (toolName, input, { signal }) => aufgabe
         // „Hey AIRIS“-Aufgabe auf dem echten PC: Lesen frei, Ändern fragt (Karte an der Figur), Gefährliches nie
         ? this.aufgabeFrage(key, opts.cwd, toolName, input, signal)

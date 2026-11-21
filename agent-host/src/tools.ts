@@ -117,13 +117,16 @@ function skillWerkzeuge(cwd: () => string) {
   ];
 }
 
-export function airisTools(cwd: () => string, erlaubt?: Set<string>) {
+/** `erlaubt` filtert die Skill-Werkzeuge, `basis` (schlankes Profil) zusätzlich die AIRIS-Grundwerkzeuge. */
+export function airisTools(cwd: () => string, erlaubt?: Set<string>, basis?: Set<string>) {
   const extra = skillWerkzeuge(cwd).filter((w) => !erlaubt || erlaubt.has(`mcp__airis__${w.name}`));
+  const nurBasis = <T extends { name: string }>(liste: T[]) => (basis ? liste.filter((w) => basis.has(`mcp__airis__${w.name}`)) : liste);
   return createSdkMcpServer({
     name: 'airis',
     version: '1.0.0',
     instructions: 'AIRIS-Werkzeuge: Projekte starten und als Vorschau zeigen, Programme/Installer bauen, Bilder mit einer lokalen Bild-KI erzeugen.',
     tools: [
+      ...nurBasis([
       tool('vorschau_starten', 'Startet einen Dev-Server oder ein Programm im Projektordner (z. B. "npm run dev" oder "python -m http.server 8000") und zeigt es in der AIRIS-Vorschau. Gibt URL und erste Logzeilen zurück.',
         { befehl: z.string().describe('Shell-Befehl, z. B. "npm run dev"'), ordner: z.string().optional().describe('Projektordner (Standard: aktueller Ordner)'), port: z.number().optional().describe('Port, falls bekannt') },
         async (a) => {
@@ -202,6 +205,7 @@ export function airisTools(cwd: () => string, erlaubt?: Set<string>) {
           const r = await programmAusfuehren({ programm: b.programm, argumente: b.argumente, sekunden: 900 }, cwd());
           return text(r.text, !r.ok);
         }),
+      ]),
       ...extra,
     ],
   });

@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { EventEmitter } from 'node:events';
 import { CLAUDE_HOME } from './env.js';
 import { aktiveSkills, freigegebeneWerkzeuge, passendeSkills, type SkillDef } from './skilltreeLogik.js';
+import { schlankeAuswahl } from './codeProfilLogik.js';
 import { vorhandeneBedarfe } from './werkzeuge.js';
 
 const hier = dirname(fileURLToPath(import.meta.url));
@@ -63,4 +64,28 @@ export function fuerSitzung(nurAeste?: string[]): { skills: string[]; werkzeuge:
   let aktive = aktiveSkills(baum.skills);
   if (nurAeste?.length) aktive = aktive.filter((d) => nurAeste.includes(d.ast) || d.ast === 'denken');
   return { skills: [...aktive.map((d) => d.id), ...eigeneSkills()], werkzeuge: freigegebeneWerkzeuge(aktiveSkills(baum.skills)) };
+}
+
+/** Projektdateien (oberste Ebene + eine Ebene darunter) für die Projektart-Erkennung. */
+function projektDateien(cwd: string): string[] {
+  const r: string[] = [];
+  try {
+    for (const e of readdirSync(cwd, { withFileTypes: true })) {
+      if (e.name.startsWith('.') || e.name === 'node_modules') continue;
+      r.push(e.name);
+      if (e.isDirectory()) try { for (const u of readdirSync(join(cwd, e.name)).slice(0, 200)) r.push(`${e.name}/${u}`); } catch { /* egal */ }
+    }
+  } catch { /* kein Ordner */ }
+  return r;
+}
+
+/** Schlankes Profil: nur passende Skills (+ eigene) und deren Werkzeuge; `basis` = erlaubte AIRIS-Grundwerkzeuge. */
+export function fuerSitzungSchlank(text: string, cwd: string): { skills: string[]; werkzeuge: Set<string>; basis: Set<string> } {
+  const alle = aktiveSkills(baum.skills);
+  const ids = alle.map((d) => d.id);
+  const a = schlankeAuswahl({
+    text, dateien: projektDateien(cwd), passend: passendeSkills(text, ids), vorhanden: ids,
+    skillWerkzeuge: Object.fromEntries(alle.map((d) => [d.id, d.werkzeuge ?? []])),
+  });
+  return { skills: [...a.skills, ...eigeneSkills()], werkzeuge: a.airis, basis: a.airis };
 }
