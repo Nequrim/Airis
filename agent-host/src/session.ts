@@ -110,6 +110,8 @@ const erweiterbar = () => [
   `- New MCP server: add it to ${MCP_DATEI} ({"mcpServers": {"name": {"command": "...", "args": [...]}}}); active from the next message on.`,
 ].join('\n');
 
+const PLAN_ZUERST = '\n\n[AIRIS-Vorgehen: 1) Lies die betroffenen Dateien. 2) Schreibe mit TodoWrite einen kurzen Plan, dessen erste Punkte PRÜFBARE Abnahmekriterien sind (z. B. „Test X grün“, „Befehl Y gibt Z aus“). 3) Setze Schritt für Schritt um. 4) Prüfe JEDES Kriterium selbst (ausführen, nicht nur ansehen) und melde erst dann fertig – mit Liste: Kriterium → wie geprüft → Ergebnis.]';
+
 /** Alles, was eine Code-Sitzung einstellt (auch von der Messreihe bench/messreihe.mts genutzt – gleiches Gerüst wie die App). */
 export interface CodeOptionenEingabe {
   cwd: string; text: string; model: string; mode: PermissionMode; resume?: string; effort?: Aufwand; erwachsen?: boolean; nurAeste?: string[];
@@ -132,8 +134,10 @@ export function codeOptionen(o: CodeOptionenEingabe): { prompt: string; options:
   const mitAgent = schlank ? o.mitUnteragenten || eigene.length > 0 : o.mitAgent;
   // Code-Karte beim Start (nur kleine/mittlere Projekte, max. ~1500 Tokens) – spart viele Glob/Grep/Read-Runden
   const karte = !aufgabe && o.unbeaufsichtigt !== 'pruefstand' ? (() => { try { const k = codeKarte(o.cwd, 5000); return k.dateien && k.dateien <= 200 && k.text ? k.text : ''; } catch { return ''; } })() : '';
+  // Plan zuerst (Stufe hoch/max): prüfbare Abnahmekriterien vor dem Umsetzen – Recherche: Planer + „Vertrag“ verhindert Unterumfang
+  const planZuerst = (o.effort === 'hoch' || o.effort === 'max') && !aufgabe && o.unbeaufsichtigt !== 'pruefstand' && o.mode !== 'plan' ? PLAN_ZUERST : '';
   const lektionen = !aufgabe && o.unbeaufsichtigt !== 'pruefstand' ? projektLektionen(o.cwd, o.text) : '';
-  const prompt = o.text + skillHinweis(o.text, sk.skills) + (lektionen ? `\n\n${lektionen}` : '') + (karte ? `\n\n[AIRIS-Projektkarte (Datei: Klassen/Funktionen) – mehr mit mcp__airis__code_karte:\n${karte}]` : '') + (eigene.length ? `
+  const prompt = o.text + planZuerst + skillHinweis(o.text, sk.skills) + (lektionen ? `\n\n${lektionen}` : '') + (karte ? `\n\n[AIRIS-Projektkarte (Datei: Klassen/Funktionen) – mehr mit mcp__airis__code_karte:\n${karte}]` : '') + (eigene.length ? `
 
 (${agentenUebersicht(eigene)} – benutze sie mit dem Agent-Werkzeug, wenn sie passen.)` : '');
   const options: Options = {
@@ -210,7 +214,8 @@ export class SessionManager {
     const mitUnteragenten = KATALOG.code[opts.effort ?? 'mittel'].unteragenten > 0;
     // Wie Claude Code: eigene Agenten (Nutzer: ~/.airis/claude/agents, Projekt: .claude/agents) sind auf jeder Stufe nutzbar
     const eigene = eigeneAgenten(opts.cwd);
-    const mitAgent = mitUnteragenten || eigene.length > 0 || sk.werkzeuge.has('Agent');
+    // Agent-Werkzeug nur über die Stufe oder eigene Agenten (nicht mehr über den Skill „unteragenten“ durch die Hintertür)
+    const mitAgent = mitUnteragenten || eigene.length > 0;
     // Prüfstand: abgeschottet – keine Plugins, keine eigenen MCP-Server
     const offen = opts.unbeaufsichtigt !== 'pruefstand';
     // Rückfrage mit Auswahlknöpfen (wie Claudes AskUserQuestion, aber nachsichtig: lokale Modelle schicken die Fragen oft als Text)

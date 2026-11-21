@@ -37,8 +37,8 @@ export const OPTIONAL: Sprachmodell[] = [
   // DeepSeek-R1-Distill (Qwen2.5-Basis, Jan. 2025): stark im schrittweisen Denken (Mathe, Logik), aber langsamer und
   // älter als die Qwen3.x-Stufen. Quantisierung je Größe so hoch, wie es mit Kontext in 24 GB (3× RX 580) passt:
   // 14B als q8_0 (16 GB, praktisch verlustfrei), 32B als q4_K_M (20 GB – q8_0 hätte 35 GB).
-  { variante: 'lc-deepseek-r1-14b', quelle: 'deepseek-r1:14b-qwen-distill-q8_0', name: 'DeepSeek-R1 14B (q8)', gb: 15.7, code: false, zweck: 'Denkmodell für Mathe/Logik' },
-  { variante: 'lc-deepseek-r1-32b', quelle: 'deepseek-r1:32b-qwen-distill-q4_K_M', name: 'DeepSeek-R1 32B (q4)', gb: 19.9, code: false, zweck: 'Großes Denkmodell für Mathe/Logik' },
+  { variante: 'lc-deepseek-r1-14b', quelle: 'deepseek-r1:14b-qwen-distill-q8_0', name: 'DeepSeek-R1 14B (q8)', gb: 15.7, code: false, zweck: 'Optional – im Vergleich (Nov. 2026) langsamer als Qwen und ohne Werkzeug-Aufrufe' },
+  { variante: 'lc-deepseek-r1-32b', quelle: 'deepseek-r1:32b-qwen-distill-q4_K_M', name: 'DeepSeek-R1 32B (q4)', gb: 19.9, code: false, zweck: 'Optional – nur Mathe/Logik im Chat, langsam, ohne Werkzeug-Aufrufe' },
 ];
 
 export interface Stufe {
