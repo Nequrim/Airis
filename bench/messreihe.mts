@@ -78,6 +78,11 @@ console.log(`Messreihe „${name}“: ${aufgaben.length} Aufgaben × ${modelle.l
 for (const modell of modelle) for (const stufe of stufen) {
   console.log(`\n=== ${modell} · ${stufe} ===`);
   for (const a of aufgaben) for (let r = 1; r <= laeufe; r++) {
+    // Server erreichbar? (Tunnel kann abreißen) – bis zu 5 min warten, sonst Lauf überspringen statt falsch zu werten
+    const basis = process.env.AIRIS_OLLAMA ?? 'http://127.0.0.1:11434';
+    let da = false;
+    for (let i = 0; i < 60 && !da; i++) { try { da = (await fetch(`${basis}/api/version`, { signal: AbortSignal.timeout(5000) })).ok; } catch { await new Promise((w) => setTimeout(w, 5000)); } }
+    if (!da) { console.log(`  ${a.id.padEnd(20)} ÜBERSPRUNGEN – Sprachmodell-Dienst nicht erreichbar`); continue; }
     const dir = mkdtempSync(join(tmpdir(), `airis-mr-${a.id}-`));
     for (const [p, c] of Object.entries(a.files as Record<string, string>)) { mkdirSync(join(dir, dirname(p)), { recursive: true }); writeFileSync(join(dir, p), c); }
     try { execSync('git init -q && git add -A && git -c user.email=b@b -c user.name=b commit -qm start', { cwd: dir, stdio: 'ignore' }); } catch { /* ohne git */ }
