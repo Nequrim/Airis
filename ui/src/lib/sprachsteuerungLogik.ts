@@ -227,3 +227,17 @@ export function istUnterbrechung(text: string, ihrText: string): Unterbrechung {
   if (woerterVon(text).length >= 3 && echoAnteil(text, ihrText) < 0.34) return { art: 'neu', befehl: text.trim() };
   return { art: 'nichts' };
 }
+
+// ---------- Weckwort-Detektor vor der Erkennung (0.21) ----------
+
+/**
+ * Darf das Backend die Äußerung zuerst vom Weckwort-Detektor (openWakeWord) prüfen lassen und ohne „Hey AIRIS“ gar
+ * nicht erst erkennen? Nur wenn ohnehin ein Weckwort nötig wäre – also NICHT
+ *  – im Fenster nach „Hey AIRIS“ allein (der Befehl kommt ohne Weckwort),
+ *  – bei offener Bestätigungs-Karte („Ja, bestätigen“),
+ *  – während sie spricht (Unterbrechen mit „Stopp“, „Moment“ …),
+ *  – solange ein Empfänger Äußerungen ohne Weckwort annimmt (z. B. „Stopp“ während einer Aufgabe).
+ */
+export function weckwortVorpruefen(o: { imFenster: boolean; offeneBestaetigungen: number; beimSprechen: boolean; ohneWeckwortAktiv: boolean }): boolean {
+  return !o.imFenster && o.offeneBestaetigungen === 0 && !o.beimSprechen && !o.ohneWeckwortAktiv;
+}

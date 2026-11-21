@@ -63,6 +63,8 @@ copyFileSync(join(host, 'src', 'anime', 'tts_stream.py'), join(side, 'tts_stream
 copyFileSync(join(host, 'src', 'feintuning_train.py'), join(side, 'feintuning_train.py'));
 // Bild → 3D mit TRELLIS.2 (startet trellis2.ts in der eigenen uv-Umgebung)
 copyFileSync(join(host, 'src', 'trellis2_laeufer.py'), join(side, 'trellis2_laeufer.py'));
+// Spracherkennung (Parakeet/Qwen3-ASR) und Weckwort „Hey AIRIS“ (0.21) – flach neben server.mjs
+for (const f of ['sprach_dienst.py', 'qwen_asr_dienst.py', 'weckwort_merkmale.py', 'weckwort_training.py']) copyFileSync(join(host, 'src', 'sprache', f), join(side, f));
 // Feste AIRIS-Stimme (Anime-Mädchen, je Sprache eine Referenz – Deutsch ohne Akzent)
 cpSync(join(host, 'src', 'anime', 'stimmen'), join(side, 'stimmen'), { recursive: true });
 
