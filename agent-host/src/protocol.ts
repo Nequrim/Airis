@@ -261,6 +261,10 @@ export type ClientMsg =
   | { type: 'trainingStand' }
   | { type: 'trellis2Stand' }
   | { type: 'trellis2Installieren' }
+  | { type: 'varianten3dStart'; wunsch: string; bild?: string; stufe?: 'schnell' | 'normal' | 'fein' }
+  | { type: 'varianten3dWahl'; wahl: string; wunsch?: string }
+  | { type: 'varianten3dAbbrechen' }
+  | { type: 'varianten3dStand' }
   | { type: 'modell3dStarten'; bild?: string; prompt?: string; stufe?: 'schnell' | 'normal' | 'fein'; blender?: boolean }
   | { type: 'modell3dAbbrechen' }
   | { type: 'hfTokenSetzen'; token: string }
@@ -327,6 +331,7 @@ export type ServerMsg =
   | { type: 'gpuBenchmark'; stand: BenchStand }
   | { type: 'error'; message: string }
   | { type: 'punktZurueck'; key: string; ok: boolean; ref: string | null }
+  | { type: 'varianten3dStand'; stand: VariantenStand | null }
   | { type: 'files'; cwd: string; files: string[] }
   | { type: 'prozesse'; prozesse: ProzessInfo[] }
   | { type: 'bildStatus'; status: BildStatus }
@@ -407,6 +412,7 @@ export interface TrainingStand { laeuft: boolean; phase: string; text: string; s
 /** Bild → 3D mit TRELLIS.2 4B (nur Windows + NVIDIA) */
 export interface Trellis2Stand {
   bereit: boolean; verfuegbar: boolean; grund?: string; tokenDa: boolean;
+  /** python = TRELLIS.2 (Windows+NVIDIA), cpp = trellis.cpp (Vulkan/CUDA, auch RX 580) */ motor?: 'python' | 'cpp' | 'keiner';
   installiertLaeuft: boolean; installText: string; installFehler?: string;
   laeuft: boolean; phase: string; text: string; anteil: number; titel?: string; bild?: string; hinweis?: string; fehler?: string;
   ergebnis?: { datei: string; bild: string; sekunden: number; stufe: 'schnell' | 'normal' | 'fein'; dreiecke?: number; blender?: string };
@@ -422,4 +428,11 @@ export interface AnimeProjekt {
   einstellungen: AnimeEinstellungStand[]; musik: { datei: string; start: number; dauer: number }[]; film?: string;
   /** trainierte Figuren-LoRAs: Figur-Id → LoRA-Name + Auslösewort */
   loras?: Record<string, { name: string; ausloeser: string }>;
+}
+
+/** 3D-Varianten-Runden (varianten3d.ts) */
+export interface VariantenStand {
+  id: string; wunsch: string; stufe: 'schnell' | 'normal' | 'fein'; runden: import('./variantenLogik.js').Runde[]; laeuft: boolean;
+  phase: 'bilder' | '3d' | 'vorschau' | 'jury' | 'auswahl' | 'fertig' | 'fehler'; text: string; fehler?: string; ergebnis?: string;
+  karten?: Record<string, number>;
 }

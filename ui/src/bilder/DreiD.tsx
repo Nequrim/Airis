@@ -7,6 +7,7 @@ import { socket } from '../lib/socket';
 import { dateiUrl } from '../shell/app';
 import { Maskottchen } from '../ui/Maskottchen';
 import { Modell3D } from '../ui/Modell3D';
+import { Varianten3D } from './Varianten3D';
 import { IBild, IDownload, IOrdner, IStopp, IWuerfel, IX } from '../ui/icons';
 
 const name = (p: string) => p.split(/[\\/]/).pop() ?? p;
@@ -17,6 +18,7 @@ export function DreiD({ startbild, startbildWeg }: { startbild: string | null; s
   const [bild, setBild] = useState<string | null>(startbild);
   const [stufe, setStufe] = useState<Stufe3D>('normal');
   const [blender, setBlender] = useState(false);
+  const [varianten, setVarianten] = useState(true);
   const [token, setToken] = useState('');
   const [tokenFehler, setTokenFehler] = useState('');
   const [ansicht, setAnsicht] = useState<string | null>(null);
@@ -66,8 +68,10 @@ export function DreiD({ startbild, startbildWeg }: { startbild: string | null; s
     <div className="max-w-xl mx-auto mt-[6vh] text-center">
       <Maskottchen groesse={56} className="mx-auto" />
       <div className="text-2xl mt-5 mb-2 font-medium">3D aus Bildern – komplett lokal</div>
-      <p className="text-sm text-muted mb-5">TRELLIS.2 4B (Microsoft, MIT-Lizenz) macht aus einem Bild ein texturiertes 3D-Modell (GLB). Einmalig werden eine eigene
-        Python-Umgebung mit PyTorch/CUDA und die Modelle geladen (ca. 25 GB). Im Sparmodus passt es auf 12 GB Grafikspeicher.</p>
+      <p className="text-sm text-muted mb-5">TRELLIS.2 4B (Microsoft, MIT-Lizenz) macht aus einem Bild ein texturiertes 3D-Modell (GLB mit PBR-Texturen).{' '}
+        {st.motor === 'cpp'
+          ? 'Auf diesem Rechner läuft es über trellis.cpp (Vulkan/CUDA, ohne Python) in voller F16-Qualität – einmalig werden Programm und Gewichte geladen (ca. 17 GB). Mit mehreren Grafikkarten entstehen mehrere Varianten gleichzeitig.'
+          : 'Einmalig werden eine eigene Python-Umgebung mit PyTorch/CUDA und die Modelle geladen (ca. 25 GB). Im Sparmodus passt es auf 12 GB Grafikspeicher.'}</p>
       {st.installiertLaeuft ? (
         <div className="karte text-left space-y-2">
           <div className="text-sm truncate">{st.installText || 'Wird eingerichtet …'}</div>
@@ -83,6 +87,7 @@ export function DreiD({ startbild, startbildWeg }: { startbild: string | null; s
   const starten = () => {
     if (!bild && !prompt.trim()) return;
     setAnsicht(null);
+    if (varianten && st.motor === 'cpp') { socket.send({ type: 'varianten3dStart', wunsch: prompt.trim() || name(bild ?? ''), bild: bild ?? undefined, stufe }); return; }
     socket.send({ type: 'modell3dStarten', bild: bild ?? undefined, prompt: bild ? undefined : prompt.trim(), stufe, blender });
   };
   const ergebnis = st.ergebnis;
@@ -111,6 +116,9 @@ export function DreiD({ startbild, startbildWeg }: { startbild: string | null; s
           <label className="chip cursor-pointer" title="Danach in Blender: auf den Boden stellen, Ursprung unten, doppelte Punkte weg, als .blend speichern">
             <input type="checkbox" checked={blender} onChange={(e) => setBlender(e.target.checked)} />Blender-Aufräumen
           </label>
+          {st.motor === 'cpp' && <label className="chip cursor-pointer" title="Mehrere Kandidaten gleichzeitig auf allen Grafikkarten, Jury bewertet, automatisch nachbessern – du wählst die beste und kannst mit Wünschen weitermachen">
+            <input type="checkbox" checked={varianten} onChange={(e) => setVarianten(e.target.checked)} />Varianten zur Auswahl
+          </label>}
           <span className="flex-1" />
           {st.laeuft
             ? <button className="btn-gefahr" onClick={() => socket.send({ type: 'modell3dAbbrechen' })}><IStopp groesse={14} />Abbrechen</button>
@@ -118,6 +126,7 @@ export function DreiD({ startbild, startbildWeg }: { startbild: string | null; s
         </div>
       </div>
       {!st.tokenDa && <div className="max-w-3xl mx-auto">{tokenFeld}</div>}
+      <Varianten3D zeige={(d) => setAnsicht(d)} />
 
       {(st.laeuft || st.fehler || st.hinweis) && (
         <div className="max-w-3xl mx-auto karte space-y-2">

@@ -86,9 +86,20 @@ export async function blenderVorschau(datei: string, ansichten: string[] | undef
   const d = resolve(cwd, datei);
   if (!existsSync(d)) return { ok: false, text: `Datei nicht gefunden: ${d}`, bilder: [] as string[] };
   const liste = (ansichten?.length ? ansichten : ['schraeg', 'vorne']).filter((a) => ANSICHTEN[a]).slice(0, 4);
-  const basis = d.replace(/\.blend$/i, '');
+  // auch fertige Modelle (GLB/glTF/OBJ/STL, z. B. von TRELLIS) direkt ansehen – leere Szene, importieren, mit Textur zeigen
+  const istBlend = /\.blend$/i.test(d);
+  const basis = d.replace(/\.(blend|glb|gltf|obj|stl)$/i, '');
   const ziele = liste.map((a) => `${basis}_vorschau_${a}.png`);
-  const code = `
+  const importCode = istBlend ? '' : `
+import bpy
+bpy.ops.wm.read_factory_settings(use_empty=True)
+_p = ${JSON.stringify(d)}
+_e = _p.lower().rsplit('.', 1)[-1]
+if _e in ('glb', 'gltf'): bpy.ops.import_scene.gltf(filepath=_p)
+elif _e == 'obj': bpy.ops.wm.obj_import(filepath=_p)
+elif _e == 'stl': bpy.ops.wm.stl_import(filepath=_p)
+`;
+  const code = `${importCode}
 import bpy, mathutils, math
 scene = bpy.context.scene
 objs = [o for o in scene.objects if o.type in {'MESH','CURVE','SURFACE','META','FONT'} and o.visible_get()]
@@ -108,7 +119,7 @@ cam = bpy.data.objects.new("AIRIS_Vorschau", cam_data); scene.collection.objects
 scene.camera = cam
 scene.render.engine = 'BLENDER_WORKBENCH'
 sh = scene.display.shading
-sh.light = 'STUDIO'; sh.color_type = 'MATERIAL'; sh.show_cavity = True; sh.show_shadows = True
+sh.light = 'STUDIO'; sh.color_type = ${istBlend ? "'MATERIAL'" : "'TEXTURE'"}; sh.show_cavity = True; sh.show_shadows = True
 scene.render.resolution_x = scene.render.resolution_y = 768
 scene.render.film_transparent = False
 scene.render.image_settings.file_format = 'PNG'
@@ -121,7 +132,7 @@ for a in ansichten:
     bpy.ops.render.render(write_still=True)
 print("Abmessungen (m):", tuple(round(v, 3) for v in (mx - mn)), "Objekte:", len(objs))
 `;
-  const r = await mitSkript(code, d, 5 * 60_000);
+  const r = await mitSkript(code, istBlend ? d : undefined, 5 * 60_000);
   const bilder = ziele.filter((z) => existsSync(z));
   return { ok: r.ok && bilder.length > 0, text: `${r.text}\n${bilder.length ? `Vorschau gespeichert – sieh sie dir mit Read an:\n${bilder.join('\n')}` : 'Keine Vorschau erzeugt.'}`, bilder };
 }

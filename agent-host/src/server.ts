@@ -75,6 +75,7 @@ import { istPcAktion, pcRisiko, type PcArgs } from './pcLogik.js';
 import { dauerlaufVerbinden, dauerlaufStarten, dauerlaufStoppen, dauerlaufEntfernen, dauerlaeufe, dauerEvents } from './dauerlauf.js';
 import { firmaVerbinden, firmaStarten, firmaStoppen, firmaEntfernen, firmaAntwort, firmen, firmaEvents } from './firma.js';
 import { teamStufe } from './firmaLogik.js';
+import { variantenEvents, variantenStand, varianten3dStarten, varianten3dWahl, varianten3dAbbrechen } from './varianten3d.js';
 import { zumLetztenPunkt } from './sicherung.js';
 import { fernEvents, fernStand, fernSetzen, fernKopplung, fernTrennen, fernAntwort, fernGeraet, fernAnfragenOffen, fernAutostart, fernStoppen, fernExtrasPruefen, fernInstallieren } from './fern.js';
 
@@ -238,6 +239,7 @@ animeEvents.on('liste', () => broadcast({ type: 'animeListe', projekte: projekte
 trainingEvents.on('stand', (stand: TrainingStand) => broadcast({ type: 'trainingStand', stand }));
 let feinTimer: NodeJS.Timeout | undefined;
 feintuningEvents.on('stand', (stand: FeintuningStand) => { clearTimeout(feinTimer); feinTimer = setTimeout(() => broadcast({ type: 'feintuningStand', stand }), 150); });
+variantenEvents.on('stand', (stand) => broadcast({ type: 'varianten3dStand', stand }));
 let trellisTimer: NodeJS.Timeout | undefined;
 trellisEvents.on('stand', () => { clearTimeout(trellisTimer); trellisTimer = setTimeout(() => broadcast({ type: 'trellis2Stand', stand: trellis2Stand() }), 200); });
 tonEvents.on('aenderung', () => broadcast({ type: 'tonStand', stand: tonStand() }));
@@ -420,6 +422,10 @@ wss.on('connection', (ws) => {
         case 'trainingInstallieren': void trainingInstallieren(); return;
         case 'trellis2Stand': return reply({ type: 'trellis2Stand', stand: trellis2Stand() });
         case 'trellis2Installieren': void trellis2Installieren(); return;
+        case 'varianten3dStand': return reply({ type: 'varianten3dStand', stand: variantenStand() });
+        case 'varianten3dStart': void varianten3dStarten({ wunsch: m.wunsch, bild: m.bild, stufe: m.stufe, erwachsen: einstellungen().erwachsen }).catch((e) => reply({ type: 'error', message: String((e as Error).message) })); return;
+        case 'varianten3dWahl': void varianten3dWahl(m.wahl, m.wunsch); return;
+        case 'varianten3dAbbrechen': varianten3dAbbrechen(); return;
         // Fehler landen im Stand (fehler) – die UI zeigt sie dort an
         case 'modell3dStarten': void modell3dErzeugen({ bild: m.bild, prompt: m.prompt, stufe: m.stufe, blender: m.blender, erwachsen: einstellungen().erwachsen }).catch(() => {}); return;
         case 'modell3dAbbrechen': trellis2Abbrechen(); return;

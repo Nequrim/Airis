@@ -127,7 +127,8 @@ function modelle(): Trellis2Stand['modelle'] {
 }
 export function trellis2Stand(): Trellis2Stand {
   const v = trellis2Verfuegbar();
-  return { ...stand, bereit: trellis2Bereit(), verfuegbar: v.ok, grund: v.grund, tokenDa: !!token(), modelle: modelle() };
+  const m = motor3d();
+  return { ...stand, bereit: trellis2Bereit(), verfuegbar: v.ok, grund: v.grund, tokenDa: m === 'cpp' || !!token(), motor: m, modelle: modelle() };
 }
 const melde = (s: Partial<typeof stand>) => { stand = { ...stand, ...s }; trellisEvents.emit('stand'); };
 
@@ -227,7 +228,7 @@ function freierSpeicher(): Promise<number> {
 
 /** Wartet auf einen Bild-Auftrag der Galerie. */
 // galerie.ts erst bei Bedarf laden: galerie → team/ablauf → modelle → trellis2 wäre sonst ein Importkreis
-async function warteAufBild(id: string, ms = 15 * 60_000): Promise<string> {
+export async function warteAufBild(id: string, ms = 15 * 60_000): Promise<string> {
   const { galerieEvents } = await import('./galerie.js');
   return new Promise((ok, fehler) => {
     const t = setTimeout(() => { aus(); fehler(new Error('Die Bild-KI hat zu lange gebraucht.')); }, ms);
@@ -370,3 +371,33 @@ export async function modell3dErzeugen(a: Auftrag3D & { aufwand?: Aufwand; erwac
 }
 
 export function trellis2Abbrechen() { abbruch = true; proz?.kill(); }
+
+/**
+ * Ein trellis.cpp-Lauf auf einer bestimmten Karte (für parallele Varianten, je Karte ein Prozess). Eigener Prozess je
+ * Aufruf (nicht der gemeinsame Einzel-Läufer), damit mehrere gleichzeitig laufen können.
+ */
+const cppProzesse = new Set<ChildProcess>();
+export function cppAbbrechenAlle() { for (const p of cppProzesse) p.kill(); }
+export function cppLauf(o: { bild: string; ziel: string; stufe: Stufe3D; karte: number; seed: number; fortschritt?: (phase: Schritt3D['id'], teil: number) => void }): Promise<{ dreiecke?: number }> {
+  const cli = cppCli();
+  if (!cli) return Promise.reject(new Error('trellis.cpp ist nicht eingerichtet.'));
+  const nv = gpusKurz().some((g) => g.hersteller === 'nvidia');
+  return new Promise((ok, fehler) => {
+    const p = spawn(cli, cppArgumente({ bild: o.bild, ziel: o.ziel, modelle: CPP_MODELLE, stufe: o.stufe, seed: o.seed }), {
+      cwd: homedir(), windowsHide: true, env: { ...process.env, ...(nv ? { CUDA_VISIBLE_DEVICES: String(o.karte) } : { GGML_VK_VISIBLE_DEVICES: String(o.karte) }) },
+    });
+    cppProzesse.add(p);
+    let rest = '', dreiecke: number | undefined;
+    const lies = (d: Buffer) => {
+      const t = d.toString(); rest = (rest + t).slice(-4000);
+      for (const z of t.split(/\r|\n/)) {
+        const ph = cppPhase(z); if (ph) o.fortschritt?.(ph.phase, ph.teil ?? 0);
+        const m = /(\d[\d,.]*)\s*(faces|triangles)/i.exec(z); if (m) dreiecke = Number(m[1].replace(/[,.]/g, ''));
+      }
+    };
+    p.stdout?.on('data', lies); p.stderr?.on('data', lies);
+    p.on('error', (e) => { cppProzesse.delete(p); fehler(e); });
+    p.on('exit', (c) => { cppProzesse.delete(p); c === 0 && existsSync(o.ziel) ? ok({ dreiecke }) : fehler(new Error(`trellis.cpp beendet (Code ${c}): ${rest.split('\n').slice(-4).join(' ')}`)); });
+  });
+}
+export { kartenFrei as kartenFreiMiB };

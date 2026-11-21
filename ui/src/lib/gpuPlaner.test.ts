@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { BEDARF, parallelMoeglich, verteile, variantenZahl } from '../../../agent-host/src/gpuPlanerLogik';
 import { lerneVorliebe, nachbesserung, naechsteRunde, naechsterSchritt, sortiert, vorliebenText } from '../../../agent-host/src/variantenLogik';
 
-const karten = (n: number, frei = 8000) => Array.from({ length: n }, (_, i) => ({ index: i, freiMiB: frei }));
+const karten = (n: number, frei = 8000): { index: number; freiMiB: number; belegt?: boolean }[] => Array.from({ length: n }, (_, i) => ({ index: i, freiMiB: frei }));
 const auf = (id: string, art: '3d' | 'bild' = '3d') => ({ id, art, ...BEDARF[art] });
 
 describe('GPU-Planer', () => {
