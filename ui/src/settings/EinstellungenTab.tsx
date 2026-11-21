@@ -3,6 +3,7 @@ import { DownloadsBereich } from '../einrichtung/DownloadListe';
 import { GpuVerbundBereich } from '../einrichtung/GpuVerbund';
 import { HardwareBereich } from '../einrichtung/Hardware';
 import { LorasBereich } from './Loras';
+import { FeintuningBereich } from './Feintuning';
 import { KatalogBereich } from './Katalog';
 import { PcSteuerungBereich } from './PcSteuerung';
 import { FernzugriffBereich } from './Fernzugriff';
@@ -46,6 +47,7 @@ const ABSCHNITTE: Abschnitt[] = [
   { id: 'fern', titel: 'Fernzugriff', icon: '🖥️', inhalt: <FernzugriffBereich /> },
   { id: 'airispc', titel: 'AIRIS-PC', icon: '🧪', inhalt: <AirisPcBereich /> },
   { id: 'loras', titel: 'LoRAs', icon: '🧩', inhalt: <LorasBereich /> },
+  { id: 'feintuning', titel: 'Sprachmodell feintunen', icon: '🎓', inhalt: <FeintuningBereich /> },
   { id: 'erwachsen', titel: '18+-Modus', icon: '🔞', inhalt: <ErwachsenBereich />, gefahr: true },
   { id: 'info', titel: 'Über AIRIS', icon: 'ℹ️', inhalt: <div className="text-sm space-y-1">
     <p>Coding-Agent: Claude Code (Agent SDK) mit lokalen Modellen über Ollama – komplett offline.</p>
