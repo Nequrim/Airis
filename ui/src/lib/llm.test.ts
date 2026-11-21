@@ -247,3 +247,16 @@ describe('Sicherheit', () => {
     expect(herkunftErlaubt('127.0.0.1:11434', 'null')).toBe(false);
   });
 });
+
+describe('Werkzeugaufruf-Reparatur', () => {
+  it('Aufruf als Text wird zum echten Aufruf (nur bekannte Namen)', async () => {
+    const { werkzeugAusText, chatAusOpenAI } = await import('../../../agent-host/src/llm/llmLogik');
+    expect(werkzeugAusText('<tool_call>{"name": "wetter", "arguments": {"stadt": "Berlin"}}</tool_call>', ['wetter'])).toEqual([{ name: 'wetter', arguments: { stadt: 'Berlin' } }]);
+    expect(werkzeugAusText('```json\n{"name":"wetter","arguments":"{\\"stadt\\":\\"Bonn\\"}"}\n```', ['wetter'])[0].arguments).toEqual({ stadt: 'Bonn' });
+    expect(werkzeugAusText('{"name":"rm_rf","arguments":{}}', ['wetter'])).toEqual([]);
+    expect(werkzeugAusText('Es ist sonnig.', ['wetter'])).toEqual([]);
+    const j = chatAusOpenAI({ choices: [{ message: { content: '{"name":"wetter","arguments":{"stadt":"Kiel"}}' } }] }, 'm', 1, 0, ['wetter']) as any;
+    expect(j.message.tool_calls[0].function.arguments).toEqual({ stadt: 'Kiel' });
+    expect(j.message.content).toBe('');
+  });
+});

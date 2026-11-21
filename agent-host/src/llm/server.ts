@@ -10,7 +10,7 @@ import {
 import {
   anthropicMitVorspann, anzeigeName, bereinigeEinstellung, chatAusOpenAI, chatZuOpenAI, details, embedEingaben, faehigkeiten,
   generateAlsChat, keepAliveSekunden, kontextFuer, modelfileFelder, modelfileText, modellInfo, nurLadenOderEntladen,
-  herkunftErlaubt, openaiMitVorspann, parameterText, sseZerlegen, StreamUmsetzer, type CreateAnfrage, type DienstEinstellung, type ModellDef,
+  herkunftErlaubt, openaiMitVorspann, parameterText, werkzeugNamen, sseZerlegen, StreamUmsetzer, type CreateAnfrage, type DienstEinstellung, type ModellDef,
   type OllamaChat, type OllamaGenerate,
 } from './llmLogik.js';
 import { modellMasseAus } from '../kontextLogik.js';
@@ -121,11 +121,11 @@ async function chat(res: ServerResponse, a: OllamaChat, art: 'chat' | 'generate'
     }
     if (anfrage.stream) {
       res.writeHead(200, { 'content-type': 'application/x-ndjson' });
-      const u = new StreamUmsetzer(a.model, start, ladeMs, art);
+      const u = new StreamUmsetzer(a.model, start, ladeMs, art, werkzeugNamen(a.tools));
       await sseLesen(r, (o) => { for (const z of u.teil(o)) res.write(`${JSON.stringify(z)}\n`); });
       res.end(`${JSON.stringify(u.schluss())}\n`);
     } else {
-      const j = chatAusOpenAI(await r.json(), a.model, Date.now() - start, ladeMs);
+      const j = chatAusOpenAI(await r.json(), a.model, Date.now() - start, ladeMs, werkzeugNamen(a.tools));
       if (art === 'generate') { const m = j.message as any; delete j.message; Object.assign(j, { response: m.content, ...(m.thinking ? { thinking: m.thinking } : {}) }); }
       json(res, 200, j);
     }

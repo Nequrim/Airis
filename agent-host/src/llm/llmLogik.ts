@@ -319,14 +319,41 @@ export function statistik(t: Zeiten | undefined, usage: { prompt_tokens?: number
 
 const grund = (f?: string | null) => (f === 'length' ? 'length' : 'stop');
 
+/**
+ * Werkzeugaufruf-Reparatur: Kleine Modelle schreiben den Aufruf manchmal als Text statt als echten Aufruf
+ * (<tool_call>{…}</tool_call>, ```json {"name": …, "arguments": …}``` oder nacktes JSON). Nur bekannte Werkzeugnamen.
+ */
+export function werkzeugAusText(text: string, namen: string[]): { name: string; arguments: Record<string, unknown> }[] {
+  if (!text || !namen.length) return [];
+  const kandidaten = [
+    ...[...text.matchAll(/<tool_call>\s*([\s\S]*?)\s*<\/tool_call>/g)].map((m) => m[1]),
+    ...[...text.matchAll(/```(?:json)?\s*(\{[\s\S]*?\})\s*```/g)].map((m) => m[1]),
+    ...(/^\s*\{[\s\S]*\}\s*$/.test(text) ? [text] : []),
+  ];
+  const r: { name: string; arguments: Record<string, unknown> }[] = [];
+  for (const k of kandidaten) {
+    try {
+      const j = JSON.parse(k);
+      const name = j.name ?? j.function?.name ?? j.tool;
+      const args = j.arguments ?? j.parameters ?? j.function?.arguments ?? j.input ?? {};
+      if (typeof name === 'string' && namen.includes(name)) r.push({ name, arguments: typeof args === 'string' ? argumente(args) : args });
+    } catch { /* kein JSON */ }
+  }
+  return r;
+}
+export const werkzeugNamen = (tools: unknown): string[] => (Array.isArray(tools) ? tools.map((t: any) => t?.function?.name ?? t?.name).filter((n) => typeof n === 'string') : []);
+
 /** Nicht-gestreamte OpenAI-Antwort → Ollama /api/chat-Antwort. */
-export function chatAusOpenAI(r: any, model: string, gesamtMs: number, ladeMs: number): Record<string, unknown> {
+export function chatAusOpenAI(r: any, model: string, gesamtMs: number, ladeMs: number, namen: string[] = []): Record<string, unknown> {
   const c = r?.choices?.[0] ?? {};
   const m = c.message ?? {};
   const message: OllamaNachricht = { role: 'assistant', content: m.content ?? '' };
   if (m.reasoning_content) message.thinking = m.reasoning_content;
   if (Array.isArray(m.tool_calls) && m.tool_calls.length) {
     message.tool_calls = m.tool_calls.map((t: any, i: number) => ({ id: t.id, function: { index: i, name: t.function?.name ?? '', arguments: argumente(t.function?.arguments) } }));
+  } else {
+    const rep = werkzeugAusText(message.content ?? '', namen);
+    if (rep.length) { message.tool_calls = rep.map((w, i) => ({ function: { index: i, name: w.name, arguments: w.arguments } })); message.content = ''; }
   }
   return { model, created_at: new Date().toISOString(), message, done: true, done_reason: grund(c.finish_reason), ...statistik(r?.timings, r?.usage, gesamtMs, ladeMs) };
 }
@@ -335,7 +362,8 @@ export function chatAusOpenAI(r: any, model: string, gesamtMs: number, ladeMs: n
 export class StreamUmsetzer {
   private werkzeuge: { id?: string; name: string; args: string }[] = [];
   private zeiten?: Zeiten; private usage?: any; private ende?: string | null;
-  constructor(private model: string, private start: number, private ladeMs: number, private art: 'chat' | 'generate' = 'chat') {}
+  private text = '';
+  constructor(private model: string, private start: number, private ladeMs: number, private art: 'chat' | 'generate' = 'chat', private namen: string[] = []) {}
   /** Ein „data:“-Objekt verarbeiten → 0..1 Ollama-Zeilen. */
   teil(j: any): Record<string, unknown>[] {
     if (j?.timings) this.zeiten = j.timings;
@@ -352,6 +380,7 @@ export class StreamUmsetzer {
       if (t.function?.arguments) this.werkzeuge[i].args += t.function.arguments;
     }
     const text = d.content ?? ''; const denk = d.reasoning_content ?? '';
+    this.text += text;
     if (!text && !denk) return [];
     return [this.zeile(text, denk, false)];
   }
@@ -359,6 +388,10 @@ export class StreamUmsetzer {
   schluss(): Record<string, unknown> {
     const z = this.zeile('', '', true);
     if (this.werkzeuge.length && this.art === 'chat') (z.message as OllamaNachricht).tool_calls = this.werkzeuge.filter(Boolean).map((w, i) => ({ id: w.id, function: { index: i, name: w.name, arguments: argumente(w.args) } }));
+    else if (this.art === 'chat') {
+      const rep = werkzeugAusText(this.text, this.namen);
+      if (rep.length) (z.message as OllamaNachricht).tool_calls = rep.map((w, i) => ({ function: { index: i, name: w.name, arguments: w.arguments } }));
+    }
     return { ...z, done_reason: grund(this.ende), ...statistik(this.zeiten, this.usage, Date.now() - this.start, this.ladeMs) };
   }
   private zeile(text: string, denk: string, done: boolean): Record<string, unknown> {

@@ -60,7 +60,8 @@ export function harnessHooks(o: { cwd: string; pruefen: boolean; melde?: (text: 
           if (t.file_path && t.old_string) {
             try {
               const echt = editReparatur(readFileSync(resolve(o.cwd, t.file_path), 'utf8'), t.old_string);
-              if (echt) return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'allow', updatedInput: { ...t, old_string: echt } } };
+              // „ask“ statt „allow“: die korrigierte Eingabe läuft weiter durch die normale Rechteprüfung (canUseTool/Nutzer)
+              if (echt) return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'ask', updatedInput: { ...t, old_string: echt } } };
             } catch { /* Datei fehlt – normal weiter */ }
           }
         }
