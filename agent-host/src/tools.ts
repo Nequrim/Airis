@@ -3,8 +3,8 @@
 // Jeder Aufruf geht über den Rechte-Dialog (canUseTool), solange er nicht für die Sitzung freigegeben ist.
 import { createSdkMcpServer, tool } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
-import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, statSync } from 'node:fs';
-import { basename, join, resolve } from 'node:path';
+import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, statSync } from 'node:fs';
+import { basename, dirname, join, resolve } from 'node:path';
 import { starte, stoppe, liste } from './prozesse.js';
 import { erzeugeBild, bildStatus } from './bildki.js';
 import { pruefePrompt, ERWACHSEN_ZUSATZ } from './schutz.js';
@@ -21,6 +21,7 @@ import { PC_AKTIONEN, type PcAktion } from './pcLogik.js';
 import { installBefehl } from './aufgabeLogik.js';
 import { vmAuftrag, vmBildschirm } from './vm.js';
 import { programmeText, programmAusfuehren, unityAusfuehren, godotAusfuehren, unrealAusfuehren } from './programme.js';
+import { modell3dErzeugen, trellis2Bereit, trellis2Verfuegbar } from './trellis2.js';
 
 const text = (t: string, fehler = false) => ({ content: [{ type: 'text' as const, text: t }], isError: fehler });
 
@@ -184,6 +185,22 @@ export function airisTools(cwd: () => string, erlaubt?: Set<string>) {
             const p = await erzeugeBild({ prompt: erw ? a.prompt + ERWACHSEN_ZUSATZ : a.prompt, datei: resolve(cwd(), a.datei), breite: a.breite, hoehe: a.hoehe, erwachsen: erw && bildStatus().erwachsenBereit });
             return text(`✅ Bild gespeichert: ${p}`);
           } catch (e) { return text(String((e as Error).message), true); }
+        }),
+      tool('modell_3d_erzeugen', 'Erzeugt mit TRELLIS.2 (lokale Bild→3D-KI, Windows + NVIDIA) aus einem Bild oder einer Beschreibung ein texturiertes 3D-Modell (GLB) – gut für organische/realistische Objekte, Figuren, Requisiten. Beschreibung → erst ein Bild mit der Bild-KI, dann 3D. Dauert 1–5 Minuten. Ohne TRELLIS.2 (oder für exakte, technische Formen) baue das Modell stattdessen mit blender_ausfuehren. Das GLB liegt in ~/AIRIS/3D; mit datei wird es zusätzlich ins Projekt kopiert.',
+        { prompt: z.string().optional().describe('Beschreibung des Objekts (englisch, ein einzelnes Objekt), falls kein Bild'), bild: z.string().optional().describe('Bilddatei (PNG/JPG/WebP), relativ zum Projekt – hat Vorrang vor prompt'), stufe: z.enum(['schnell', 'normal', 'fein']).optional().describe('Standard normal; fein braucht ≥ 14 GB freien Grafikspeicher (sonst automatisch kleiner)'), blender: z.boolean().optional().describe('Danach in Blender aufräumen (Boden, Ursprung, doppelte Punkte) und als *_blender.blend/.glb speichern'), datei: z.string().optional().describe('Optional: Kopie ins Projekt, z. B. assets/drache.glb') },
+        async (a) => {
+          if (!trellis2Bereit()) return text(`TRELLIS.2 ist nicht verfügbar: ${trellis2Verfuegbar().grund ?? 'noch nicht eingerichtet (Einstellungen → Modelle & Downloads → „TRELLIS.2 4B“)'}. Baue das Modell stattdessen mit blender_ausfuehren.`, true);
+          try {
+            const e = await modell3dErzeugen({ prompt: a.prompt, bild: a.bild ? resolve(cwd(), a.bild) : undefined, stufe: a.stufe, blender: a.blender, erwachsen: einstellungen().erwachsen });
+            let kopie = '';
+            if (a.datei) {
+              const ziel = resolve(cwd(), a.datei.toLowerCase().endsWith('.glb') ? a.datei : `${a.datei}.glb`);
+              mkdirSync(dirname(ziel), { recursive: true });
+              copyFileSync(e.blender ?? e.datei, ziel);
+              kopie = `\nKopie im Projekt: ${ziel}`;
+            }
+            return text(`✅ ${e.text}${kopie}\nVorlagebild: ${e.bild}\n(Pfad: ${e.blender ?? e.datei})`);
+          } catch (err) { return text(String((err as Error).message), true); }
         }),
       tool('airis_pc', 'Arbeitet auf AIRIS\' EIGENEM PC (Windows Sandbox = Wegwerf-PC, oder Hyper-V-VM „AIRIS-PC“) statt auf dem PC des Nutzers. Dort ist alles erlaubt: installieren, ausprobieren, löschen. Aktionen: befehl (PowerShell-Code im Gast, Ausgabe zurück), bildschirm (PNG, danach mit Read ansehen), hallo (läuft er?). Nimm ihn für riskante oder unbekannte Experimente und wenn der Nutzer „auf deinem PC“ sagt.',
         { aktion: z.enum(['befehl', 'bildschirm', 'hallo']), ziel: z.enum(['sandbox', 'vm']).optional().describe('Standard: sandbox'), befehl: z.string().optional().describe('PowerShell-Code für aktion=befehl'), sekunden: z.number().optional() },

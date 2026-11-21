@@ -48,7 +48,7 @@ export function DownloadZeile({ p, auswahl, onAuswahl }: { p: EinrichtungPunkt; 
           <div className="klein">{p.zweck}{p.gb ? ` · ${p.gb} GB` : ''}</div>
         </div>
         {p.status === 'ok' ? <span className="text-ok flex items-center gap-1 text-xs"><IHaken />{p.text ?? 'bereit'}</span>
-          : p.status === 'manuell' ? (p.link ? <a className="btn" href={p.link} target="_blank" rel="noreferrer">Öffnen</a> : <span className="klein">manuell</span>)
+          : p.status === 'manuell' ? (p.link ? <a className="btn" href={p.link} target="_blank" rel="noreferrer">Öffnen</a> : <span className="klein">{p.id.startsWith('paket:') ? 'nicht möglich' : 'manuell'}</span>)
           : p.status === 'laeuft' ? (ab ? <button className="btn" onClick={() => socket.send(ab)}>Abbrechen</button> : <span className="klein">läuft …</span>)
           : <button className="btn" onClick={() => socket.send({ type: 'einrichtungSchritt', schritt: p.id })}><IDownload />{(p.geladen ?? 0) > 0 ? 'Fortsetzen' : p.gruppe === 'system' ? 'Einrichten' : 'Laden'}</button>}
       </div>

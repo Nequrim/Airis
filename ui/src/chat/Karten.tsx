@@ -4,6 +4,7 @@ import type { AnimeProjekt, ChatKarte, ServerMsg } from '../../../agent-host/src
 import { socket } from '../lib/socket';
 import { useSprachBestaetigung } from '../lib/sprachsteuerung';
 import { dateiUrl } from '../shell/app';
+import { Modell3D } from '../ui/Modell3D';
 
 function VideoKarte({ k }: { k: Extract<ChatKarte, { art: 'video' }> }) {
   return (
@@ -101,6 +102,28 @@ function BestaetigenKarte({ k, chatId }: { k: Extract<ChatKarte, { art: 'bestaet
   );
 }
 
+/** TRELLIS.2: Fortschritt, danach das Modell drehbar (three.js). */
+function Modell3DKarte({ k }: { k: Extract<ChatKarte, { art: 'modell3d' }> }) {
+  return (
+    <div className="rounded-2xl border border-line bg-panel max-w-xl overflow-hidden">
+      <div className="px-3 py-2.5 flex items-center gap-3">
+        {k.bild ? <img src={dateiUrl(k.bild)} alt="" className="h-10 w-10 object-contain rounded-md border border-line bg-bg" /> : <span className="text-2xl leading-none">🧊</span>}
+        <div className="min-w-0 flex-1">
+          <div className="text-sm font-medium truncate">3D-Modell: {k.titel}</div>
+          <div className={`klein truncate ${k.fehler ? '!text-err' : ''}`}>{k.fehler ?? k.text ?? (k.datei ? k.datei : 'läuft …')}</div>
+        </div>
+        {k.laeuft && <span className="klein tabular-nums">{Math.round((k.anteil ?? 0) * 100)} %</span>}
+        {k.datei && <>
+          <button className="chip" onClick={() => socket.send({ type: 'dateiOeffnen', pfad: k.datei! })}>Öffnen</button>
+          <button className="chip" onClick={() => socket.send({ type: 'imOrdnerZeigen', pfad: k.datei! })}>Im Ordner zeigen</button>
+        </>}
+      </div>
+      {k.laeuft && <div className="h-1 bg-bg"><div className="h-full bg-accent anim-streifen transition-[width] duration-500" style={{ width: `${Math.max(3, (k.anteil ?? 0) * 100)}%` }} /></div>}
+      {k.datei && <Modell3D url={dateiUrl(k.datei)} endung="glb" hoehe={320} />}
+    </div>
+  );
+}
+
 function DateiKarte({ k }: { k: Extract<ChatKarte, { art: 'datei' }> }) {
   const endung = k.datei.split('.').pop()?.toLowerCase() ?? '';
   const symbol = ({ docx: '📝', pdf: '📕', xlsx: '📊', csv: '📊', pptx: '📽️', html: '🌐', md: '📄', txt: '📄' } as Record<string, string>)[endung] ?? '📄';
@@ -125,6 +148,7 @@ export function Karten({ liste, chatId }: { liste?: ChatKarte[]; chatId: string 
         : k.art === 'anime' ? <AnimeKarte key={k.id} projektId={k.projektId} />
         : k.art === 'unteragent' ? <UnteragentKarte key={k.id} k={k} />
         : k.art === 'bestaetigen' ? <BestaetigenKarte key={k.id} k={k} chatId={chatId} />
+        : k.art === 'modell3d' ? <Modell3DKarte key={k.id} k={k} />
         : <DateiKarte key={k.id} k={k} />)}
     </div>
   );

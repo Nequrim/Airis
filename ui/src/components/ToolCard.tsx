@@ -19,6 +19,7 @@ export function toolSummary(name: string, input: Record<string, any>): string {
     case 'mcp__airis__vorschau_stoppen': return String(input.id ?? '');
     case 'mcp__airis__exe_bauen': return String(input.ordner ?? '.');
     case 'mcp__airis__bild_erzeugen': return base(String(input.datei ?? ''));
+    case 'mcp__airis__modell_3d_erzeugen': return input.bild ? base(String(input.bild)) : String(input.prompt ?? '').slice(0, 60);
     case 'mcp__airis__prozesse': return '';
     default: return JSON.stringify(input).slice(0, 80);
   }
@@ -43,13 +44,13 @@ function bildPfad(t: Tool): string | null {
 
 const ANZEIGE: Record<string, string> = {
   mcp__airis__vorschau_starten: '🚀 Vorschau', mcp__airis__vorschau_stoppen: '⏹ Vorschau stoppen', mcp__airis__prozesse: '📋 Prozesse',
-  mcp__airis__exe_bauen: '🔨 Exe bauen', mcp__airis__bild_erzeugen: '🖼️ Bild erzeugen',
+  mcp__airis__exe_bauen: '🔨 Exe bauen', mcp__airis__bild_erzeugen: '🖼️ Bild erzeugen', mcp__airis__modell_3d_erzeugen: '🧊 3D erzeugen (TRELLIS.2)',
 };
 
 export function ToolCard({ t }: { t: Tool }) {
   const isEdit = ['Edit', 'Write', 'MultiEdit'].includes(t.name);
   const bild = bildPfad(t);
-  const modell = t.name === 'mcp__airis__blender_export' && t.done && !t.isError ? /\(Pfad: ([^)]+)\)/.exec(t.result ?? '')?.[1] : undefined;
+  const modell = (t.name === 'mcp__airis__blender_export' || t.name === 'mcp__airis__modell_3d_erzeugen') && t.done && !t.isError ? /\(Pfad: ([^)]+)\)/.exec(t.result ?? '')?.[1] : undefined;
   // Änderungen erst nach Abschluss aufklappen – solange die Rechte-Abfrage offen ist, zeigt sie den Diff (sonst doppelt)
   const [gewaehlt, setOpen] = useState<boolean | null>(null);
   const open = gewaehlt ?? (isEdit && t.done);
