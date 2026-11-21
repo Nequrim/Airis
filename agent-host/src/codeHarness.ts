@@ -1,9 +1,10 @@
 // Code-Agent-Harness (SDK-Hooks): Prüfung vor „fertig“, Schleifenschutz, Edit-Reparatur. Logik in codeHarnessLogik.ts.
-import { exec } from 'node:child_process';
+import { exec, execFile } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import type { HookCallbackMatcher, HookEvent } from '@anthropic-ai/claude-agent-sdk';
-import { aufrufSignatur, editHinweis, pruefBefehle, pruefMeldung, SCHLEIFE_AB, schleifenMeldung, wiederholungen, type ProjektInfo } from './codeHarnessLogik.js';
+import { aufrufSignatur, dateiPruefung, diagnoseMeldung, editHinweis, editReparatur, ergebnisKurz, festgefahren, festMeldung, pruefBefehle, pruefMeldung, SCHLEIFE_AB, schleifenMeldung, wiederholungen, type ProjektInfo, type Schritt } from './codeHarnessLogik.js';
+import { punktSetzen } from './sicherung.js';
 
 const MAX_PRUEFRUNDEN = 3;
 const PRUEF_MS = 180_000;
@@ -32,8 +33,9 @@ function lauf(befehl: string, cwd: string): Promise<{ ok: boolean; aus: string }
  * - pruefen: Hat der Agent Dateien geändert, laufen vor „fertig“ Typprüfung/Tests des Projekts (höchstens 3 Runden).
  * - Schleifenschutz und Edit-Reparatur gelten immer.
  */
-export function harnessHooks(o: { cwd: string; pruefen: boolean; melde?: (text: string) => void }): Partial<Record<HookEvent, HookCallbackMatcher[]>> {
+export function harnessHooks(o: { cwd: string; pruefen: boolean; melde?: (text: string) => void; sitzung?: string }): Partial<Record<HookEvent, HookCallbackMatcher[]>> {
   const verlauf: string[] = [];
+  const schritte: Schritt[] = [];
   let geaendert = false;
   let runden = 0;
   return {
@@ -47,12 +49,38 @@ export function harnessHooks(o: { cwd: string; pruefen: boolean; melde?: (text: 
         if (n >= SCHLEIFE_AB) {
           return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: schleifenMeldung(input.tool_name) } };
         }
+        const fest = festgefahren(schritte);
+        if (fest) {
+          schritte.length = 0;   // einmal melden, dann neu beobachten
+          return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: festMeldung(fest) } };
+        }
+        // Edit mit leicht falschen Leerzeichen/Einrückung: eindeutige Stelle → automatisch richtigstellen
+        if (input.tool_name === 'Edit') {
+          const t = input.tool_input as { file_path?: string; old_string?: string };
+          if (t.file_path && t.old_string) {
+            try {
+              const echt = editReparatur(readFileSync(resolve(o.cwd, t.file_path), 'utf8'), t.old_string);
+              if (echt) return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'allow', updatedInput: { ...t, old_string: echt } } };
+            } catch { /* Datei fehlt – normal weiter */ }
+          }
+        }
         return {};
       }],
     }],
     PostToolUse: [{
-      matcher: 'Edit|Write|MultiEdit|NotebookEdit',
-      hooks: [async () => { geaendert = true; runden = 0; return {}; }],
+      hooks: [async (input) => {
+        if (input.hook_event_name !== 'PostToolUse') return {};
+        schritte.push({ sig: aufrufSignatur(input.tool_name, input.tool_input), ergebnis: ergebnisKurz(input.tool_response) });
+        if (schritte.length > 12) schritte.shift();
+        if (!/^(Edit|Write|MultiEdit|NotebookEdit)$/.test(input.tool_name)) return {};
+        geaendert = true; runden = 0;
+        // Diagnose nur der geänderten Datei (Syntax) – Fehler sofort zurück, nicht erst bei „fertig“
+        const datei = String((input.tool_input as { file_path?: string }).file_path ?? '');
+        const p = datei && dateiPruefung(resolve(o.cwd, datei));
+        if (!p) return {};
+        const r = await new Promise<{ ok: boolean; aus: string }>((ok) => execFile(p.befehl, p.args, { cwd: o.cwd, timeout: 15_000, windowsHide: true }, (e, out, err) => ok({ ok: !e, aus: `${out ?? ''}\n${err ?? ''}` })));
+        return r.ok ? {} : { hookSpecificOutput: { hookEventName: 'PostToolUse', additionalContext: diagnoseMeldung(datei, r.aus) } };
+      }],
     }],
     PostToolUseFailure: [{
       matcher: 'Edit|MultiEdit',
@@ -83,6 +111,9 @@ export function harnessHooks(o: { cwd: string; pruefen: boolean; melde?: (text: 
           }
         }
         geaendert = false;
+        // alles grün → Sicherungspunkt (eigener Git-Ref, Verlauf des Nutzers bleibt unberührt)
+        const ref = punktSetzen(o.cwd, o.sitzung ?? 'sitzung', 'AIRIS: Prüfung bestanden');
+        if (ref) o.melde?.(`Sicherungspunkt ${ref}`);
         return {};
       }],
     }],

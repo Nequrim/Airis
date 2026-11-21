@@ -16,7 +16,7 @@ import {
 } from './firmaLogik.js';
 
 /** Eine Sitzung des Code-Agenten (verbunden in server.ts). `gross` = größtes Modell (Eskalation). */
-type Runner = (o: { key: string; cwd: string; text: string; effort: Aufwand; befehle: boolean; gross?: boolean }) => Promise<{ text: string; fehler?: string; verlauf?: string }>;
+type Runner = (o: { key: string; cwd: string; text: string; effort: Aufwand; befehle: boolean; gross?: boolean; pruefer?: boolean }) => Promise<{ text: string; fehler?: string; verlauf?: string }>;
 type Stopper = (key: string) => void;
 
 const DATEI = join(DATA_DIR, 'firmen.json');
@@ -81,7 +81,9 @@ async function sitzung(f: Firma, name: string, text: string, gross = false) {
   if (!runner) throw new Error('Agent nicht verbunden.');
   const key = `firma-${f.id}-${name}-${Date.now()}`;
   aktiveKeys.add(key);
-  try { return await runner({ key, cwd: f.projekt, text, effort: f.effort, befehle: f.befehle, gross }); } finally { aktiveKeys.delete(key); }
+  // Prüfer, Urteil und Endabnahme dürfen nichts ändern (Recherche: Prüfer, die selbst „reparieren“, verdecken Fehler)
+  const pruefer = /(-pruefung|-urteil|endabnahme)$/.test(name);
+  try { return await runner({ key, cwd: f.projekt, text, effort: f.effort, befehle: f.befehle, gross, pruefer }); } finally { aktiveKeys.delete(key); }
 }
 const weiter = (f: Firma) => !f.stopp && Date.now() < f.bis;
 

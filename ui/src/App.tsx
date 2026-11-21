@@ -108,6 +108,7 @@ export default function CodeTab() {
       case 'eigeneBefehle': if (m.cwd === projectRef.current) setBefehle(m.befehle); break;
       case 'files': if (m.cwd === projectRef.current) setFiles(m.files); break;
       case 'autoModell': setAutoModell((x) => ({ ...x, [m.key]: m.modell })); break;
+      case 'punktZurueck': dispatch({ type: 'update', key: m.key, fn: (c) => ({ ...c, items: [...c.items, { kind: 'thinking', id: `p${Date.now()}`, text: m.ok ? `↩ Zurück zum letzten grünen Stand (${m.ref?.split('/').slice(-2).join('/')}) – die Dateien sind wiederhergestellt.` : '↩ Kein Sicherungspunkt gefunden (er entsteht, wenn die Prüfung vor „fertig“ grün ist; nur in Git-Projekten).' }] }) }); break;
       case 'error': if (modusRef.current === 'code') dispatch({ type: 'update', key: activeRef.current, fn: (c) => addError(c, m.message) }); break;
     }
   }), []);
@@ -137,6 +138,7 @@ export default function CodeTab() {
   const send = useCallback((text: string) => {
     if (!project || !text) return;
     if (text === '/clear') { setActive(newKey()); return; }
+    if (text === '/zurueck') { socket.send({ type: 'punktZurueck', key: active, cwd: project }); return; }
     if (text.startsWith('/model')) {
       const name = text.split(/\s+/)[1];
       const hit = models.find((m) => m.name === name || m.name.startsWith(name ?? '\0'));
@@ -163,6 +165,7 @@ export default function CodeTab() {
     { titel: slave.an ? 'Slave Mode aus' : 'Slave Mode an', info: '15 tok/s, mit der Peitsche schneller', aktion: slave.umschalten },
     { titel: 'Verlauf komprimieren (/compact)', aktion: () => send('/compact') },
     { titel: 'CLAUDE.md erstellen (/init)', aktion: () => send('/init') },
+    { titel: 'Zurück zum letzten grünen Stand (/zurueck)', info: 'Dateien aus dem letzten Sicherungspunkt (Tests waren grün) wiederherstellen', aktion: () => send('/zurueck') },
     ...(['default', 'acceptEdits', 'plan'] as PermissionMode[]).map((m) => ({ titel: `Modus: ${m === 'default' ? 'Fragen' : m === 'acceptEdits' ? 'Edits automatisch' : 'Plan-Modus'}`, aktion: () => { setMode(m); socket.send({ type: 'setMode', key: active, mode: m }); } })),
     ...models.map((m) => ({ titel: `Modell: ${m.name}`, info: `${m.sizeGB} GB${m.ctx ? ` · ${Math.round(m.ctx / 1024)}K` : ''}`, aktion: () => app.setModell('code', m.name) })),
     ...app.projekte.map((p) => ({ titel: `Projekt: ${ordnerName(p)}`, info: p, aktion: () => app.setProjekt(p) })),

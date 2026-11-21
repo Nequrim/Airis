@@ -72,6 +72,7 @@ import { istPcAktion, pcRisiko, type PcArgs } from './pcLogik.js';
 import { dauerlaufVerbinden, dauerlaufStarten, dauerlaufStoppen, dauerlaufEntfernen, dauerlaeufe, dauerEvents } from './dauerlauf.js';
 import { firmaVerbinden, firmaStarten, firmaStoppen, firmaEntfernen, firmaAntwort, firmen, firmaEvents } from './firma.js';
 import { teamStufe } from './firmaLogik.js';
+import { zumLetztenPunkt } from './sicherung.js';
 import { fernEvents, fernStand, fernSetzen, fernKopplung, fernTrennen, fernAntwort, fernGeraet, fernAnfragenOffen, fernAutostart, fernStoppen, fernExtrasPruefen, fernInstallieren } from './fern.js';
 
 const PORT = Number(process.env.AIRIS_PORT ?? 4317);
@@ -304,7 +305,7 @@ dauerlaufVerbinden(async (o) => {
 firmaVerbinden(async (o) => {
   const stufe = teamStufe(!!o.gross, o.effort, katalogVram() >= GROSS_AB_GB);
   const model = await katalogModell('code', stufe);
-  return sessions.run({ key: o.key, cwd: o.cwd, text: o.text, model, mode: 'acceptEdits', effort: stufe, erwachsen: einstellungen().erwachsen, unbeaufsichtigt: o.befehle ? 'befehle' : true });
+  return sessions.run({ key: o.key, cwd: o.cwd, text: o.text, model, mode: 'acceptEdits', effort: stufe, pruefer: o.pruefer, erwachsen: einstellungen().erwachsen, unbeaufsichtigt: o.befehle ? 'befehle' : true });
 }, (key) => { void sessions.interrupt(key); }, () => verbundEinstellung().parallel);
 aufgabeVerbinden(async (o) => {
   const model = await katalogModell('code', o.effort);
@@ -575,6 +576,7 @@ wss.on('connection', (ws) => {
         }
         case 'interrupt': return sessions.interrupt(m.key);
         case 'setMode': return sessions.setMode(m.key, m.mode);
+        case 'punktZurueck': { const r = zumLetztenPunkt(m.cwd); return reply({ type: 'punktZurueck', key: m.key, ok: r.ok, ref: r.ref }); }
         case 'permissionResponse': return sessions.answer(m.id, m.decision, m.message, m.antworten, m.modus);
         case 'status': { const st = await status(); void offloadWaechter(st).catch(() => {}); return reply({ type: 'status', status: st }); }
         case 'warmup': await warmup(m.model); return reply({ type: 'status', status: await status() });

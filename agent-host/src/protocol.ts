@@ -110,6 +110,7 @@ export type ClientMsg =
   | { type: 'send'; key: string; cwd: string; text: string; model: string; mode: PermissionMode; resume?: string; effort?: Aufwand; nurAeste?: string[] }
   | { type: 'interrupt'; key: string }
   | { type: 'setMode'; key: string; mode: PermissionMode }
+  | { type: 'punktZurueck'; key: string; cwd: string }
   | { type: 'permissionResponse'; id: string; decision: 'allow' | 'allowSession' | 'deny'; message?: string; /** AskUserQuestion: Frage → Antwort */ antworten?: Record<string, string>; /** ExitPlanMode: Modus nach der Freigabe */ modus?: PermissionMode }
   | { type: 'status' }
   | { type: 'warmup'; model: string }
@@ -308,6 +309,7 @@ export type ServerMsg =
   | { type: 'gpuVerbund'; verbund: VerbundStand }
   | { type: 'gpuBenchmark'; stand: BenchStand }
   | { type: 'error'; message: string }
+  | { type: 'punktZurueck'; key: string; ok: boolean; ref: string | null }
   | { type: 'files'; cwd: string; files: string[] }
   | { type: 'prozesse'; prozesse: ProzessInfo[] }
   | { type: 'bildStatus'; status: BildStatus }

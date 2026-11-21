@@ -20,6 +20,7 @@ import { pcRisiko, istPcAktion, type PcArgs } from './pcLogik.js';
 import { aufgabeBeschreibung, aufgabeRisiko } from './aufgabeLogik.js';
 import { homedir } from 'node:os';
 import { harnessHooks } from './codeHarness.js';
+import { MAX_ZUEGE } from './codeHarnessLogik.js';
 import { einstellungen } from './einstellungen.js';
 import { befehlGefaehrlich, imProjekt } from './dauerlaufLogik.js';
 import { pruefstandWerkzeugSperre } from './pruefstandLogik.js';
@@ -115,6 +116,10 @@ export interface CodeOptionenEingabe {
   pruefen: boolean; canUseTool: CanUseTool; melde?: (pruefung: string) => void;
   /** Schlankes Profil (Etappe 2): nur passende Skills/Werkzeuge statt aller */
   schlank?: boolean;
+  /** Sitzungsschlüssel (Sicherungspunkte je Sitzung) */
+  sitzung?: string;
+  /** Prüfer-Rolle: darf lesen, testen, Befehle ausführen – aber keine Dateien ändern */
+  pruefer?: boolean;
 }
 export function codeOptionen(o: CodeOptionenEingabe): { prompt: string; options: Options } {
   const { aufgabe, rueckfrage, eigene } = o;
@@ -145,12 +150,14 @@ export function codeOptionen(o: CodeOptionenEingabe): { prompt: string; options:
     mcpServers: { ...(o.offen ? eigeneMcp() : {}), airis: airisTools(() => o.cwd, aufgabe ? undefined : sk.werkzeuge, schlank?.basis), ...(rueckfrage ? { nutzer: rueckfrage } : {}), ...o.mcp } as Record<string, any>,
     settingSources: ['user', 'project'],
     // Harness für lokale Modelle: Prüfung vor „fertig“ (nicht im Prüfstand/bei Aufgaben auf dem PC), Schleifenschutz, Edit-Hilfe
-    hooks: harnessHooks({ cwd: o.cwd, pruefen: o.pruefen, ...(o.melde ? { melde: o.melde } : {}) }),
+    hooks: harnessHooks({ cwd: o.cwd, pruefen: o.pruefen && !o.pruefer, sitzung: o.sitzung, ...(o.melde ? { melde: o.melde } : {}) }),
     includePartialMessages: true,
     abortController: o.abort,
-    maxTurns: 150,
+    // harte Grenze je Stufe (Recherche: mehr Runden helfen lokalen Modellen nicht, sie verfangen sich nur länger)
+    maxTurns: MAX_ZUEGE[o.effort ?? 'mittel'],
     // „Hey AIRIS“-Aufgaben: keine Entwickler-Werkzeuge (gemessen: der Agent griff nach erledigter Aufgabe zu
     // vorschau_stoppen, das fragte nach Freigabe – und die Aufgabe wartete 8 Minuten)
+    ...(o.pruefer ? { disallowedTools: ['Edit', 'Write', 'MultiEdit', 'NotebookEdit'] } : {}),
     ...(aufgabe ? { disallowedTools: ['mcp__airis__vorschau_starten', 'mcp__airis__vorschau_stoppen', 'mcp__airis__exe_bauen', 'mcp__airis__dauerlauf_starten', 'NotebookEdit', 'ExitPlanMode'] } : {}),
     // Optional: claude.exe von einem kurzen Pfad starten (Windows-Pfadgrenze von 260 Zeichen)
     ...(claudePfad() ? { pathToClaudeCodeExecutable: claudePfad() } : {}),
@@ -183,7 +190,7 @@ export class SessionManager {
 
   isRunning(key: string) { return this.running.has(key); }
 
-  async run(opts: { key: string; cwd: string; text: string; model: string; mode: PermissionMode; resume?: string; effort?: Aufwand; erwachsen?: boolean; nurAeste?: string[]; unbeaufsichtigt?: boolean | 'befehle' | 'pruefstand' | 'aufgabe'; mcp?: Record<string, ReturnType<typeof airisTools>> }): Promise<{ text: string; fehler?: string; verlauf?: string }> {
+  async run(opts: { key: string; cwd: string; text: string; model: string; mode: PermissionMode; resume?: string; effort?: Aufwand; erwachsen?: boolean; nurAeste?: string[]; unbeaufsichtigt?: boolean | 'befehle' | 'pruefstand' | 'aufgabe'; mcp?: Record<string, ReturnType<typeof airisTools>>; pruefer?: boolean }): Promise<{ text: string; fehler?: string; verlauf?: string }> {
     const { key } = opts;
     // echte Fenstergröße für Claude Code + Grafikspeicher fürs aktive Modell freiräumen (vor der Laufprüfung: keine await-Lücke danach)
     const ctx = await kontextVon(opts.model);
@@ -217,7 +224,7 @@ export class SessionManager {
     const { prompt, options } = codeOptionen({
       ...opts, ctx, abort, aufgabe, offen, rueckfrage, sk, eigene, mitUnteragenten, mitAgent,
       pruefen: !aufgabe && opts.unbeaufsichtigt !== 'pruefstand' && einstellungen().codePruefen !== false,
-      schlank: einstellungen().codeSchlank === true,
+      schlank: einstellungen().codeSchlank === true, sitzung: key,
       canUseTool: (toolName, input, { signal }) => aufgabe
         // „Hey AIRIS“-Aufgabe auf dem echten PC: Lesen frei, Ändern fragt (Karte an der Figur), Gefährliches nie
         ? this.aufgabeFrage(key, opts.cwd, toolName, input, signal)
