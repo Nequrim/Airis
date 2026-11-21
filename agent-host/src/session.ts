@@ -1,5 +1,5 @@
 // Ein Zug (User-Nachricht → Agent-Antwort) als query() mit resume. Rechte-Abfragen gehen an die UI.
-import { createSdkMcpServer, query, tool, type Query, type PermissionResult } from '@anthropic-ai/claude-agent-sdk';
+import { createSdkMcpServer, query, tool, type CanUseTool, type Options, type Query, type PermissionResult } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
 import { readFileSync, existsSync, realpathSync } from 'node:fs';
 import { resolve, dirname, join, basename } from 'node:path';
@@ -106,6 +106,57 @@ const erweiterbar = () => [
   `- New MCP server: add it to ${MCP_DATEI} ({"mcpServers": {"name": {"command": "...", "args": [...]}}}); active from the next message on.`,
 ].join('\n');
 
+/** Alles, was eine Code-Sitzung einstellt (auch von der Messreihe bench/messreihe.mts genutzt – gleiches Gerüst wie die App). */
+export interface CodeOptionenEingabe {
+  cwd: string; text: string; model: string; mode: PermissionMode; resume?: string; effort?: Aufwand; erwachsen?: boolean; nurAeste?: string[];
+  unbeaufsichtigt?: boolean | 'befehle' | 'pruefstand' | 'aufgabe'; mcp?: Record<string, ReturnType<typeof airisTools>>;
+  ctx: number | null; abort: AbortController; aufgabe: boolean; offen: boolean; rueckfrage?: ReturnType<typeof createSdkMcpServer>;
+  sk: ReturnType<typeof fuerSitzung>; eigene: ReturnType<typeof eigeneAgenten>; mitUnteragenten: boolean; mitAgent: boolean;
+  pruefen: boolean; canUseTool: CanUseTool; melde?: (pruefung: string) => void;
+}
+export function codeOptionen(o: CodeOptionenEingabe): { prompt: string; options: Options } {
+  const { aufgabe, rueckfrage, sk, eigene } = o;
+  const prompt = o.text + skillHinweis(o.text, sk.skills) + (eigene.length ? `
+
+(${agentenUebersicht(eigene)} – benutze sie mit dem Agent-Werkzeug, wenn sie passen.)` : '');
+  const options: Options = {
+    cwd: o.cwd,
+    model: o.model,
+    // Aufgaben unter Windows: echtes PowerShell-Werkzeug statt Git-Bash (gemessen: in Git-Bash mischte das Modell
+    // PowerShell-Befehle mit Bash-Pipes, scheiterte und zog daraus falsche Schlüsse)
+    env: { ...claudeEnv(o.model, o.effort === 'niedrig', werkzeugPfade(), o.ctx), ...(aufgabe && WIN ? { CLAUDE_CODE_USE_POWERSHELL_TOOL: '1' } : {}) },
+    resume: o.resume,
+    permissionMode: o.mode,
+    // Prüfstand: nichts automatisch erlauben – jede Nutzung läuft durch pruefstandErlaubt (Pfadgrenze auch fürs Lesen)
+    allowedTools: o.unbeaufsichtigt === 'pruefstand' ? [] : [...READ_ONLY, ...LESEND, ...(rueckfrage ? ['mcp__nutzer__rueckfrage'] : [])],
+    // Werkzeuge wie in Claude Code: dazu Notebooks, Webseiten holen, Hintergrund-Befehle beenden
+    tools: [...(aufgabe && WIN ? TOOLS.map((t) => (t === 'Bash' ? 'PowerShell' : t)) : TOOLS), 'NotebookEdit', 'WebFetch', 'TaskStop', 'Skill', 'ExitPlanMode', ...(o.mitAgent ? ['Agent'] : [])],
+    ...(o.mitUnteragenten ? { agents: UNTERAGENTEN as unknown as Record<string, { description: string; prompt: string; tools?: string[]; model?: 'inherit' }> } : {}),
+    // alle Skills (mitgelieferte, eigene, Projekt- und Plugin-Skills); im Dauerlauf mit Ast-Auswahl nur die gewählten
+    skills: o.nurAeste?.length ? [...sk.skills, ...projektSkills(o.cwd)] : 'all',
+    ...(o.offen && eigenePlugins().length ? { plugins: eigenePlugins() } : {}),
+    strictMcpConfig: true,
+    mcpServers: { ...(o.offen ? eigeneMcp() : {}), airis: airisTools(() => o.cwd, aufgabe ? undefined : sk.werkzeuge), ...(rueckfrage ? { nutzer: rueckfrage } : {}), ...o.mcp } as Record<string, any>,
+    settingSources: ['user', 'project'],
+    // Harness für lokale Modelle: Prüfung vor „fertig“ (nicht im Prüfstand/bei Aufgaben auf dem PC), Schleifenschutz, Edit-Hilfe
+    hooks: harnessHooks({ cwd: o.cwd, pruefen: o.pruefen, ...(o.melde ? { melde: o.melde } : {}) }),
+    includePartialMessages: true,
+    abortController: o.abort,
+    maxTurns: 150,
+    // „Hey AIRIS“-Aufgaben: keine Entwickler-Werkzeuge (gemessen: der Agent griff nach erledigter Aufgabe zu
+    // vorschau_stoppen, das fragte nach Freigabe – und die Aufgabe wartete 8 Minuten)
+    ...(aufgabe ? { disallowedTools: ['mcp__airis__vorschau_starten', 'mcp__airis__vorschau_stoppen', 'mcp__airis__exe_bauen', 'mcp__airis__dauerlauf_starten', 'NotebookEdit', 'ExitPlanMode'] } : {}),
+    // Optional: claude.exe von einem kurzen Pfad starten (Windows-Pfadgrenze von 260 Zeichen)
+    ...(claudePfad() ? { pathToClaudeCodeExecutable: claudePfad() } : {}),
+    // Aufwand → Denkbudget (Ollama reicht das als „think“ an qwen3.x weiter; niedrig = gar nicht denken)
+    ...(o.effort === 'niedrig' ? { thinking: { type: 'disabled' as const } }
+      : o.effort ? { maxThinkingTokens: DENKBUDGET[o.effort] } : {}),
+    systemPrompt: { type: 'preset', preset: 'claude_code', append: [LOCAL_PROMPT_APPEND, erweiterbar(), ...(o.erwachsen ? [ERWACHSEN_SYSTEM] : [])].join('\n') },
+    canUseTool: o.canUseTool,
+  };
+  return { prompt, options };
+}
+
 type Send = (m: ServerMsg) => void;
 interface Pending { resolve: (r: PermissionResult) => void; key: string; toolName: string; input: Record<string, unknown> }
 
@@ -157,59 +208,25 @@ export class SessionManager {
           return { content: [{ type: 'text' as const, text: antworten ? `Antworten des Nutzers:\n${Object.entries(antworten).map(([f, x]) => `- ${f} → ${x}`).join('\n')}` : (r.behavior === 'deny' ? r.message : 'Keine Antwort.') }] };
         })],
     });
-    const q = query({
-      prompt: opts.text + skillHinweis(opts.text, sk.skills) + (eigene.length ? `
-
-(${agentenUebersicht(eigene)} – benutze sie mit dem Agent-Werkzeug, wenn sie passen.)` : ''),
-      options: {
-        cwd: opts.cwd,
-        model: opts.model,
-        // Aufgaben unter Windows: echtes PowerShell-Werkzeug statt Git-Bash (gemessen: in Git-Bash mischte das Modell
-        // PowerShell-Befehle mit Bash-Pipes, scheiterte und zog daraus falsche Schlüsse)
-        env: { ...claudeEnv(opts.model, opts.effort === 'niedrig', werkzeugPfade(), ctx), ...(aufgabe && WIN ? { CLAUDE_CODE_USE_POWERSHELL_TOOL: '1' } : {}) },
-        resume: opts.resume,
-        permissionMode: opts.mode,
-        // Prüfstand: nichts automatisch erlauben – jede Nutzung läuft durch pruefstandErlaubt (Pfadgrenze auch fürs Lesen)
-        allowedTools: opts.unbeaufsichtigt === 'pruefstand' ? [] : [...READ_ONLY, ...LESEND, ...(rueckfrage ? ['mcp__nutzer__rueckfrage'] : [])],
-        // Werkzeuge wie in Claude Code: dazu Notebooks, Webseiten holen, Hintergrund-Befehle beenden
-        tools: [...(aufgabe && WIN ? TOOLS.map((t) => (t === 'Bash' ? 'PowerShell' : t)) : TOOLS), 'NotebookEdit', 'WebFetch', 'TaskStop', 'Skill', 'ExitPlanMode', ...(mitAgent ? ['Agent'] : [])],
-        ...(mitUnteragenten ? { agents: UNTERAGENTEN as unknown as Record<string, { description: string; prompt: string; tools?: string[]; model?: 'inherit' }> } : {}),
-        // alle Skills (mitgelieferte, eigene, Projekt- und Plugin-Skills); im Dauerlauf mit Ast-Auswahl nur die gewählten
-        skills: opts.nurAeste?.length ? [...sk.skills, ...projektSkills(opts.cwd)] : 'all',
-        ...(offen && eigenePlugins().length ? { plugins: eigenePlugins() } : {}),
-        strictMcpConfig: true,
-        mcpServers: { ...(offen ? eigeneMcp() : {}), airis: airisTools(() => opts.cwd, aufgabe ? undefined : sk.werkzeuge), ...(rueckfrage ? { nutzer: rueckfrage } : {}), ...opts.mcp } as Record<string, any>,
-        settingSources: ['user', 'project'],
-        // Harness für lokale Modelle: Prüfung vor „fertig“ (nicht im Prüfstand/bei Aufgaben auf dem PC), Schleifenschutz, Edit-Hilfe
-        hooks: harnessHooks({ cwd: opts.cwd, pruefen: !aufgabe && opts.unbeaufsichtigt !== 'pruefstand' && einstellungen().codePruefen !== false }),
-        includePartialMessages: true,
-        abortController: abort,
-        maxTurns: 150,
-        // „Hey AIRIS“-Aufgaben: keine Entwickler-Werkzeuge (gemessen: der Agent griff nach erledigter Aufgabe zu
-        // vorschau_stoppen, das fragte nach Freigabe – und die Aufgabe wartete 8 Minuten)
-        ...(aufgabe ? { disallowedTools: ['mcp__airis__vorschau_starten', 'mcp__airis__vorschau_stoppen', 'mcp__airis__exe_bauen', 'mcp__airis__dauerlauf_starten', 'NotebookEdit', 'ExitPlanMode'] } : {}),
-        // Optional: claude.exe von einem kurzen Pfad starten (Windows-Pfadgrenze von 260 Zeichen)
-        ...(claudePfad() ? { pathToClaudeCodeExecutable: claudePfad() } : {}),
-        // Aufwand → Denkbudget (Ollama reicht das als „think“ an qwen3.x weiter; niedrig = gar nicht denken)
-        ...(opts.effort === 'niedrig' ? { thinking: { type: 'disabled' as const } }
-          : opts.effort ? { maxThinkingTokens: DENKBUDGET[opts.effort] } : {}),
-        systemPrompt: { type: 'preset', preset: 'claude_code', append: [LOCAL_PROMPT_APPEND, erweiterbar(), ...(opts.erwachsen ? [ERWACHSEN_SYSTEM] : [])].join('\n') },
-        canUseTool: (toolName, input, { signal }) => aufgabe
-          // „Hey AIRIS“-Aufgabe auf dem echten PC: Lesen frei, Ändern fragt (Karte an der Figur), Gefährliches nie
-          ? this.aufgabeFrage(key, opts.cwd, toolName, input, signal)
-          : opts.unbeaufsichtigt === 'pruefstand'
-          ? Promise.resolve(pruefstandErlaubt(toolName, input, opts.cwd))
-          : opts.unbeaufsichtigt === 'befehle'
-          // Dauerlauf mit Befehlen: alles im Projekt erlaubt, gefährliche Shell-Befehle und Dateien außerhalb nie
-          ? Promise.resolve(dauerlaufErlaubt(toolName, input, opts.cwd))
-          : opts.unbeaufsichtigt
-          // Geplanter Auftrag: niemand kann antworten → nur sichere Werkzeuge, alles andere ablehnen
-          ? Promise.resolve(/^(Edit|Write|MultiEdit|NotebookEdit|TodoWrite|Skill|mcp__airis__(blender_|video_|ffmpeg|transkribieren|bild_erzeugen|web_suche|webseite_lesen))/.test(toolName)
-            ? { behavior: 'allow' as const, updatedInput: input }
-            : { behavior: 'deny' as const, message: 'Unbeaufsichtigter Auftrag: Shell-Befehle und Programmstarts sind nicht erlaubt. Arbeite nur mit Dateien und den AIRIS-Werkzeugen.' })
-          : this.ask(key, opts.cwd, toolName, input, signal),
-      },
+    const { prompt, options } = codeOptionen({
+      ...opts, ctx, abort, aufgabe, offen, rueckfrage, sk, eigene, mitUnteragenten, mitAgent,
+      pruefen: !aufgabe && opts.unbeaufsichtigt !== 'pruefstand' && einstellungen().codePruefen !== false,
+      canUseTool: (toolName, input, { signal }) => aufgabe
+        // „Hey AIRIS“-Aufgabe auf dem echten PC: Lesen frei, Ändern fragt (Karte an der Figur), Gefährliches nie
+        ? this.aufgabeFrage(key, opts.cwd, toolName, input, signal)
+        : opts.unbeaufsichtigt === 'pruefstand'
+        ? Promise.resolve(pruefstandErlaubt(toolName, input, opts.cwd))
+        : opts.unbeaufsichtigt === 'befehle'
+        // Dauerlauf mit Befehlen: alles im Projekt erlaubt, gefährliche Shell-Befehle und Dateien außerhalb nie
+        ? Promise.resolve(dauerlaufErlaubt(toolName, input, opts.cwd))
+        : opts.unbeaufsichtigt
+        // Geplanter Auftrag: niemand kann antworten → nur sichere Werkzeuge, alles andere ablehnen
+        ? Promise.resolve(/^(Edit|Write|MultiEdit|NotebookEdit|TodoWrite|Skill|mcp__airis__(blender_|video_|ffmpeg|transkribieren|bild_erzeugen|web_suche|webseite_lesen))/.test(toolName)
+          ? { behavior: 'allow' as const, updatedInput: input }
+          : { behavior: 'deny' as const, message: 'Unbeaufsichtigter Auftrag: Shell-Befehle und Programmstarts sind nicht erlaubt. Arbeite nur mit Dateien und den AIRIS-Werkzeugen.' })
+        : this.ask(key, opts.cwd, toolName, input, signal),
     });
+    const q = query({ prompt, options });
     this.running.set(key, { q, abort });
     let error: string | undefined;
     let ergebnisText = '';
