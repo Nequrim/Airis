@@ -5,7 +5,7 @@
 /** Immer im Code-Fenster: Planen, Selbstprüfung, Tests, Software, Recherche (Websuche gegen Raten). */
 export const KERN_SKILLS = ['planen', 'selbstpruefung', 'software', 'tests', 'recherche'];
 /** AIRIS-Basiswerkzeuge, die im schlanken Profil immer bleiben. */
-export const KERN_AIRIS = ['vorschau_starten', 'vorschau_stoppen', 'prozesse'];
+export const KERN_AIRIS = ['code_karte', 'vorschau_starten', 'vorschau_stoppen', 'prozesse'];
 
 /** Projektart aus Dateinamen im Projektordner (oberste Ebene + bekannte Unterordner). */
 export function projektSkills(dateien: string[]): string[] {

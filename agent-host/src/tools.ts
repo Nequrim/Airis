@@ -1,6 +1,7 @@
 // Eigene Werkzeuge für den Coding-Agenten (in-process MCP-Server "airis"):
 // Projekte lokal starten + Vorschau, Exe/Installer bauen, Bilder erzeugen.
 // Jeder Aufruf geht über den Rechte-Dialog (canUseTool), solange er nicht für die Sitzung freigegeben ist.
+import { codeKarte, codeSuche } from './codeKarte.js';
 import { createSdkMcpServer, tool } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, statSync } from 'node:fs';
@@ -127,6 +128,9 @@ export function airisTools(cwd: () => string, erlaubt?: Set<string>, basis?: Set
     instructions: 'AIRIS-Werkzeuge: Projekte starten und als Vorschau zeigen, Programme/Installer bauen, Bilder mit einer lokalen Bild-KI erzeugen.',
     tools: [
       ...nurBasis([
+      tool('code_karte', 'Übersicht über den Code des Projekts: ohne suche eine Karte Datei → Klassen/Funktionen; mit suche (ein Name) wo er definiert ist und wo er benutzt wird (Datei:Zeile). Schneller und genauer als viele Grep/Read-Aufrufe – zuerst benutzen, wenn du dich orientieren oder Aufrufer finden musst.',
+        { suche: z.string().optional().describe('Name einer Funktion/Klasse/Variable (optional)') },
+        async (a) => text(a.suche ? codeSuche(cwd(), a.suche) : codeKarte(cwd()).text || 'Keine Code-Dateien gefunden.')),
       tool('vorschau_starten', 'Startet einen Dev-Server oder ein Programm im Projektordner (z. B. "npm run dev" oder "python -m http.server 8000") und zeigt es in der AIRIS-Vorschau. Gibt URL und erste Logzeilen zurück.',
         { befehl: z.string().describe('Shell-Befehl, z. B. "npm run dev"'), ordner: z.string().optional().describe('Projektordner (Standard: aktueller Ordner)'), port: z.number().optional().describe('Port, falls bekannt') },
         async (a) => {

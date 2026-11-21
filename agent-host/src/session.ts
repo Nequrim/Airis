@@ -20,6 +20,9 @@ import { pcRisiko, istPcAktion, type PcArgs } from './pcLogik.js';
 import { aufgabeBeschreibung, aufgabeRisiko } from './aufgabeLogik.js';
 import { homedir } from 'node:os';
 import { harnessHooks } from './codeHarness.js';
+import { codeKarte } from './codeKarte.js';
+import { lerne, projektLektionen } from './projektGedaechtnis.js';
+import { lernwuerdig } from './projektGedaechtnisLogik.js';
 import { MAX_ZUEGE } from './codeHarnessLogik.js';
 import { einstellungen } from './einstellungen.js';
 import { befehlGefaehrlich, imProjekt } from './dauerlaufLogik.js';
@@ -63,7 +66,7 @@ function pruefstandErlaubt(toolName: string, input: Record<string, unknown>, cwd
 }
 
 /** Skill-Werkzeuge, die nur lesen/ansehen – ohne Rückfrage erlaubt. */
-const LESEND = ['Skill', 'WebFetch', 'mcp__airis__programme_suchen', 'mcp__airis__blender_vorschau', 'mcp__airis__video_info', 'mcp__airis__video_einzelbilder', 'mcp__airis__web_suche', 'mcp__airis__webseite_lesen'];
+const LESEND = ['Skill', 'WebFetch', 'mcp__airis__code_karte', 'mcp__airis__programme_suchen', 'mcp__airis__blender_vorschau', 'mcp__airis__video_info', 'mcp__airis__video_einzelbilder', 'mcp__airis__web_suche', 'mcp__airis__webseite_lesen'];
 
 const DENKBUDGET: Record<Exclude<Aufwand, 'niedrig'>, number> = { mittel: KATALOG.code.mittel.denkBudget, hoch: KATALOG.code.hoch.denkBudget, max: KATALOG.code.max.denkBudget };
 let claudeExe: string | undefined | null = null;
@@ -127,7 +130,10 @@ export function codeOptionen(o: CodeOptionenEingabe): { prompt: string; options:
   const sk = schlank ? { skills: schlank.skills, werkzeuge: schlank.werkzeuge } : o.sk;
   // schlank: Agent-Werkzeug nur über die Stufe (nicht über den Skill „unteragenten“)
   const mitAgent = schlank ? o.mitUnteragenten || eigene.length > 0 : o.mitAgent;
-  const prompt = o.text + skillHinweis(o.text, sk.skills) + (eigene.length ? `
+  // Code-Karte beim Start (nur kleine/mittlere Projekte, max. ~1500 Tokens) – spart viele Glob/Grep/Read-Runden
+  const karte = !aufgabe && o.unbeaufsichtigt !== 'pruefstand' ? (() => { try { const k = codeKarte(o.cwd, 5000); return k.dateien && k.dateien <= 200 && k.text ? k.text : ''; } catch { return ''; } })() : '';
+  const lektionen = !aufgabe && o.unbeaufsichtigt !== 'pruefstand' ? projektLektionen(o.cwd, o.text) : '';
+  const prompt = o.text + skillHinweis(o.text, sk.skills) + (lektionen ? `\n\n${lektionen}` : '') + (karte ? `\n\n[AIRIS-Projektkarte (Datei: Klassen/Funktionen) – mehr mit mcp__airis__code_karte:\n${karte}]` : '') + (eigene.length ? `
 
 (${agentenUebersicht(eigene)} – benutze sie mit dem Agent-Werkzeug, wenn sie passen.)` : '');
   const options: Options = {
@@ -245,11 +251,14 @@ export class SessionManager {
     let error: string | undefined;
     let ergebnisText = '';
     const verlauf: string[] = [];   // alle Texte des Assistenten – das Urteil steht manchmal nicht in der letzten Nachricht
+    let werkzeugFehler = 0, pruefFehler = 0;
     try {
       for await (const msg of q) {
         merkeArtefakte(opts.cwd, msg);
         if (msg.type === 'result') { ergebnisText = String((msg as any).result ?? ''); }
         if (msg.type === 'assistant') for (const b of ((msg as any).message?.content ?? [])) if (b?.type === 'text' && b.text) verlauf.push(String(b.text));
+        if (msg.type === 'user') for (const b of ((msg as any).message?.content ?? [])) if (b?.type === 'tool_result' && b.is_error) { werkzeugFehler++; verlauf.push(`[Werkzeugfehler] ${JSON.stringify(b.content).slice(0, 300)}`); }
+        if (msg.type !== 'assistant' && msg.type !== 'stream_event' && /vor dem Abschluss geprüft[\s\S]*FEHLGESCHLAGEN/.test(JSON.stringify(msg))) pruefFehler++;
         this.send({ type: 'sdk', key, msg });
       }
     } catch (e) {
@@ -259,6 +268,8 @@ export class SessionManager {
       for (const [id, p] of this.pending) if (p.key === key) { this.pending.delete(id); this.send({ type: 'permissionCancelled', id }); }
       this.send({ type: 'turnEnd', key, error });
     }
+    // Projektgedächtnis: nach schwierigen Sitzungen 1–2 Lektionen lernen (im Hintergrund, mit dem geladenen Modell)
+    if (!aufgabe && opts.unbeaufsichtigt !== 'pruefstand' && lernwuerdig({ werkzeugFehler, pruefFehler, fehler: error })) void lerne(opts.cwd, opts.model, opts.text, verlauf.join('\n'));
     return { text: ergebnisText, fehler: error, verlauf: verlauf.join('\n').slice(-20_000) };
   }
 
