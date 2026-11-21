@@ -17,7 +17,7 @@ import { hardware } from './hardware.js';
 import { blenderAusfuehren, blenderExport } from './blender.js';
 import {
   TRELLIS2, STUFEN, bildPromptFuer3D, dateiName, ergebnisText, fehlerText, fortschritt, hfTokenGueltig, installPlan, istGeschuetzterOrdner,
-  laeuferUmgebung, nvidiaSpeicher, ordner3D, phaseAusSampler, planen, stufeWaehlen, verfuegbarkeit, zeileLesen,
+  laeuferUmgebung, nvidiaSpeicher, ordner3D, phaseAusSampler, planen, stufeWaehlen, verfuegbarkeit, wheelAnforderungen, zeileLesen,
   type Auftrag3D, type Schritt3D, type Stufe3D,
 } from './trellis2Logik.js';
 import type { Aufwand, Trellis2Stand } from './protocol.js';
@@ -112,6 +112,11 @@ export async function trellis2Installieren(): Promise<void> {
         rmSync(CODE, { recursive: true, force: true });
         renameSync(join(tmp, readdirSync(tmp)[0]), CODE);
         rmSync(tmp, { recursive: true, force: true }); rmSync(zip, { force: true });
+      } else if (s.id === 'wheels') {
+        // feste Dateien mit SHA-256 – uv bricht ab, wenn eine Datei nicht passt
+        const req = join(TR, 'erweiterungen.txt');
+        writeFileSync(req, wheelAnforderungen());
+        await uv(['pip', 'install', '--no-deps', '--require-hashes', '-r', req], zeig);
       } else if (s.id === 'modelle') {
         if (!token()) throw new Error(`Für TRELLIS.2 braucht AIRIS Zugriff auf ${TRELLIS2.dinov3}: auf huggingface.co die Lizenz annehmen und unter Bilder → 3D deinen Hugging-Face-Token (Lesen) eintragen. Danach „Einrichten“ noch einmal – fertige Teile werden übersprungen.`);
         await lauf(python(), [laeuferSkript(), '--laden'], (z) => { const l = zeileLesen(z); melde({ installText: (l?.text ?? z).slice(0, 140) }); });

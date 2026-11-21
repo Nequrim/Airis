@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import {
+import { wheelAnforderungen,
   bildPromptFuer3D, dateiName, ergebnisText, fehlerText, fortschritt, hfTokenGueltig, installPlan, istGeschuetzterOrdner, nvidiaSpeicher,
   laeuferUmgebung, ordner3D, phaseAusSampler, planen, STUFEN, stufeAusAufwand, stufeWaehlen, TRELLIS2, verfuegbarkeit, wheelUrls, zeileLesen,
 } from '../../../agent-host/src/trellis2Logik';
@@ -84,8 +84,15 @@ describe('TRELLIS.2: Installation', () => {
     const w = wheelUrls();
     expect(w).toHaveLength(5);
     for (const u of w) expect(u).toMatch(/\/Torch270\/[a-z_]+-[\d.]+-cp311-cp311-win_amd64\.whl$/);
-    expect(installPlan().find((s) => s.id === 'wheels')!.uv).toContain('--no-deps');
+    expect(installPlan().find((s) => s.id === 'wheels')!.text).toMatch(/Prüfsummen/);
     expect(wheelUrls('3.12')[0]).toMatch(/cp312-cp312/);
+    // Lieferkette: fester Commit statt main, jede Datei mit SHA-256
+    for (const u of w) expect(u).toMatch(/\/raw\/[0-9a-f]{40}\//);
+    const req = wheelAnforderungen();
+    expect(req.trim().split('\n')).toHaveLength(5);
+    for (const z of req.trim().split('\n')) expect(z).toMatch(/^[a-z_]+ @ https:\/\/\S+\.whl --hash=sha256:[0-9a-f]{64}$/);
+    expect(() => wheelAnforderungen('3.12')).toThrow();
+    expect(TRELLIS2.code).toMatch(/\/zip\/[0-9a-f]{40}$/);
   });
   it('Hugging-Face-Token prüfen', () => {
     expect(hfTokenGueltig('hf_' + 'a'.repeat(34))).toBe(true);

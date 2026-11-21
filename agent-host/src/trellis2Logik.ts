@@ -23,10 +23,19 @@ export const TRELLIS2 = {
   torch: ['torch==2.7.0+cu128', 'torchvision==0.22.0+cu128'],
   torchIndex: 'https://download.pytorch.org/whl/cu128',
   xformers: 'xformers==0.0.30',
-  code: 'https://codeload.github.com/microsoft/TRELLIS.2/zip/refs/heads/main',
+  // fester Commit statt „main“ (Lieferkette: kein unbemerkter Wechsel des Codes)
+  code: 'https://codeload.github.com/microsoft/TRELLIS.2/zip/75fbf0183001ed9876c8dbb35de6b68552ee08bd',
   utils3d: 'https://github.com/EasternJournalist/utils3d/archive/9a4eb15e4021b67b12c460c7057d642626897ec8.zip',
-  wheelBasis: 'https://github.com/visualbruno/ComfyUI-Trellis2/raw/main/wheels/Windows/Torch270',
+  // fertig gebaute CUDA-Erweiterungen aus einem Fremd-Repo: fester Commit + SHA-256 je Datei (uv --require-hashes)
+  wheelBasis: 'https://github.com/visualbruno/ComfyUI-Trellis2/raw/b0e84c0f29857a444e8bcb5b9be2ea218e96efd0/wheels/Windows/Torch270',
   wheels: ['cumesh-1.0', 'nvdiffrast-0.4.0', 'nvdiffrec_render-0.0.0', 'flex_gemm-0.0.1', 'o_voxel-0.0.1'],
+  wheelHashes: {
+    'cumesh-1.0': 'f6ec70f31fa24ebef0026ea5d622fce4314e22e2c56979219598fdd6e4df3b28',
+    'nvdiffrast-0.4.0': '6d273cc912143a306389ec7b5e0fa44efbe45ea7577f86d8f13ce6b209c56c3e',
+    'nvdiffrec_render-0.0.0': 'c0e4bf4ea6622ddff0eea0ca8b9be75a48318db62a7184891bcb0f1da65d1f8c',
+    'flex_gemm-0.0.1': '3a1b8ef109735cc8f19729a007abb48b9a91815f350bc10cc513f5c7e27608f2',
+    'o_voxel-0.0.1': 'da17f251f05ea31c1d0ad2fa3e4b7e025463cb9a12a66fb8ddb3b28634ad1636',
+  } as Record<string, string>,
   basis: ['imageio', 'imageio-ffmpeg', 'tqdm', 'easydict', 'opencv-python-headless', 'ninja', 'trimesh', 'transformers<5', 'zstandard',
     'kornia', 'timm', 'pillow', 'huggingface_hub', 'safetensors', 'accelerate', 'einops', 'scipy', 'triton-windows<3.4'],
 };
@@ -84,6 +93,11 @@ export interface InstallSchritt { id: string; text: string; uv?: string[] }
 /** Python-Version im Wheel-Namen (cp311). */
 const cp = (py: string) => `cp${py.replace('.', '')}`;
 export const wheelUrls = (py = TRELLIS2.python) => TRELLIS2.wheels.map((w) => `${TRELLIS2.wheelBasis}/${w}-${cp(py)}-${cp(py)}-win_amd64.whl`);
+/** requirements-Text mit Prüfsummen (nur für cp311 geprüft) – uv pip install --require-hashes -r <datei>. */
+export function wheelAnforderungen(py = TRELLIS2.python): string {
+  if (cp(py) !== 'cp311') throw new Error(`Für Python ${py} sind keine geprüften TRELLIS.2-Erweiterungen hinterlegt.`);
+  return TRELLIS2.wheels.map((w, i) => `${w.split('-')[0]} @ ${wheelUrls(py)[i]} --hash=sha256:${TRELLIS2.wheelHashes[w]}`).join('\n') + '\n';
+}
 
 /** Reihenfolge der Einrichtung (uv-Argumente ohne „--python <venv>“; das hängt trellis2.ts an). */
 export function installPlan(): InstallSchritt[] {
@@ -92,7 +106,7 @@ export function installPlan(): InstallSchritt[] {
     { id: 'torch', text: 'PyTorch mit CUDA 12.8 wird geladen (≈ 3 GB) …', uv: ['pip', 'install', ...TRELLIS2.torch, TRELLIS2.xformers, '--index-url', TRELLIS2.torchIndex, '--extra-index-url', 'https://pypi.org/simple', '--index-strategy', 'unsafe-best-match'] },
     { id: 'basis', text: 'Python-Pakete für TRELLIS.2 …', uv: ['pip', 'install', ...TRELLIS2.basis, TRELLIS2.utils3d] },
     // fertig gebaute CUDA-Erweiterungen (Windows, Torch 2.7.0, cp311); --no-deps: sie würden sonst Torch neu auflösen
-    { id: 'wheels', text: 'CUDA-Erweiterungen (CuMesh, nvdiffrast, FlexGEMM, O-Voxel) …', uv: ['pip', 'install', '--no-deps', ...wheelUrls()] },
+    { id: 'wheels', text: 'CUDA-Erweiterungen (CuMesh, nvdiffrast, FlexGEMM, O-Voxel, Prüfsummen geprüft) …' },
     { id: 'code', text: 'TRELLIS.2-Programmcode wird geladen …' },
     { id: 'modelle', text: 'Modelle werden geladen (TRELLIS.2-4B, DINOv3, BiRefNet; ≈ 18 GB) …' },
     { id: 'pruefen', text: 'Probelauf: lädt alles einmal auf die Grafikkarte …' },
