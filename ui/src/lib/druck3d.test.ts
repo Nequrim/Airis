@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   DRUCK_PAKETE, ORCA, bewerten, berichtText, dauerSekunden, dauerText, dienstAuftrag, dienstZeile, druckName, druckWeg, druckerModell, druckerWaehlen,
   einheitFaktor, eintragFinden, gcodeLesen, herstellerAusDateien, herstellerIndex, materialAus, minWand, orcaArgumente, orcaFehler, orcaPaket,
-  orcaProfilUrl, profilKandidaten, profilReihenfolge, profilPasst, profilVerschmelzen, qualitaetWort, sliceText, statistikLesen, verfahrenVon, type DienstBericht,
+  orcaProfilUrl, profilKandidaten, profilPfadSicher, profilReihenfolge, profilPasst, profilVerschmelzen, qualitaetWort, sliceText, statistikLesen, verfahrenVon, type DienstBericht,
 } from '../../../agent-host/src/druck3dLogik';
 
 const gut: DienstBericht = {
@@ -136,6 +136,14 @@ describe('OrcaSlicer', () => {
   it('Profil-URL am festen Commit, Leerzeichen kodiert', () => {
     expect(orcaProfilUrl('Prusa/machine/Prusa MK4 0.4 nozzle.json'))
       .toBe(`https://raw.githubusercontent.com/OrcaSlicer/OrcaSlicer/${ORCA.commit}/resources/profiles/Prusa/machine/Prusa%20MK4%200.4%20nozzle.json`);
+  });
+  it('Profilpfade: nur harmlose relative .json-Pfade', () => {
+    expect(profilPfadSicher('Prusa.json')).toBe(true);
+    expect(profilPfadSicher('Prusa/machine/Prusa MK4 0.4 nozzle.json')).toBe(true);
+    expect(profilPfadSicher('BBL/process/0.20mm Standard @BBL X1C.json')).toBe(true);
+    expect(profilPfadSicher('Wanhao France.json')).toBe(true);
+    for (const b of ['../x.json', 'Prusa/../../etc.json', '/etc/passwd.json', 'a\\b.json', 'C:/x.json', 'Prusa/./a.json', 'Prusa//a.json', 'Prusa/a.txt', '', 'a\0.json'])
+      expect(profilPfadSicher(b), b).toBe(false);
   });
   it('Hersteller aus .opc/.json, ohne Bibliothek/blacklist', () => {
     expect(herstellerAusDateien(['Prusa.opc', 'BBL.opc', 'Prusa', 'OrcaFilamentLibrary.opc', 'blacklist.json', 'Voron.json', 'x.png'])).toEqual(['BBL', 'Prusa', 'Voron']);

@@ -194,6 +194,15 @@ export function orcaPaket(plattform: string): { datei: string; sha256: string; m
   return null;
 }
 /** Profile (JSON) aus dem Quelltext desselben Commits – die Programm-Pakete enthalten sie seit 2.5 nur als Binär-Cache (.opc). */
+/**
+ * Profilpfad (Hersteller aus UI/Werkzeug, sub_path aus einem geladenen Manifest) nur als harmloser relativer Pfad:
+ * Segmente aus Buchstaben/Ziffern/Leerzeichen/._@+()-, kein „.“/„..“, kein \, kein absoluter Pfad, Endung .json.
+ */
+export function profilPfadSicher(pfad: string): boolean {
+  if (typeof pfad !== 'string' || !pfad || pfad.length > 300 || !/\.json$/i.test(pfad) || /[\\:\0]/.test(pfad) || pfad.startsWith('/')) return false;
+  return pfad.split('/').every((t) => t !== '' && t !== '.' && t !== '..' && /^[\p{L}\p{N} ._@+()&,'-]+$/u.test(t));
+}
+
 export const orcaProfilUrl = (pfad: string) => `https://raw.githubusercontent.com/OrcaSlicer/OrcaSlicer/${ORCA.commit}/resources/profiles/${pfad.split('/').map(encodeURIComponent).join('/')}`;
 
 /** Hersteller aus den installierten Profil-Dateien (Vendor.opc oder Vendor.json in resources/profiles). */

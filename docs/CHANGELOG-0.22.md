@@ -30,7 +30,7 @@ Es sendet **nie** an einen Drucker; am Ende stehen Dateien (3MF, STL, G-Code, `.
 - Protokoll: `druckStand`, `druckEinrichten`, `druckVorbereiten`, `druckProfile`, `druckSlicen`.
 
 ### Geprüft (Mac, 23.11.2026)
-- Typprüfung des Backends grün; vitest 782/782 grün (neu: `druck3d.test.ts`, `cad.test.ts`). Die UI-Typprüfung meldet einen Fehler in `gpuPlaner.test.ts` (Datei der GPU-Planer-Arbeit, hier nicht geändert).
+- Typprüfung des Backends grün; vitest 783/783 grün (neu: `druck3d.test.ts`, `cad.test.ts`). Die UI-Typprüfung meldet einen Fehler in `gpuPlaner.test.ts` (Datei der GPU-Planer-Arbeit, hier nicht geändert).
 - Python-Dienst mit Beispielnetzen: Kugel als GLB in Metern mit Loch + loser Insel → repariert, 50 mm, dicht; Becher mit 0,6-mm-Wand → als zu dünn erkannt; T-Teil → flach gelegt, 0 % Überhang; Kugel Ø 50 ausgehöhlt (65 → 10 cm³); Box 80 × 40 × 25 / Wand 2 exakt vermessen.
 - Profilauflösung gegen die echten OrcaSlicer-2.5.1-Profile (Prusa MK4, Bambu P1S, Creality Ender-3 V3).
 

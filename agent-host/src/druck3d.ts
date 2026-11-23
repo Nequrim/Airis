@@ -18,7 +18,7 @@ import { ordner3D } from './trellis2Logik.js';
 import {
   DRUCK_PAKETE, DRUCK_PYTHON, MODELL_ENDUNGEN, ORCA, bewerten, berichtText, dienstAuftrag, dienstZeile, druckName, druckerWaehlen,
   eintragFinden, gcodeLesen, herstellerAusDateien, herstellerIndex, materialAus, orcaArgumente, orcaFehler, orcaPaket, orcaProfilUrl,
-  profilPasst, profilReihenfolge, profilVerschmelzen, qualitaetWort, sliceText, statistikLesen,
+  profilPasst, profilPfadSicher, profilReihenfolge, profilVerschmelzen, qualitaetWort, sliceText, statistikLesen,
   type DienstBericht, type DruckBericht, type DruckProfile, type DruckStand, type DruckWunsch, type HerstellerIndex, type Material, type SliceErgebnis,
 } from './druck3dLogik.js';
 
@@ -195,7 +195,9 @@ export function orcaInstallieren(): Promise<void> {
 // --- Profile: Manifeste und Einzeldateien vom festen Commit, zwischengespeichert ---
 
 async function profilDatei(pfad: string): Promise<string> {
-  const lokal = join(PROFIL_CACHE, ...pfad.split('/'));
+  if (!profilPfadSicher(pfad)) throw new Error(`Ungültiger Profilpfad: ${pfad.slice(0, 120)}`);
+  const lokal = resolve(PROFIL_CACHE, ...pfad.split('/'));
+  if (!lokal.startsWith(resolve(PROFIL_CACHE) + sep)) throw new Error('Profilpfad außerhalb des Zwischenspeichers.');
   if (existsSync(lokal)) return readFileSync(lokal, 'utf8');
   const r = await fetch(orcaProfilUrl(pfad), { headers: { 'user-agent': 'AIRIS' }, signal: AbortSignal.timeout(30_000) });
   if (!r.ok) throw new Error(`Profil nicht ladbar (${r.status}): ${pfad}`);
