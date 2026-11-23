@@ -20,11 +20,16 @@ describe('GPU-Planer', () => {
     const k = karten(3); k[0].belegt = true;
     expect(verteile([auf('a'), auf('b'), auf('c')], k, 16000).map((x) => x.karte).sort()).toEqual([1, 2]);
     expect(parallelMoeglich(BEDARF['3d'], karten(5), 24000)).toBe(5);
+    // Pop-PC neu: 6× RX 580, 32 GB RAM (~28 GB frei) → alle 6 Karten gleichzeitig
+    expect(parallelMoeglich(BEDARF['3d'], karten(6), 28000)).toBe(6);
+    // derselbe PC mit nur 8 GB RAM (~5 GB frei) → RAM begrenzt
+    expect(parallelMoeglich(BEDARF['3d'], karten(6), 5000)).toBe(1);
   });
-  it('zu wenig Grafikspeicher → wartet; Varianten 2–4', () => {
+  it('zu wenig Grafikspeicher → wartet; Varianten 2–8', () => {
     expect(verteile([auf('a')], karten(2, 4000), 16000)).toEqual([]);
     expect(variantenZahl(1)).toBe(2);
-    expect(variantenZahl(5)).toBe(4);
+    expect(variantenZahl(6)).toBe(6);  // 6 Karten → 6 Varianten gleichzeitig
+    expect(variantenZahl(12)).toBe(8);
   });
 });
 

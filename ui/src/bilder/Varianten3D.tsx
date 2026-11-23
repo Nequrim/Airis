@@ -31,7 +31,7 @@ export function Varianten3D({ zeige }: { zeige: (datei: string) => void }) {
       {st.karten && st.laeuft && st.phase === '3d' && <div className="klein">Karten: {Object.entries(st.karten).map(([v, k]) => `${v} → GPU ${k}`).join(' · ')}</div>}
       {st.fehler && <div className="text-err text-sm">⚠ {st.fehler}</div>}
       {runde && (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3">
           {runde.varianten.map((v, i) => (
             <div key={v.id} className={`rounded-lg border p-2 space-y-1.5 text-xs ${runde.wahl === v.id ? 'border-accent' : 'border-line'}`}>
               <button className="block w-full" title="Drehbar ansehen" onClick={() => zeige(v.datei)}>
