@@ -215,7 +215,10 @@ export function llmWinEinstellung(llamaOrdner: string, modelle: string): Record<
     llamaServer: `${llamaOrdner}\\llama-server.exe`, modelle, host: '127.0.0.1', port: 11434,
     kvTyp: 'q8_0', parallel: 1, maxGeladen: 2, karten: '', keepAlive: 1800,
     cacheRamMiB: 2048, fitZielMiB: 512, flashAttention: 'on', standardKontext: 8192, einpassen: true,
-    instanzenAuto: false, zusatz: ['--cache-reuse', '256'],
+    // gemessen 25.11.2026 auf RTX 4070 Ti (PCIe x8), Qwen3-Coder-30B: Blöcke 4096 → Einlesen 1789 statt 138 t/s
+    // (ausgelagerte Experten müssen je Block nur einmal über PCIe); 64k statt 131k Kontext → mehr Experten auf der GPU,
+    // Schreiben 24,5 statt 19,5 t/s bei langem Kontext. Ollama zum Vergleich: 511 / 10,6 t/s.
+    instanzenAuto: false, instanzKontext: 65536, zusatz: ['--cache-reuse', '256', '-ub', '4096', '-b', '4096'],
   };
 }
 export const llmEinstellungText = (e: Record<string, unknown>) => `${JSON.stringify(e, null, 1)}\n`;

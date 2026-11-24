@@ -57,10 +57,11 @@ describe('Vulkan-Index und Kontext je Instanz', () => {
     const m = vulkanIndizes(['0000:08:00.0', '0000:01:00.0', '0000:04:00.0'], 1);
     expect([...m.entries()]).toEqual([['0000:01:00.0', 1], ['0000:04:00.0', 2], ['0000:08:00.0', 3]]);
   });
-  it('instanzKontext begrenzt nur bei Instanzen nach Bedarf', () => {
+  it('instanzKontext begrenzt den Kontext je Prozess (Pop-Instanzen und Windows)', () => {
     const def = { parameter: { num_ctx: 98304 } } as never;
     expect(kontextFuer(def, bereinigeEinstellung({ instanzenAuto: true, instanzKontext: 65536 }))).toBe(65536);
-    expect(kontextFuer(def, bereinigeEinstellung({ instanzenAuto: false, instanzKontext: 65536 }))).toBe(98304);
+    expect(kontextFuer(def, bereinigeEinstellung({ instanzenAuto: false, instanzKontext: 65536 }))).toBe(65536);
+    expect(kontextFuer(def, bereinigeEinstellung({}))).toBe(98304);
     expect(bereinigeEinstellung({}).instanzenAuto).toBe(false);
   });
 });

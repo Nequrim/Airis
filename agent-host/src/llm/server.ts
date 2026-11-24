@@ -23,7 +23,7 @@ const VERSION = '0.40.16';   // Ollama-Version, die Clients erwarten (BauBot/Zen
 const arg = (n: string) => { const i = process.argv.indexOf(`--${n}`); return i > 0 ? process.argv[i + 1] : undefined; };
 const datei = arg('einstellungen') ?? process.env.AIRIS_LLM_EINSTELLUNGEN ?? '/etc/airis-llm/einstellungen.json';
 let roh: Record<string, unknown> = {};
-try { roh = JSON.parse(readFileSync(datei, 'utf8')); } catch { /* Standard */ }
+try { roh = JSON.parse(readFileSync(datei, 'utf8').replace(/^\uFEFF/, '')); } catch { /* Standard */ }   // BOM (Windows-Editoren, PowerShell 5) entfernen
 const e: DienstEinstellung = bereinigeEinstellung({
   ...roh,
   ...(process.env.OLLAMA_MODELS ? { modelle: process.env.OLLAMA_MODELS } : {}),
@@ -251,7 +251,7 @@ function show(name: string) {
   const kv = kvVon(def.gewichte);
   const m = ablage.manifest(name)!;
   return {
-    license: def.lizenz ?? '', modelfile: modelfileText(name, def, blob), parameters: parameterText(e.instanzenAuto && e.instanzKontext > 0 && Number(def.parameter.num_ctx) > e.instanzKontext ? { ...def.parameter, num_ctx: e.instanzKontext } : def.parameter),
+    license: def.lizenz ?? '', modelfile: modelfileText(name, def, blob), parameters: parameterText(e.instanzKontext > 0 && Number(def.parameter.num_ctx) > e.instanzKontext ? { ...def.parameter, num_ctx: e.instanzKontext } : def.parameter),
     template: def.vorlage ?? String(kv['tokenizer.chat_template'] ?? ''), ...(def.system ? { system: def.system } : {}),
     details: details(kv, ablage.config(m.m), def), model_info: modellInfo(kv), capabilities: faehigkeiten(kv, def),
     ...(def.nachrichten.length ? { messages: def.nachrichten } : {}), modified_at: m.zeit.toISOString(),

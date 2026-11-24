@@ -22,7 +22,8 @@ describe('Einstellungen', () => {
   it('Windows: einpassen statt -ngl 999, Modelle aus .ollama', () => {
     const w = llmWinEinstellung('C:\\Users\\a\\.airis\\werkzeuge\\llama.cpp\\b12681', 'C:\\Users\\a\\.ollama\\models');
     expect(w.llamaServer).toBe('C:\\Users\\a\\.airis\\werkzeuge\\llama.cpp\\b12681\\llama-server.exe');
-    expect(w).toMatchObject({ einpassen: true, instanzenAuto: false, port: 11434 });
+    expect(w).toMatchObject({ einpassen: true, instanzenAuto: false, port: 11434, instanzKontext: 65536 });
+    expect(w.zusatz).toEqual(expect.arrayContaining(['-ub', '4096', '-b', '4096']));
     const e = bereinigeEinstellung(w as never);
     const def = { gewichte: 'sha256:x', adapter: [], parameter: { num_gpu: 999 } } as never;
     const a = startArgumente({ def, kontext: 65536, parallel: 1, embedding: false }, e, 1234, (d) => d);

@@ -158,7 +158,7 @@ export interface DienstEinstellung {
   instanzenAuto: boolean;
   maxInstanzen: number;         // höchstens so viele Instanzen desselben Modells
   leerlaufS: number;            // Zusatz-Instanz nach so vielen Sekunden ohne Anfrage beenden
-  instanzKontext: number;       // höchster Kontext je Instanz (0 = wie das Modell) – kleiner = passt auf weniger Karten
+  instanzKontext: number;       // höchster Kontext je Prozess (0 = wie das Modell) – kleiner = passt auf weniger Karten / mehr Experten auf der GPU
   /** num_gpu des Modells (lc-*: 999 = alles auf die GPU) übergehen und llama.cpp einpassen lassen (-fit, MoE-Experten in den RAM) – Windows/12 GB */
   einpassen: boolean;
 }
@@ -210,7 +210,8 @@ export const prozessSchluessel = (w: ProzessWunsch) =>
 /** Kontext je Anfrage: Wunsch der Anfrage, sonst num_ctx des Modells, sonst Standard – nie unter 512. */
 export function kontextFuer(def: ModellDef, e: DienstEinstellung, wunsch?: number): number {
   const n = Number(wunsch) || Number(def.parameter.num_ctx) || e.standardKontext;
-  const grenze = e.instanzenAuto && e.instanzKontext > 0 ? e.instanzKontext : Infinity;
+  // höchster Kontext je Instanz (Pop-PC: Instanz auf 3 Karten; Windows: mehr Experten auf der 12-GB-Karte)
+  const grenze = e.instanzKontext > 0 ? e.instanzKontext : Infinity;
   return Math.max(512, Math.round(Math.min(n, grenze)));
 }
 

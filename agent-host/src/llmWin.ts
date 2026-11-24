@@ -18,8 +18,13 @@ export const LLM_WIN_EINSTELLUNG = join(DATA_DIR, 'airis-llm', 'einstellungen.js
 const LLM_SKRIPT = join(dirname(fileURLToPath(import.meta.url)), 'airis-llm.mjs');
 const STARTMENUE_AUTOSTART = join(process.env.APPDATA ?? '', 'Microsoft', 'Windows', 'Start Menu', 'Programs', 'Startup');
 
+/**
+ * Sind llama.cpp UND die CUDA-Laufzeit vollständig da? (llama-server.exe aus dem einen Paket, cudart/cublas aus dem
+ * zweiten – gemessen 25.11.2026: Ein Update brach den Download nach dem ersten Paket ab; ohne cublas läuft llama.cpp nicht auf der GPU.)
+ */
+export const llmWinVollstaendig = () => ['llama-server.exe', 'ggml-cuda.dll', 'cudart64_12.dll', 'cublas64_12.dll'].every((d) => existsSync(join(LLM_WIN_ORDNER, d)));
 /** Ist AIRIS-LLM unter Windows eingerichtet (dann ersetzt es Ollama)? */
-export const llmWinAktiv = () => WIN && existsSync(LLM_WIN_EINSTELLUNG) && existsSync(join(LLM_WIN_ORDNER, 'llama-server.exe'));
+export const llmWinAktiv = () => WIN && existsSync(LLM_WIN_EINSTELLUNG) && llmWinVollstaendig();
 /** Ist AIRIS-LLM in dieser App enthalten (nur die installierte App bündelt airis-llm.mjs)? */
 export const llmWinMoeglich = () => WIN && existsSync(LLM_SKRIPT);
 
@@ -87,7 +92,7 @@ export function llmWinStoppen() { beendet = true; try { kind?.kill(); } catch { 
  */
 export async function llmWinEinrichten(text: (t: string) => void): Promise<void> {
   if (!existsSync(LLM_SKRIPT)) throw new Error('AIRIS-LLM ist in dieser Version nicht enthalten (nur in der installierten App).');
-  if (!existsSync(join(LLM_WIN_ORDNER, 'llama-server.exe'))) {
+  if (!llmWinVollstaendig()) {
     const tmp = join(DATA_DIR, 'downloads');
     mkdirSync(tmp, { recursive: true });
     for (const d of LLAMA_CPP_WIN.dateien) {
@@ -99,7 +104,7 @@ export async function llmWinEinrichten(text: (t: string) => void): Promise<void>
       await entpacken(ziel, LLM_WIN_ORDNER);
       rmSync(ziel, { force: true });
     }
-    if (!existsSync(join(LLM_WIN_ORDNER, 'llama-server.exe'))) throw new Error('llama-server.exe fehlt nach dem Entpacken.');
+    if (!llmWinVollstaendig()) throw new Error('llama.cpp oder die CUDA-Laufzeit ist nach dem Entpacken unvollständig.');
   }
   mkdirSync(dirname(LLM_WIN_EINSTELLUNG), { recursive: true });
   const { modellOrdner } = await import('./hardware.js');   // dynamisch: hardware.ts nutzt dieses Modul

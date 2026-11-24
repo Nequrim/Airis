@@ -4,6 +4,23 @@ Veröffentlicht am 24.11.2026 (Release v0.22.0, Windows-Setup + Linux .deb/AppIm
 Kurz: 3D-Varianten auf 6× RX 580 (trellis.cpp), Spiele-Engines per MCP mit Live-Ansicht (Unity, Roblox, Godot, Unreal),
 mehrere Agenten gleichzeitig (Instanzen nach Bedarf), schnellere lokale Agenten, **Windows: AIRIS-LLM (llama.cpp CUDA) statt Ollama**.
 
+## Windows gemessen und eingestellt (25.11.2026, RTX 4070 Ti, PCIe 4.0 x8, Ryzen 7 5800X, 32 GB)
+Qwen3-Coder-30B, Agent-Test mit 20.913 Tokens Prompt:
+
+| | Ollama 0.40.17 | llama.cpp b12681 (Standard 0.22.1) | **llama.cpp, Blöcke 4096 + 64k Kontext** |
+|---|---|---|---|
+| Einlesen | 511 t/s | 138 t/s | **1789 t/s** |
+| Schreiben kurz | 18,1 t/s | – | **27,1 t/s** |
+| Schreiben bei langem Kontext | 10,6 t/s | 16,1 t/s | **24,5 t/s** |
+| Gesamtzeit der Anfrage | 53 s | 193 s | **16 s** |
+
+- `llama-bench`: mit 26 Experten-Schichten im RAM und Blöcken 4096 erreicht llama.cpp 2258 t/s beim Einlesen und 35,9 t/s beim Schreiben. Ausgelagerte Experten müssen je Block nur einmal über PCIe, deshalb wirkt die Blockgröße so stark, zumal die Karte nur mit x8 läuft.
+- **Neuer Windows-Standard** (`llmWinEinstellung`): `-ub 4096 -b 4096`, `instanzKontext 65536`. Der Kontext je Prozess ist jetzt auch ohne Instanzen nach Bedarf begrenzbar.
+- **Behoben:**
+  - Die Einrichtung prüft jetzt auch die CUDA-Laufzeit (`cudart64_12.dll`, `cublas64_12.dll`). Ein Update mitten im Download hatte nur das erste Paket hinterlassen.
+  - AIRIS-LLM liest Einstellungen mit BOM. PowerShell 5 schreibt eins, und dann griffen still die Linux-Standardwerte.
+- **Erster Kaltstart dauerte > 10 min.** 17 GB kamen kalt von der Platte; vermutlich hat der Virenscanner jede Datei geprüft. Der zweite Start war nach 34 s bereit.
+
 ## 0.22.1 – Oberfläche nennt den echten Dienst (24.11.2026)
 - Läuft AIRIS-LLM, zeigt die Oberfläche **„llama.cpp“** statt „Ollama“ (Modellauswahl, Seitenleiste, Starthinweis, Hardware, KID) – unter Linux und Windows. Grund: AIRIS-LLM gibt sich nach außen als Ollama 0.40.16 aus (für BauBot/KID); das Backend fragt jetzt `/api/airis` und meldet `dienst` im Status.
 
