@@ -57,6 +57,11 @@ Der Pop-PC hat jetzt:
 - **Pop-PC läuft jetzt mit AIRIS-LLM statt Ollama:**
   - `ollama.service` ist gestoppt und abgeschaltet, als Rückfall aber installiert. `airis-llm.service` ist aktiv, `/opt/llama.cpp/current` zeigt auf b12668, b12590 bleibt als Rückfall.
   - Geprüft wurden: Chat mit Werkzeug-Aufruf (`/api/chat`), Code-Agent-Werkzeug-Aufruf (`/v1/messages`, `tool_use`), Embeddings (qwen3-embedding, 1024 Dim.) und Entladen (VRAM 4,6 GB → 7 MB je Karte, für 3D). BauBot läuft.
+  - **Firma-Probe 3 über AIRIS-LLM** (Python-Rechenmodul): Nach der Korrektur der System-Nachrichten lief sie durch Plan und Pakete. Beim Zeitlimit (1,5 h) waren 3/7 Pakete abgenommen. Das Ergebnis funktioniert trotzdem: `pytest` 6/6 grün, `python rechner.py 3 + 4` → 7.0, Division durch 0 → klare Fehlermeldung.
+  - **Pop-PC-System:**
+    - Der Speichertakt-Wächter ist jetzt ein Dienst (`gpu-speichertakt.service`, alle 2 s). Rechnet eine Karte, bekommt sie sofort den höchsten Speichertakt; nach 180 s Leerlauf geht sie zurück auf Automatik (≈ 15 W weniger je Karte).
+    - `system76-scheduler` nimmt `llama-server`, `trellis-cli`, `airis-llm` und `ollama` aus (`/etc/system76-scheduler/process-scheduler/airis.kdl`: nice 0 statt 12, Plattenzugriff best-effort statt idle).
+    - Alle PCIe-Root-Ports stehen im BIOS auf Gen1 (2,5 GT/s) → Laden ≈ 250 MB/s je Karte. Empfohlen ist Gen2 (PEG Port PCIEX16_1/2 und PCH PCIe Speed).
   - Zurück zu Ollama: `systemctl disable --now airis-llm && systemctl enable --now ollama`.
 - **Zeitlimits:** Die Firma-Probe in der Nacht scheiterte nicht am Kriechgang, sondern an zu kurzen Zeitlimits. Der erste Prompt (15,5k Tokens) braucht bei 14 Tokens/s ≈ 18 min, Claude Code brach nach 5–6 min ab und begann von vorn. Neu: `LOKALE_ZEITLIMITS` (`API_TIMEOUT_MS`, `CLAUDE_STREAM_FIRST_BYTE_TIMEOUT_MS` 60 min, Leerlauf 30 min). Danach: Plan in 29 min, Projekt 8/8 in 138 min.
 - **Sprachmodell-Wächter** (`modellWaechter*.ts`): Vor einer Sitzung mit frisch geladenem Modell gibt es einen Probelauf. Liegt das Tempo unter 3 Tokens/s, wird das Modell entladen und neu geladen. Bei Ollama trat der Kriechgang am 24.11. nicht auf, der Wächter dient zur Absicherung.
