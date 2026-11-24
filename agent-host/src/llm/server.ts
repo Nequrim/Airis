@@ -186,16 +186,36 @@ async function embed(res: ServerResponse, b: any, alt: boolean) {
 
 // ---------- Durchleitung Anthropic / OpenAI ----------
 
+/** Abstand der Lebenszeichen im Anthropic-Strom, solange llama-server den Prompt einliest */
+export const PING_MS = 15_000;
+
 async function durchleiten(req: IncomingMessage, res: ServerResponse, pfad: string, b: any, vorspann: (b: any, d: ModellDef) => any) {
-  const { p, def } = await bereit(anzeigeName(b.model));
-  await mitProzess(p, async () => {
-    const r = await postLokal(p.port, pfad, req.headers['anthropic-version'] ? { 'anthropic-version': String(req.headers['anthropic-version']) } : {}, JSON.stringify(vorspann(b, def)));
-    res.writeHead(r.status, { 'content-type': r.headers.get('content-type') ?? 'application/json' });
-    if (!r.body) return void res.end();
-    const leser = r.body.getReader();
-    for (;;) { const { value, done } = await leser.read(); if (done) break; res.write(value); }
-    res.end();
-  }, undefined, e);
+  // Anthropic-Strom: Kopfzeilen SOFORT senden und bis zur ersten Antwort alle 15 s ein „ping“-Ereignis (gehört zur
+  // Anthropic-Schnittstelle). Sonst bricht der Client (Claude Code/Bun, Node-fetch) nach 300 s ohne Byte ab –
+  // gemessen 24.11.2026: zwei parallele Firma-Pakete mit je ≈ 30k Tokens Prompt brauchten länger.
+  const sse = pfad === '/v1/messages' && b?.stream === true;
+  let ping: ReturnType<typeof setInterval> | undefined;
+  if (sse) {
+    res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache' });
+    ping = setInterval(() => res.write('event: ping\ndata: {"type": "ping"}\n\n'), PING_MS);
+  }
+  const sseFehler = (text: string) => { res.write(`event: error\ndata: ${JSON.stringify({ type: 'error', error: { type: 'api_error', message: text.slice(0, 800) } })}\n\n`); res.end(); };
+  try {
+    const { p, def } = await bereit(anzeigeName(b.model));
+    await mitProzess(p, async () => {
+      const r = await postLokal(p.port, pfad, req.headers['anthropic-version'] ? { 'anthropic-version': String(req.headers['anthropic-version']) } : {}, JSON.stringify(vorspann(b, def)));
+      clearInterval(ping);
+      if (sse) { if (r.status !== 200) return void sseFehler(`llama-server ${r.status}: ${await r.text()}`); }
+      else res.writeHead(r.status, { 'content-type': r.headers.get('content-type') ?? 'application/json' });
+      if (!r.body) return void res.end();
+      const leser = r.body.getReader();
+      for (;;) { const { value, done } = await leser.read(); if (done) break; res.write(value); }
+      res.end();
+    }, undefined, e);
+  } catch (x) {
+    if (!sse) throw x;
+    sseFehler(String((x as Error).message));
+  } finally { clearInterval(ping); }
 }
 
 // ---------- Liste / Status / Show ----------
