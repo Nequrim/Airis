@@ -193,7 +193,8 @@
    "werkzeuge": [
     "mcp__airis__blender_ausfuehren",
     "mcp__airis__blender_vorschau",
-    "mcp__airis__blender_export"
+    "mcp__airis__blender_export",
+    "mcp__airis__spiel_bereit"
    ],
    "stufeNoetig": 2
   },
@@ -210,7 +211,8 @@
    "werkzeuge": [
     "mcp__airis__blender_ausfuehren",
     "mcp__airis__blender_vorschau",
-    "mcp__airis__blender_export"
+    "mcp__airis__blender_export",
+    "mcp__airis__spiel_bereit"
    ]
   },
   {
@@ -500,7 +502,8 @@
    "werkzeuge": [
     "mcp__airis__blender_ausfuehren",
     "mcp__airis__blender_vorschau",
-    "mcp__airis__blender_export"
+    "mcp__airis__blender_export",
+    "mcp__airis__spiel_bereit"
    ]
   },
   {

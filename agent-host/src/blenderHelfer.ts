@@ -528,6 +528,389 @@ def pruefen():
         print(f"{o.name}: {tris} Dreiecke{', ' + str(offen) + ' offene Kanten' if offen else ''}")
     print('GESAMT Dreiecke:', gesamt, '| Abmessungen (m):', abmessungen())
     return gesamt
+# ---- Spiele-Pipeline: dezimieren, UV, backen, LOD, Kollisionsnetz, Skelett ----
+def dreiecke(obj):
+    """Anzahl Dreiecke eines Netzes."""
+    return sum(len(p.vertices) - 2 for p in obj.data.polygons)
+
+def _link_wie(neu, vorlage):
+    for c in (vorlage.users_collection or [bpy.context.scene.collection]): c.objects.link(neu)
+    return neu
+
+def _modifikatoren_backen(obj):
+    """Wendet alle Modifikatoren an, ohne Kontext-Operator (sicher ohne Fenster)."""
+    dg = bpy.context.evaluated_depsgraph_get()
+    neu = bpy.data.meshes.new_from_object(obj.evaluated_get(dg), preserve_all_data_layers=True, depsgraph=dg)
+    alt = obj.data; name = alt.name
+    for m in list(obj.modifiers): obj.modifiers.remove(m)
+    obj.data = neu
+    if alt.users == 0: bpy.data.meshes.remove(alt)
+    neu.name = name
+    return obj
+
+def _naht_gruppe(obj):
+    """Vertexgruppe 'AIRIS_Naehte' mit allen Punkten an UV-Nähten und offenen Rändern."""
+    bm = bmesh.new(); bm.from_mesh(obj.data); uv = bm.loops.layers.uv.active
+    if uv is None:
+        bm.free(); return None
+    naht = set()
+    for e in bm.edges:
+        if len(e.link_loops) != 2:
+            naht.update(v.index for v in e.verts); continue
+        seiten = []
+        for l in e.link_loops:
+            seiten.append({l.vert.index: l[uv].uv.copy(), l.link_loop_next.vert.index: l.link_loop_next[uv].uv.copy()})
+        a, b = seiten
+        if any(k not in b or (a[k] - b[k]).length > 1e-5 for k in a):
+            naht.update(v.index for v in e.verts)
+    bm.free()
+    g = obj.vertex_groups.get('AIRIS_Naehte') or obj.vertex_groups.new(name='AIRIS_Naehte')
+    if naht: g.add(list(naht), 1.0, 'REPLACE')
+    return g
+
+def dezimieren(obj, ziel_dreiecke, naehte_schuetzen=True):
+    """Reduziert ein Netz auf ~ziel_dreiecke (Decimate/Collapse, trianguliert). naehte_schuetzen: UV-Nähte und Ränder
+    werden kaum angetastet (Vertexgruppe, invertiert = Gewicht 0 = teuer zu kollabieren). Wendet ALLE Modifikatoren an."""
+    n = dreiecke(obj)
+    if n <= ziel_dreiecke: return obj
+    mod = obj.modifiers.new('AIRIS_Dezimieren', 'DECIMATE')
+    mod.decimate_type = 'COLLAPSE'; mod.use_collapse_triangulate = True
+    mod.ratio = max(0.0002, min(1.0, ziel_dreiecke / n))
+    g = _naht_gruppe(obj) if naehte_schuetzen and obj.data.uv_layers else None
+    if g:
+        mod.vertex_group = g.name; mod.invert_vertex_group = True; mod.vertex_group_factor = 4.0
+    _modifikatoren_backen(obj)
+    g = obj.vertex_groups.get('AIRIS_Naehte')
+    if g: obj.vertex_groups.remove(g)
+    return obj
+
+def quadriflow(obj, ziel_dreiecke):
+    """Saubere Quads für harte Oberflächen (QuadriFlow). Braucht ein geschlossenes Netz; gibt False zurück, wenn es nicht
+    klappt – dann dezimieren() nehmen. UVs gehen verloren (danach smart_uv + backen)."""
+    bm = bmesh.new(); bm.from_mesh(obj.data)
+    offen = any(not e.is_manifold for e in bm.edges); bm.free()
+    if offen:
+        print('QuadriFlow: Netz ist nicht geschlossen'); return False
+    _aktiv(obj)
+    vorher = len(obj.data.polygons)
+    try:
+        bpy.ops.object.quadriflow_remesh(target_faces=max(50, int(ziel_dreiecke / 2)), use_preserve_sharp=True, use_preserve_boundary=True, use_mesh_symmetry=False, seed=0)
+    except Exception as e:
+        print('QuadriFlow fehlgeschlagen:', e); return False
+    nachher = dreiecke(obj)
+    if len(obj.data.polygons) == vorher or nachher < ziel_dreiecke * 0.3 or nachher > ziel_dreiecke * 2:
+        print('QuadriFlow: Ergebnis unbrauchbar (', nachher, 'Dreiecke)'); return False
+    return True
+
+def smart_uv(obj, rand=0.004):
+    """Neue UVs (Smart UV Project) statt der alten – vorher alte UV-Layer löschen."""
+    while obj.data.uv_layers: obj.data.uv_layers.remove(obj.data.uv_layers[0])
+    obj.data.uv_layers.new(name='UVMap')
+    _aktiv(obj)
+    bpy.ops.object.mode_set(mode='EDIT'); bpy.ops.mesh.select_all(action='SELECT')
+    bpy.ops.uv.smart_project(angle_limit=math.radians(66), island_margin=rand)
+    bpy.ops.object.mode_set(mode='OBJECT')
+    return obj
+
+def _ausgang(nt):
+    aus = [n for n in nt.nodes if n.type == 'OUTPUT_MATERIAL']
+    return next((n for n in aus if n.is_active_output), aus[0] if aus else None)
+
+def _emit_umleiten(obj, eingang):
+    """Emit-Trick: Materialausgang zeigt den Eingang (Base Color/Roughness/Metallic) als Emission → EMIT backen."""
+    gemerkt = []
+    for slot in obj.material_slots:
+        m = slot.material
+        if not m or not m.node_tree: continue
+        nt = m.node_tree; aus = _ausgang(nt)
+        if not aus: continue
+        alt = aus.inputs['Surface'].links[0].from_socket if aus.inputs['Surface'].links else None
+        bsdf = next((n for n in nt.nodes if n.type == 'BSDF_PRINCIPLED'), None)
+        em = nt.nodes.new('ShaderNodeEmission'); em.inputs['Strength'].default_value = 1.0
+        if bsdf and eingang in bsdf.inputs:
+            s = bsdf.inputs[eingang]
+            if s.links: nt.links.new(s.links[0].from_socket, em.inputs['Color'])
+            else:
+                v = s.default_value
+                em.inputs['Color'].default_value = (v[0], v[1], v[2], 1) if hasattr(v, '__len__') else (v, v, v, 1)
+        elif eingang == 'Base Color':
+            c = m.diffuse_color; em.inputs['Color'].default_value = (c[0], c[1], c[2], 1)
+        else:
+            w = 0.5 if eingang == 'Roughness' else 0.0; em.inputs['Color'].default_value = (w, w, w, 1)
+        nt.links.new(em.outputs['Emission'], aus.inputs['Surface'])
+        gemerkt.append((nt, aus, alt, em))
+    return gemerkt
+
+def _emit_zurueck(gemerkt):
+    for nt, aus, alt, em in gemerkt:
+        nt.nodes.remove(em)
+        if alt: nt.links.new(alt, aus.inputs['Surface'])
+
+def hat_pbr(obj):
+    """True, wenn ein Material Rauheit/Metall aus einer Textur bekommt oder Metall nutzt."""
+    for slot in obj.material_slots:
+        m = slot.material
+        if not m or not m.node_tree: continue
+        for n in m.node_tree.nodes:
+            if n.type == 'BSDF_PRINCIPLED':
+                if n.inputs['Roughness'].links or n.inputs['Metallic'].links or n.inputs['Metallic'].default_value > 0.01: return True
+    return False
+
+def _gltf_ao_gruppe():
+    """Knotengruppe 'glTF Material Output' mit Eingang Occlusion – so exportiert der glTF-Exporter die AO-Textur."""
+    ng = bpy.data.node_groups.get('glTF Material Output')
+    if ng: return ng
+    ng = bpy.data.node_groups.new('glTF Material Output', 'ShaderNodeTree')
+    try:
+        ng.interface.new_socket('Occlusion', in_out='INPUT', socket_type='NodeSocketFloat')
+        ng.interface.new_socket('Thickness', in_out='INPUT', socket_type='NodeSocketFloat')
+    except Exception:
+        ng.inputs.new('NodeSocketFloat', 'Occlusion')
+    return ng
+
+BACK_ARTEN = ('normal', 'ao', 'farbe', 'rauheit', 'metall')
+
+def backen(hoch, tief, arten=('normal', 'ao', 'farbe'), groesse=1024, ordner='.', name=None, ao_samples=16, ao_in_farbe=False, geraet='CPU', fortschritt=None):
+    """Backt Details vom High-Poly (hoch) auf das Low-Poly (tief, braucht UVs) in Cycles: normal (Tangent), ao,
+    farbe/rauheit/metall (Emit-Trick). Speichert <name>_<art>.png in ordner und gibt tief ein neues PBR-Material.
+    ao_in_farbe: AO in die Grundfarbe einrechnen (Roblox). Gibt {art: pfad} zurück."""
+    import numpy as np
+    sc = bpy.context.scene; name = name or tief.name
+    sc.render.engine = 'CYCLES'
+    if geraet == 'CPU' and _airis_render_gpu in bpy.app.handlers.render_pre: bpy.app.handlers.render_pre.remove(_airis_render_gpu)
+    try: sc.cycles.device = geraet
+    except Exception: pass
+    try: sc.cycles.use_denoising = False
+    except Exception: pass
+    os.makedirs(ordner, exist_ok=True)
+    pts = [hoch.matrix_world @ Vector(c) for c in hoch.bound_box]
+    diag = (Vector((max(p.x for p in pts), max(p.y for p in pts), max(p.z for p in pts))) - Vector((min(p.x for p in pts), min(p.y for p in pts), min(p.z for p in pts)))).length or 1.0
+    rand = max(4, groesse // 128)
+    m = bpy.data.materials.new(f'M_{name}'); m.use_nodes = True; nt = m.node_tree
+    bsdf = nt.nodes.get('Principled BSDF') or nt.nodes.new('ShaderNodeBsdfPrincipled')
+    tief.data.materials.clear(); tief.data.materials.append(m)
+    for p in tief.data.polygons: p.material_index = 0
+    for o in bpy.context.selected_objects: o.select_set(False)
+    hoch.select_set(True); tief.select_set(True); bpy.context.view_layer.objects.active = tief
+    bilder, knoten = {}, {}
+    arten = [a for a in BACK_ARTEN if a in arten]
+    for i, art in enumerate(arten):
+        if fortschritt: fortschritt(i / max(1, len(arten)), art)
+        img = bpy.data.images.new(f'{name}_{art}', groesse, groesse, alpha=False)
+        if art != 'farbe':
+            try: img.colorspace_settings.name = 'Non-Color'
+            except Exception: pass
+        tex = nt.nodes.new('ShaderNodeTexImage'); tex.image = img; nt.nodes.active = tex
+        tex.location = (-700, 300 - 280 * i)
+        gemeinsam = dict(use_selected_to_active=True, cage_extrusion=diag * 0.01, max_ray_distance=diag * 0.04, margin=rand, use_clear=True)
+        gemerkt = []
+        try:
+            if art == 'normal':
+                sc.cycles.samples = 1
+                bpy.ops.object.bake(type='NORMAL', normal_space='TANGENT', **gemeinsam)
+            elif art == 'ao':
+                sc.cycles.samples = ao_samples
+                bpy.ops.object.bake(type='AO', **gemeinsam)
+            else:
+                sc.cycles.samples = 1
+                gemerkt = _emit_umleiten(hoch, {'farbe': 'Base Color', 'rauheit': 'Roughness', 'metall': 'Metallic'}[art])
+                bpy.ops.object.bake(type='EMIT', **gemeinsam)
+        finally:
+            _emit_zurueck(gemerkt)
+        bilder[art] = img; knoten[art] = tex
+    if ao_in_farbe and 'ao' in bilder and 'farbe' in bilder:
+        f = np.empty(groesse * groesse * 4, dtype=np.float32); a = np.empty_like(f)
+        bilder['farbe'].pixels.foreach_get(f); bilder['ao'].pixels.foreach_get(a)
+        f = f.reshape(-1, 4); a = a.reshape(-1, 4)
+        f[:, :3] *= (0.35 + 0.65 * a[:, :1])   # nicht ganz schwarz werden lassen
+        bilder['farbe'].pixels.foreach_set(f.ravel())
+    pfade = {}
+    for art, img in bilder.items():
+        pfad = os.path.abspath(os.path.join(ordner, f'{name}_{art}.png'))
+        img.filepath_raw = pfad; img.file_format = 'PNG'; img.save(); pfade[art] = pfad
+    L = nt.links
+    if 'farbe' in knoten: L.new(knoten['farbe'].outputs['Color'], bsdf.inputs['Base Color'])
+    if 'rauheit' in knoten: L.new(knoten['rauheit'].outputs['Color'], bsdf.inputs['Roughness'])
+    if 'metall' in knoten: L.new(knoten['metall'].outputs['Color'], bsdf.inputs['Metallic'])
+    if 'normal' in knoten:
+        nm = nt.nodes.new('ShaderNodeNormalMap'); nm.location = (-300, -200)
+        L.new(knoten['normal'].outputs['Color'], nm.inputs['Color']); L.new(nm.outputs['Normal'], bsdf.inputs['Normal'])
+    if 'ao' in knoten and not ao_in_farbe:
+        g = nt.nodes.new('ShaderNodeGroup'); g.node_tree = _gltf_ao_gruppe(); g.location = (0, -500)
+        sep = nt.nodes.new('ShaderNodeSeparateColor'); sep.location = (-300, -500)
+        L.new(knoten['ao'].outputs['Color'], sep.inputs['Color']); L.new(sep.outputs[0], g.inputs['Occlusion'])
+    if fortschritt: fortschritt(1.0, 'fertig')
+    return pfade
+
+def lod_kette(obj, verhaeltnisse=(0.5, 0.25), namen=None):
+    """LOD-Kopien (LOD1, LOD2 …) mit weniger Dreiecken; Material und UVs bleiben, Nähte geschützt."""
+    n = dreiecke(obj); lods = []
+    for i, r in enumerate(verhaeltnisse, 1):
+        k = _link_wie(obj.copy(), obj); k.data = obj.data.copy()
+        k.name = namen[i - 1] if namen and i - 1 < len(namen) else f'{obj.name}_LOD{i}'
+        dezimieren(k, max(12, int(n * r)), naehte_schuetzen=True)
+        lods.append(k)
+    return lods
+
+def _huelle_bm(punkte):
+    bm = bmesh.new()
+    for p in punkte: bm.verts.new(p)
+    res = bmesh.ops.convex_hull(bm, input=bm.verts[:], use_existing_faces=False)
+    weg = [g for g in res.get('geom_interior', []) + res.get('geom_unused', []) if isinstance(g, bmesh.types.BMVert)]
+    if weg: bmesh.ops.delete(bm, geom=weg, context='VERTS')
+    bmesh.ops.triangulate(bm, faces=bm.faces[:])
+    return bm
+
+def kollisionsnetz(obj, art='huelle', max_dreiecke=250, name=None):
+    """Einfaches Kollisionsnetz ohne Material: 'huelle' = konvexe Hülle (≤ max_dreiecke), 'vereinfacht' = stark
+    dezimierte Kopie (für statische Objekte). Gibt das neue Objekt zurück."""
+    name = name or f'{obj.name}_Kollision'
+    if art == 'vereinfacht':
+        k = _link_wie(obj.copy(), obj); k.data = obj.data.copy(); k.name = name
+        for m in list(k.modifiers): k.modifiers.remove(m)
+        k.data.materials.clear(); dezimieren(k, max_dreiecke, naehte_schuetzen=False)
+        k.parent = None
+        return k
+    punkte = [obj.matrix_world @ v.co for v in obj.data.vertices]
+    bm = None
+    for _ in range(4):
+        if bm: bm.free()
+        try: bm = _huelle_bm(punkte)
+        except Exception as e:
+            print('Hülle fehlgeschlagen, nehme Kasten:', e); bm = None; break
+        if len(bm.faces) <= max_dreiecke: break
+        me = bpy.data.meshes.new('_tmp'); bm.to_mesh(me)
+        tmp = bpy.data.objects.new('_tmp', me); bpy.context.scene.collection.objects.link(tmp)
+        dezimieren(tmp, int(max_dreiecke * 0.8), naehte_schuetzen=False)
+        punkte = [v.co.copy() for v in tmp.data.vertices]
+        td = tmp.data; bpy.data.objects.remove(tmp)
+        if td.users == 0: bpy.data.meshes.remove(td)
+    me = bpy.data.meshes.new(name)
+    if bm:
+        bm.to_mesh(me); bm.free()
+    else:
+        mn = Vector((min(p.x for p in punkte), min(p.y for p in punkte), min(p.z for p in punkte)))
+        mx = Vector((max(p.x for p in punkte), max(p.y for p in punkte), max(p.z for p in punkte)))
+        vs = [(x, y, z) for x in (mn.x, mx.x) for y in (mn.y, mx.y) for z in (mn.z, mx.z)]
+        me.from_pydata(vs, [], [(0, 1, 3, 2), (4, 6, 7, 5), (0, 4, 5, 1), (2, 3, 7, 6), (0, 2, 6, 4), (1, 5, 7, 3)])
+    k = bpy.data.objects.new(name, me); _link_wie(k, obj)
+    return k
+
+def humanoid_masse(obj):
+    """Misst eine stehende Figur (Füße auf z=0, Blick nach -Y): Höhe H, halbe Armspanne A, Bein-Abstand B,
+    Schulterhöhe S, Mitte in der Tiefe y, Beinlücke (mitte/seite)."""
+    vs = [obj.matrix_world @ v.co for v in obj.data.vertices]
+    if not vs: return None
+    H = max(v.z for v in vs) - min(v.z for v in vs)
+    breite = max(v.x for v in vs) - min(v.x for v in vs); tiefe = max(v.y for v in vs) - min(v.y for v in vs)
+    m = {'H': H, 'A': 0.45 * H, 'B': 0.06 * H, 'S': 0.82 * H, 'y': 0.0, 'breite': breite, 'tiefe': tiefe}
+    arme = [v for v in vs if 0.5 * H < v.z < 0.85 * H]
+    if arme:
+        A = max(abs(v.x) for v in arme); m['A'] = A
+        if A > 0.3 * H:
+            zs = sorted(v.z for v in arme if abs(v.x) > 0.6 * A)
+            if zs: m['S'] = min(0.9 * H, max(0.7 * H, zs[len(zs) // 2]))
+    beine = [v for v in vs if 0.08 * H < v.z < 0.3 * H]
+    if beine:
+        xs = sorted(abs(v.x) for v in beine if abs(v.x) > 0.01 * H)
+        if xs: m['B'] = min(0.15 * H, max(0.03 * H, xs[len(xs) // 2]))
+        mitte = sum(1 for v in beine if abs(v.x) < 0.02 * H)
+        seite = max(sum(1 for v in beine if abs(v.x - s * m['B']) < 0.02 * H) for s in (1, -1))
+        m['mitte'] = mitte; m['seite'] = seite
+    rumpf = sorted(v.y for v in vs if abs(v.x) < 0.1 * H and 0.45 * H < v.z < 0.75 * H)
+    if rumpf: m['y'] = rumpf[len(rumpf) // 2]
+    return m
+
+def skelett_bauen(name, knochen):
+    """Armature aus [{'name','eltern','kopf':(x,y,z),'ende':(x,y,z),'verformt':bool}] (Eltern vor Kindern)."""
+    arm = bpy.data.armatures.new(name); sk = bpy.data.objects.new(name, arm)
+    bpy.context.scene.collection.objects.link(sk)
+    _aktiv(sk); bpy.ops.object.mode_set(mode='EDIT')
+    eb = arm.edit_bones
+    for k in knochen:
+        b = eb.new(k['name']); b.head = Vector(k['kopf']); b.tail = Vector(k['ende'])
+        if (b.tail - b.head).length < 1e-4: b.tail = b.head + Vector((0, 0, 0.02))
+        b.use_deform = k.get('verformt', True)
+        if k.get('eltern'): b.parent = eb[k['eltern']]; b.use_connect = False
+    bpy.ops.object.mode_set(mode='OBJECT')
+    return sk
+
+def _ohne_gewicht(obj):
+    return sum(1 for v in obj.data.vertices if sum(g.weight for g in v.groups) < 1e-3)
+
+def _seg_abstand(p, a, b):
+    ab = b - a; t = 0.0 if ab.length_squared < 1e-12 else max(0.0, min(1.0, (p - a).dot(ab) / ab.length_squared))
+    return (p - (a + ab * t)).length
+
+def gewichte_bereiche(obj, sk, weich=0.03):
+    """Rückfall, wenn Bone-Heat scheitert (offene/vielteilige KI-Netze): je Punkt die 3 nächsten Knochen der eigenen
+    Körperseite (Mitte immer erlaubt), weich nach Abstand, danach geglättet und normalisiert."""
+    mw = sk.matrix_world
+    kn = []
+    for b in sk.data.bones:
+        if not b.use_deform: continue
+        a, e = mw @ b.head_local, mw @ b.tail_local
+        seite = 'M' if abs(a.x) + abs(e.x) < 0.02 * max(sk.dimensions.z, 0.01) else ('L' if a.x + e.x > 0 else 'R')
+        kn.append((b.name, a, e, seite))
+    H = max(sk.dimensions.z, 0.01); w0 = weich * H
+    for g in list(obj.vertex_groups):
+        if g.name in {k[0] for k in kn}: obj.vertex_groups.remove(g)
+    gruppen = {k[0]: obj.vertex_groups.new(name=k[0]) for k in kn}
+    om = obj.matrix_world
+    for v in obj.data.vertices:
+        p = om @ v.co; s = 'L' if p.x > 0 else 'R'
+        kand = [k for k in kn if k[3] in ('M', s)] or kn
+        d = sorted((_seg_abstand(p, k[1], k[2]), k[0]) for k in kand)[:3]
+        w = [math.exp(-(di - d[0][0]) / w0) for di, _ in d]; sw = sum(w)
+        for (di, n), wi in zip(d, w): gruppen[n].add([v.index], wi / sw, 'REPLACE')
+    try:
+        _aktiv(obj); bpy.ops.object.mode_set(mode='WEIGHT_PAINT')
+        bpy.ops.object.vertex_group_smooth(group_select_mode='ALL', factor=0.5, repeat=3)
+        bpy.ops.object.vertex_group_normalize_all(lock_active=False)
+        bpy.ops.object.mode_set(mode='OBJECT')
+    except Exception as e:
+        print('Glätten übersprungen:', e)
+        try: bpy.ops.object.mode_set(mode='OBJECT')
+        except Exception: pass
+    return obj
+
+def binden(obj, sk, rueckfall=True):
+    """Bindet obj ans Skelett: erst automatische Gewichte (Bone-Heat); bleiben > 2 % der Punkte ohne Gewicht,
+    Bereichs-Gewichte (gewichte_bereiche). Gibt ('automatisch'|'bereiche', punkte_ohne_gewicht) zurück."""
+    art = 'automatisch'
+    try:
+        bpy.ops.object.mode_set(mode='OBJECT')
+    except Exception: pass
+    for o in bpy.context.selected_objects: o.select_set(False)
+    obj.select_set(True); sk.select_set(True); bpy.context.view_layer.objects.active = sk
+    try: bpy.ops.object.parent_set(type='ARMATURE_AUTO')
+    except Exception as e:
+        print('Automatische Gewichte fehlgeschlagen:', e); art = None
+    leer = _ohne_gewicht(obj)
+    if rueckfall and (art is None or leer > 0.02 * max(1, len(obj.data.vertices))):
+        gewichte_bereiche(obj, sk); art = 'bereiche'; leer = _ohne_gewicht(obj)
+    if obj.parent != sk:
+        obj.parent = sk; obj.matrix_parent_inverse = sk.matrix_world.inverted()
+    if not any(m.type == 'ARMATURE' for m in obj.modifiers):
+        mod = obj.modifiers.new('Skelett', 'ARMATURE'); mod.object = sk
+    return art, leer
+
+def gewichte_uebertragen(quelle, ziel, sk):
+    """Gewichte vom LOD0 auf eine LOD-Stufe übertragen (nächster Punkt) und ans Skelett hängen."""
+    from mathutils.kdtree import KDTree
+    kd = KDTree(len(quelle.data.vertices))
+    for v in quelle.data.vertices: kd.insert(v.co, v.index)
+    kd.balance()
+    namen = {g.index: g.name for g in quelle.vertex_groups}
+    for n in namen.values():
+        if not ziel.vertex_groups.get(n): ziel.vertex_groups.new(name=n)
+    for v in ziel.data.vertices:
+        _, i, _ = kd.find(v.co)
+        for g in quelle.data.vertices[i].groups:
+            ziel.vertex_groups[namen[g.group]].add([v.index], g.weight, 'REPLACE')
+    ziel.parent = sk; ziel.matrix_parent_inverse = sk.matrix_world.inverted()
+    mod = ziel.modifiers.new('Skelett', 'ARMATURE'); mod.object = sk
+    return ziel
 # ---- Ende Experten-Helfer ----
 # ---- Ende der AIRIS-Helfer ----
 `;
@@ -546,4 +929,4 @@ export function dreiDHinweis(fehler: string): string {
   return h.join(' ');
 }
 
-export const HELFER_KURZ = 'Szenen: gelaende(), hoehe_bei(g, x, y), baum(art="tanne"), streuen(vorlage, flaeche, anzahl), loeschen(obj), tisch(), stuhl(), lampe(), zaun(), felsen(), verbinden(teile, name). Formen: drehkoerper(name, [(radius, hoehe)…]), rohr(name, punkte, radius), text3d(name, "Text"), extrudieren(obj, laenge, "oben"). Aussehen: material_preset(obj, "holz"|"metall"|"gold"|"glas"|…), leuchten(obj). Render: licht_studio(), kamera("schraeg"), rendern("bild.png"), video_rendern("film.mp4"), animiere(obj, "location", [werte]), drehen_animation(obj). Physik: starrkoerper(obj), simulieren(frames), stoff(obj). Prüfen: pruefen(). Grundlagen: neu(), tuer(haus, breite=1, hoehe=2.1, versatz=0, seite="vorne"), fenster(haus, versatz=0, unten=1, breite=1, hoehe=1, seite="vorne"), kasten(name, breite, tiefe, hoehe, x, y, z=None, farbe), zylinder(name, radius, hoehe, x, y, z, ecken, farbe), kegel(…), kugel(name, radius, x, y, z, farbe), satteldach(name, breite, tiefe, hoehe, x, y, z, ueberstand, farbe), pyramidendach(…), loch(ziel, breite, tiefe, hoehe, x, y, z), form(name, punkte, flaechen, farbe), drehen(obj, x, y, z), verschieben(obj, x, y, z), kopie(obj, name, x, y, z), reihe(obj, anzahl, abstand_x, abstand_y), abrunden(obj), glaetten(obj), boden(groesse, farbe), faerben(obj, farbe), material(farbe, rau, metall, glas), gruppe(name, objekte), speichern("datei.blend"), abmessungen(). Farben: rot, gruen, blau, gelb, weiss, grau, schwarz, braun, holz, glas, gold … oder "#rrggbb".';
+export const HELFER_KURZ = 'Szenen: gelaende(), hoehe_bei(g, x, y), baum(art="tanne"), streuen(vorlage, flaeche, anzahl), loeschen(obj), tisch(), stuhl(), lampe(), zaun(), felsen(), verbinden(teile, name). Formen: drehkoerper(name, [(radius, hoehe)…]), rohr(name, punkte, radius), text3d(name, "Text"), extrudieren(obj, laenge, "oben"). Aussehen: material_preset(obj, "holz"|"metall"|"gold"|"glas"|…), leuchten(obj). Render: licht_studio(), kamera("schraeg"), rendern("bild.png"), video_rendern("film.mp4"), animiere(obj, "location", [werte]), drehen_animation(obj). Physik: starrkoerper(obj), simulieren(frames), stoff(obj). Prüfen: pruefen(). Spiele (KI-Modelle spielfertig, sonst Werkzeug spiel_bereit): dreiecke(obj), dezimieren(obj, 10000), smart_uv(obj), backen(hoch, tief, ["normal","ao","farbe"], 1024, ordner), lod_kette(obj, (0.5, 0.25)), kollisionsnetz(obj, "huelle"), humanoid_masse(obj), skelett_bauen(name, knochen), binden(obj, skelett). Grundlagen: neu(), tuer(haus, breite=1, hoehe=2.1, versatz=0, seite="vorne"), fenster(haus, versatz=0, unten=1, breite=1, hoehe=1, seite="vorne"), kasten(name, breite, tiefe, hoehe, x, y, z=None, farbe), zylinder(name, radius, hoehe, x, y, z, ecken, farbe), kegel(…), kugel(name, radius, x, y, z, farbe), satteldach(name, breite, tiefe, hoehe, x, y, z, ueberstand, farbe), pyramidendach(…), loch(ziel, breite, tiefe, hoehe, x, y, z), form(name, punkte, flaechen, farbe), drehen(obj, x, y, z), verschieben(obj, x, y, z), kopie(obj, name, x, y, z), reihe(obj, anzahl, abstand_x, abstand_y), abrunden(obj), glaetten(obj), boden(groesse, farbe), faerben(obj, farbe), material(farbe, rau, metall, glas), gruppe(name, objekte), speichern("datei.blend"), abmessungen(). Farben: rot, gruen, blau, gelb, weiss, grau, schwarz, braun, holz, glas, gold … oder "#rrggbb".';

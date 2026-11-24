@@ -33,3 +33,22 @@ def prozedural(obj, art='rauschen', farbe1=(0.4, 0.25, 0.1), farbe2=(0.25, 0.14,
 ```
 Holz: wellen, braun-dunkelbraun · Marmor: rauschen hoch skaliert, weiß-grau · Mauer: ziegel · Rost: rauschen orange-braun, rau=0.9.
 Hinweis: Prozedurale Muster sieht man nur im Render (rendern), die Schnellvorschau zeigt die Grundfarbe. Für glTF/Spiele vorher backen oder Bildtexturen nehmen.
+
+## Backen (High-Poly → Low-Poly): Normal, AO, Farbe, Rauheit, Metall
+Fertiger Helfer – braucht ein Low-Poly mit UVs (smart_uv) und das Original als High-Poly:
+```python
+hoch = bpy.data.objects['Quelle']                       # z. B. KI-Modell mit 300 000 Dreiecken
+tief = kopie(hoch, 'Spiel'); tief.data = hoch.data.copy()
+dezimieren(tief, 10000)                                  # Decimate (Collapse), UV-Nähte geschützt
+smart_uv(tief)                                           # neue UVs, alte Texturen werden gebacken
+pfade = backen(hoch, tief, ['normal', 'ao', 'farbe', 'rauheit', 'metall'], groesse=1024, ordner='texturen')
+hoch.hide_set(True); hoch.hide_render = True
+```
+Was backen() tut (Rezept, falls du es von Hand brauchst):
+1. Cycles, `scene.cycles.device = 'CPU'` (auch ohne passende GPU sicher), Denoise aus.
+2. Neues Material für tief mit einem **Image-Texture-Knoten je Durchgang**; vor jedem Backen `nt.nodes.active = bildknoten`. Normal/AO/Rauheit/Metall mit Farbraum **Non-Color**, Farbe sRGB.
+3. Auswahl: hoch **und** tief ausgewählt, tief **aktiv**.
+4. `bpy.ops.object.bake(type='NORMAL', normal_space='TANGENT', use_selected_to_active=True, cage_extrusion=diag*0.01, max_ray_distance=diag*0.04, margin=8)` (diag = Diagonale der Hüllbox). AO: `type='AO'` mit `scene.cycles.samples = 16–32`.
+5. Farbe/Rauheit/Metall per **Emit-Trick**: im High-Poly-Material den Eingang (Base Color/Roughness/Metallic) an einen Emission-Knoten hängen, den an den Materialausgang, `bake(type='EMIT')` mit 1 Sample, danach zurückstellen.
+6. `img.filepath_raw = pfad; img.file_format = 'PNG'; img.save()`, dann Bildknoten verdrahten: Farbe → Base Color, Normal → Normal-Map-Knoten → Normal, Rauheit/Metall direkt; AO für glTF über eine Knotengruppe „glTF Material Output“ (Eingang Occlusion).
+Größen: Roblox/Web 1024, Godot/Unity/Unreal 2048; auf kleinen Rechnern (8 GB) 1024. Ganz automatisch: Werkzeug **spiel_bereit**.

@@ -25,6 +25,8 @@ import { blenderAusfuehren } from './blender.js';
 import { modell3dErzeugen, trellis2Bereit } from './trellis2.js';
 import { stufeAusAufwand } from './trellis2Logik.js';
 import { dreiDHinweis, HELFER_KURZ } from './blenderHelfer.js';
+import { spielBereit } from './spieleExport.js';
+import { quelleWaehlen, zielAus, SPIEL_ZIELE } from './spieleExportLogik.js';
 import { dokumentTyp, DOKUMENT_TYPEN } from './dokumenteLogik.js';
 import { pcAusfuehren, pcErlaubt, neueKartenId } from './pc.js';
 import { pcRisiko, pcBeschreibung, istPcAktion, PC_AKTIONEN, type PcArgs } from './pcLogik.js';
@@ -134,6 +136,13 @@ export const CHAT_WERKZEUGE = [
     bild: { type: 'string', description: 'Optional: Bild aus dem Chat als Vorlage – Nummer („1“) oder leer lassen; „letztes“ = das zuletzt gezeigte Bild' },
     blender: { type: 'string', description: 'ja = danach in Blender aufräumen (auf den Boden stellen, Ursprung unten) und als .blend speichern', enum: ['ja', 'nein'] },
   }, []),
+  fn('spiel_bereit', 'Macht ein 3D-Modell (z. B. von TRELLIS.2) spielfertig für Roblox, Godot, Unity, Unreal oder Web: aufräumen, auf echte Größe bringen, Dreiecke aufs Budget der Engine reduzieren, UVs, Normal/AO/Farbe backen, 3 LOD-Stufen, Kollisionsnetz, bei Figuren auf Wunsch ein Skelett. Dauert 3–30 Minuten (Blender, CPU). Ergebnis in AIRIS/3D/<name>_spiel.', {
+    datei: { type: 'string', description: 'Modell in AIRIS/3D (Dateiname oder Anfang davon) oder voller Pfad; leer = das neueste Modell' },
+    ziel: { type: 'string', description: 'Engine', enum: [...SPIEL_ZIELE] },
+    rigging: { type: 'string', description: 'Skelett: auto = nur bei erkannter Figur, ja = immer, nein = nie', enum: ['auto', 'ja', 'nein'] },
+    hoehe: { type: 'number', description: 'Optional: echte Höhe in Metern (z. B. 1.8 für einen Menschen, 0.9 für einen Stuhl)' },
+    art: { type: 'string', description: 'hart = technische/kantige Objekte (QuadriFlow), organisch = Figuren, Tiere, Felsen', enum: ['auto', 'organisch', 'hart'] },
+  }, ['ziel']),
   fn('dauerlauf_starten', 'Startet einen Dauerlauf: der Code-Agent arbeitet stundenlang selbstständig an einem Projektordner weiter (z. B. „arbeite die Nacht durch an meinem Spiel“). Der Nutzer bestätigt per Karte.', {
     ordner: { type: 'string', description: 'Projektordner (absoluter Pfad oder ~/…)' },
     ziel: { type: 'string', description: 'Was am Ende fertig sein soll' },
@@ -218,7 +227,7 @@ const NUR_LESEN = new Set(['web_suche', 'webseite_lesen', 'datei_lesen', 'ordner
 
 const GRUNDWERKZEUGE = new Set(['bild_bearbeiten', 'pc_steuern', 'dauerlauf_starten', 'firma_starten', 'dokument_erstellen', 'bild_erzeugen', 'web_suche', 'webseite_lesen', 'datei_lesen', 'ordner_auflisten', 'merken', 'vergessen', 'skill_laden']);
 const VIDEO = new Set(['video_erzeugen', 'video_bearbeiten', 'video_info', 'transkribieren']);
-const DREI_D = new Set(['modell_3d']);
+const DREI_D = new Set(['modell_3d', 'spiel_bereit']);
 const WILL_3D = /\b3d\b|3-d|blender|\bmodell(?!e? ?wechsel)|\bfigur|\bmesh\b|\.blend\b|\.glb\b|low.?poly|skulptur/i;
 const ANIME = new Set(['anime_erstellen', 'anime_stand', 'anime_stoppen', 'figur_trainieren', 'video_erzeugen']);
 const WILL_VIDEO = /video|clip|film|schneid|schnitt|kürz|kuerz|tiktok|reel|short|untertitel|subtit|transkri|mp4|webm|mov|gif|tempo|zeitlupe|musik unter|hochformat|querformat/i;
@@ -489,6 +498,43 @@ ${r.ok ? 'Der Nutzer sieht das Modell jetzt live. Beschreibe kurz, was zu sehen 
           const f = String((err as Error).message);
           ctx.karte?.({ id, art: 'modell3d', titel, fehler: f });
           return { ok: false, info: '3D-Fehler', text: `TRELLIS.2 ist fehlgeschlagen: ${f}\nErkläre dem Nutzer kurz den Grund. Falls sinnvoll, baue das Modell stattdessen mit modell_3d (Blender).` };
+        }
+      }
+      case 'spiel_bereit': {
+        const ordner3d = join(dirname(dokumentOrdner()), '3D');
+        const wunsch = String(args.datei ?? '').trim();
+        let quelle: string | undefined;
+        if (wunsch && (isAbsolute(wunsch) || wunsch.startsWith('~'))) quelle = pfadVon(wunsch);
+        else {
+          const kandidaten: { pfad: string; zeit: number }[] = [];
+          try { for (const f of readdirSync(ordner3d)) { const p = join(ordner3d, f); const st = statSync(p); if (st.isFile()) kandidaten.push({ pfad: p, zeit: st.mtimeMs }); } } catch { /* Ordner fehlt */ }
+          quelle = quelleWaehlen(wunsch, kandidaten);
+        }
+        if (!quelle || !existsSync(quelle)) return { ok: false, info: 'Modell fehlt', text: `Kein passendes 3D-Modell gefunden${wunsch ? ` für „${wunsch}“` : ''} (gesucht in ${ordner3d}). Frag den Nutzer nach der Datei oder erzeuge erst ein Modell.` };
+        const ziel = zielAus(String(args.ziel ?? ''));
+        if (!ziel) return { ok: false, info: 'Ziel fehlt', text: `Unbekanntes Ziel. Möglich: ${SPIEL_ZIELE.join(', ')}.` };
+        const id = `spiel-${randomUUID().slice(0, 8)}`, titel = `${basename(quelle)} → ${ziel}`;
+        ctx.karte?.({ id, art: 'modell3d', titel, laeuft: true, anteil: 0, text: 'Startet …' });
+        let zuletzt = 0;
+        try {
+          const rig = String(args.rigging ?? 'auto');
+          const art = String(args.art ?? 'auto');
+          const e = await spielBereit(quelle, ziel, {
+            rigging: rig === 'ja' || rig === 'nein' ? rig : 'auto',
+            art: art === 'hart' || art === 'organisch' ? art : 'auto',
+            hoehe: Number(args.hoehe) > 0 ? Number(args.hoehe) : undefined,
+          }, (f) => {
+            if (Date.now() - zuletzt < 700) return;
+            zuletzt = Date.now();
+            ctx.karte?.({ id, art: 'modell3d', titel, laeuft: true, anteil: f.anteil, text: f.text });
+          });
+          ctx.karte?.({ id, art: 'modell3d', titel, datei: e.hauptdatei, text: `${e.bericht.lods.map((l, i) => `LOD${i} ${l.dreiecke}`).join(' · ')} Dreiecke` });
+          return { ok: true, info: '🎮 Modell spielfertig', text: `${e.text}
+Der Nutzer sieht das Ergebnis als drehbare 3D-Ansicht. Fasse kurz zusammen (Dreiecke, Texturen, wo die Dateien liegen, wie man sie in die Engine bringt).` };
+        } catch (err) {
+          const f = String((err as Error).message);
+          ctx.karte?.({ id, art: 'modell3d', titel, fehler: f.slice(0, 400) });
+          return { ok: false, info: 'Spielfertig fehlgeschlagen', text: `Spielfertig machen ist fehlgeschlagen: ${f}\nErkläre dem Nutzer kurz den Grund.` };
         }
       }
       case 'dauerlauf_starten': {

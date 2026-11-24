@@ -23,6 +23,8 @@ import { installBefehl } from './aufgabeLogik.js';
 import { vmAuftrag, vmBildschirm } from './vm.js';
 import { programmeText, programmAusfuehren, unityAusfuehren, godotAusfuehren, unrealAusfuehren } from './programme.js';
 import { modell3dErzeugen, trellis2Bereit, trellis2Verfuegbar } from './trellis2.js';
+import { spielBereit } from './spieleExport.js';
+import { SPIEL_ZIELE } from './spieleExportLogik.js';
 
 const text = (t: string, fehler = false) => ({ content: [{ type: 'text' as const, text: t }], isError: fehler });
 
@@ -101,6 +103,33 @@ function skillWerkzeuge(cwd: () => string) {
     tool('blender_export', 'Exportiert eine .blend-Datei als glb, gltf, fbx, obj, stl oder roblox (FBX für Roblox Studio) neben die .blend-Datei.',
       { datei: z.string(), format: z.enum(['glb', 'gltf', 'fbx', 'obj', 'stl', 'roblox']).describe('roblox = FBX passend für Roblox Studio (Maßstab in Studs, Dreiecksprüfung)') },
       async (a) => t(await blenderExport(a.datei, a.format, cwd()))),
+    tool('spiel_bereit', 'Macht ein KI-3D-Modell (GLB von TRELLIS.2 o. ä., auch glTF/FBX/OBJ/.blend) spielfertig: aufräumen (doppelte Punkte, Normalen, Schwebeteile), Ursprung unten mittig, echte Größe, Dreiecke aufs Budget der Engine (Roblox 10k, Godot/Unity 30k, Unreal 50k, Web 20k; QuadriFlow für harte Oberflächen, sonst Decimate), Smart UV, Normal/AO/Farbe(/Rauheit/Metall) in Cycles auf der CPU backen, 3 LOD-Stufen, Kollisionsnetz (konvexe Hülle), optional Skelett mit Gewichten. Export: GLB, FBX für Unity/Unreal, Roblox-FBX. Ergebnis in ~/AIRIS/3D/<name>_spiel/ mit Bericht. Dauert 3–30 Minuten.',
+      {
+        datei: z.string().describe('Modell (relativ zum Projekt oder absolut)'),
+        ziel: z.enum(SPIEL_ZIELE as [string, ...string[]]).describe('roblox, godot, unity, unreal oder web'),
+        dreiecke: z.number().optional().describe('Dreiecke für LOD0 statt des Engine-Budgets'),
+        textur: z.number().optional().describe('Texturgröße in Pixeln (512/1024/2048/4096)'),
+        hoehe: z.number().optional().describe('Echte Höhe in Metern'),
+        art: z.enum(['auto', 'organisch', 'hart']).optional().describe('hart = QuadriFlow versuchen'),
+        uv: z.enum(['auto', 'neu', 'behalten']).optional(),
+        backen: z.boolean().optional().describe('Standard ja'),
+        lods: z.number().optional().describe('LOD-Stufen inkl. LOD0 (1–3)'),
+        kollision: z.enum(['huelle', 'vereinfacht', 'keine']).optional(),
+        rigging: z.enum(['auto', 'ja', 'nein']).optional().describe('auto = Skelett nur bei erkannter Figur'),
+        kopie: z.string().optional().describe('Optional: Ordner im Projekt, in den die Ergebnisse zusätzlich kopiert werden (z. B. assets/drache)'),
+      },
+      async ({ datei, ziel, kopie, ...opt }) => {
+        try {
+          const e = await spielBereit(resolve(cwd(), datei), ziel as (typeof SPIEL_ZIELE)[number], opt);
+          let extra = '';
+          if (kopie) {
+            const ziel2 = resolve(cwd(), kopie); mkdirSync(ziel2, { recursive: true });
+            for (const d of e.dateien) copyFileSync(d, join(ziel2, basename(d)));
+            extra = `\nKopiert nach ${ziel2}`;
+          }
+          return text(`${e.text}${extra}\n(Pfad: ${e.hauptdatei})`);
+        } catch (err) { return text(String((err as Error).message), true); }
+      }),
     tool('video_info', 'Zeigt Dauer, Auflösung, fps und Audio eines Videos (ffprobe).', { datei: z.string() },
       async (a) => t(await videoInfo(a.datei, cwd()))),
     tool('video_einzelbilder', 'Speichert gleichmäßig verteilte Einzelbilder eines Videos als JPG (Ordner vorschau/), um den Inhalt mit Read anzusehen.',

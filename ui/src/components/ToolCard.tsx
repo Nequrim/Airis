@@ -50,7 +50,7 @@ const ANZEIGE: Record<string, string> = {
 export function ToolCard({ t }: { t: Tool }) {
   const isEdit = ['Edit', 'Write', 'MultiEdit'].includes(t.name);
   const bild = bildPfad(t);
-  const modell = (t.name === 'mcp__airis__blender_export' || t.name === 'mcp__airis__modell_3d_erzeugen') && t.done && !t.isError ? /\(Pfad: ([^)]+)\)/.exec(t.result ?? '')?.[1] : undefined;
+  const modell = (t.name === 'mcp__airis__blender_export' || t.name === 'mcp__airis__modell_3d_erzeugen' || t.name === 'mcp__airis__spiel_bereit') && t.done && !t.isError ? /\(Pfad: ([^)]+)\)/.exec(t.result ?? '')?.[1] : undefined;
   // Änderungen erst nach Abschluss aufklappen – solange die Rechte-Abfrage offen ist, zeigt sie den Diff (sonst doppelt)
   const [gewaehlt, setOpen] = useState<boolean | null>(null);
   const open = gewaehlt ?? (isEdit && t.done);
