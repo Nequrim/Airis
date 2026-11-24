@@ -30,6 +30,9 @@ import { befehlGefaehrlich, imProjekt } from './dauerlaufLogik.js';
 import { pruefstandWerkzeugSperre } from './pruefstandLogik.js';
 import { AGENTEN_ORDNER, EIGENE_SKILLS_ORDNER, eigeneAgenten, eigeneMcp, eigenePlugins, MCP_DATEI, projektSkills } from './agenten.js';
 import { agentenUebersicht, fragenNormalisieren } from './agentenLogik.js';
+import { engineFuerSitzung, type EngineSitzung } from './engineMcp.js';
+import { engineWerkzeugErlaubt } from './engineMcpLogik.js';
+import { editorLiveWerkzeug } from './editorLive.js';
 
 /** Rechte im Dauerlauf mit Befehlen (niemand kann Rückfragen beantworten). */
 /** Risiko einer PC-Aktion aus den Werkzeug-Argumenten. */
@@ -126,6 +129,8 @@ export interface CodeOptionenEingabe {
   sitzung?: string;
   /** Prüfer-Rolle: darf lesen, testen, Befehle ausführen – aber keine Dateien ändern */
   pruefer?: boolean;
+  /** Spiele-Engine im Projekt (Unity/Godot/Unreal/Roblox): ihr MCP-Server, erlaubte Werkzeuge, Hinweis */
+  engine?: EngineSitzung;
 }
 export function codeOptionen(o: CodeOptionenEingabe): { prompt: string; options: Options } {
   const { aufgabe, rueckfrage, eigene } = o;
@@ -138,7 +143,7 @@ export function codeOptionen(o: CodeOptionenEingabe): { prompt: string; options:
   // Plan zuerst (Stufe hoch/max): prüfbare Abnahmekriterien vor dem Umsetzen – Recherche: Planer + „Vertrag“ verhindert Unterumfang
   const planZuerst = (o.effort === 'hoch' || o.effort === 'max') && !aufgabe && o.unbeaufsichtigt !== 'pruefstand' && o.mode !== 'plan' ? PLAN_ZUERST : '';
   const lektionen = !aufgabe && o.unbeaufsichtigt !== 'pruefstand' ? projektLektionen(o.cwd, o.text) : '';
-  const prompt = o.text + planZuerst + skillHinweis(o.text, sk.skills) + (lektionen ? `\n\n${lektionen}` : '') + (karte ? `\n\n[AIRIS-Projektkarte (Datei: Klassen/Funktionen) – mehr mit mcp__airis__code_karte:\n${karte}]` : '') + (eigene.length ? `
+  const prompt = o.text + (o.engine ? `\n\n${o.engine.hinweis}` : '') + planZuerst + skillHinweis(o.text, sk.skills) + (lektionen ? `\n\n${lektionen}` : '') + (karte ? `\n\n[AIRIS-Projektkarte (Datei: Klassen/Funktionen) – mehr mit mcp__airis__code_karte:\n${karte}]` : '') + (eigene.length ? `
 
 (${agentenUebersicht(eigene)} – benutze sie mit dem Agent-Werkzeug, wenn sie passen.)` : '');
   const options: Options = {
@@ -150,7 +155,7 @@ export function codeOptionen(o: CodeOptionenEingabe): { prompt: string; options:
     resume: o.resume,
     permissionMode: o.mode,
     // Prüfstand: nichts automatisch erlauben – jede Nutzung läuft durch pruefstandErlaubt (Pfadgrenze auch fürs Lesen)
-    allowedTools: o.unbeaufsichtigt === 'pruefstand' ? [] : [...READ_ONLY, ...LESEND, ...(rueckfrage ? ['mcp__nutzer__rueckfrage'] : [])],
+    allowedTools: o.unbeaufsichtigt === 'pruefstand' ? [] : [...READ_ONLY, ...LESEND, ...(rueckfrage ? ['mcp__nutzer__rueckfrage'] : []), ...(o.engine?.erlaubt ?? [])],
     // Werkzeuge wie in Claude Code: dazu Notebooks, Webseiten holen, Hintergrund-Befehle beenden
     tools: [...(aufgabe && WIN ? TOOLS.map((t) => (t === 'Bash' ? 'PowerShell' : t)) : TOOLS), 'NotebookEdit', 'WebFetch', 'TaskStop', 'Skill', 'ExitPlanMode', ...(mitAgent ? ['Agent'] : [])],
     ...(o.mitUnteragenten ? { agents: UNTERAGENTEN as unknown as Record<string, { description: string; prompt: string; tools?: string[]; model?: 'inherit' }> } : {}),
@@ -158,7 +163,7 @@ export function codeOptionen(o: CodeOptionenEingabe): { prompt: string; options:
     skills: o.nurAeste?.length || schlank ? [...sk.skills, ...projektSkills(o.cwd)] : 'all',
     ...(o.offen && eigenePlugins().length ? { plugins: eigenePlugins() } : {}),
     strictMcpConfig: true,
-    mcpServers: { ...(o.offen ? eigeneMcp() : {}), airis: airisTools(() => o.cwd, aufgabe ? undefined : sk.werkzeuge, schlank?.basis), ...(rueckfrage ? { nutzer: rueckfrage } : {}), ...o.mcp } as Record<string, any>,
+    mcpServers: { ...(o.offen ? eigeneMcp() : {}), airis: airisTools(() => o.cwd, aufgabe ? undefined : sk.werkzeuge, schlank?.basis), ...(rueckfrage ? { nutzer: rueckfrage } : {}), ...(o.engine?.mcp ?? {}), ...o.mcp } as Record<string, any>,
     settingSources: ['user', 'project'],
     // Harness für lokale Modelle: Prüfung vor „fertig“ (nicht im Prüfstand/bei Aufgaben auf dem PC), Schleifenschutz, Edit-Hilfe
     hooks: harnessHooks({ cwd: o.cwd, pruefen: o.pruefen && !o.pruefer, sitzung: o.sitzung, ...(o.melde ? { melde: o.melde } : {}) }),
@@ -235,11 +240,18 @@ export class SessionManager {
           return { content: [{ type: 'text' as const, text: antworten ? `Antworten des Nutzers:\n${Object.entries(antworten).map(([f, x]) => `- ${f} → ${x}`).join('\n')}` : (r.behavior === 'deny' ? r.message : 'Keine Antwort.') }] };
         })],
     });
+    // Spiele-Engine im Projekt: MCP-Server des offenen Editors anbinden (nicht im Prüfstand, nicht bei „Hey AIRIS“)
+    const eng = offen && !aufgabe ? await engineFuerSitzung(opts.cwd, (t) => console.log(`[sitzung ${key}] ${t}`)).catch(() => null) : null;
+    if (eng && 'meldung' in eng) console.log(`[sitzung ${key}] ${eng.meldung}`);
+    const engine = eng && 'mcp' in eng ? eng : undefined;
     const { prompt, options } = codeOptionen({
-      ...opts, ctx, abort, aufgabe, offen, rueckfrage, sk, eigene, mitUnteragenten, mitAgent,
+      ...opts, ctx, abort, aufgabe, offen, rueckfrage, sk, eigene, mitUnteragenten, mitAgent, engine,
       pruefen: !aufgabe && opts.unbeaufsichtigt !== 'pruefstand' && einstellungen().codePruefen !== false,
       schlank: einstellungen().codeSchlank === true, sitzung: key,
-      canUseTool: (toolName, input, { signal }) => aufgabe
+      canUseTool: (toolName, input, { signal }) => engineWerkzeugErlaubt(toolName) === false
+        // Engine-Werkzeuge außerhalb der Erlaubnisliste (Cloud-Generatoren, Paket-Installation, freie Code-Ausführung)
+        ? Promise.resolve({ behavior: 'deny' as const, message: 'Dieses Engine-Werkzeug ist in AIRIS gesperrt (Cloud/Installation/freie Code-Ausführung). Nutze Skripte und die Szenen-Werkzeuge.' })
+        : aufgabe
         // „Hey AIRIS“-Aufgabe auf dem echten PC: Lesen frei, Ändern fragt (Karte an der Figur), Gefährliches nie
         ? this.aufgabeFrage(key, opts.cwd, toolName, input, signal)
         : opts.unbeaufsichtigt === 'pruefstand'
@@ -264,7 +276,10 @@ export class SessionManager {
       for await (const msg of q) {
         merkeArtefakte(opts.cwd, msg);
         if (msg.type === 'result') { ergebnisText = String((msg as any).result ?? ''); }
-        if (msg.type === 'assistant') for (const b of ((msg as any).message?.content ?? [])) if (b?.type === 'text' && b.text) verlauf.push(String(b.text));
+        if (msg.type === 'assistant') for (const b of ((msg as any).message?.content ?? [])) {
+          if (b?.type === 'text' && b.text) verlauf.push(String(b.text));
+          if (b?.type === 'tool_use' && engine) editorLiveWerkzeug(String(b.name), (b.input ?? {}) as Record<string, unknown>);
+        }
         if (msg.type === 'user') for (const b of ((msg as any).message?.content ?? [])) if (b?.type === 'tool_result' && b.is_error) { werkzeugFehler++; verlauf.push(`[Werkzeugfehler] ${JSON.stringify(b.content).slice(0, 300)}`); }
         if (msg.type !== 'assistant' && msg.type !== 'stream_event' && /vor dem Abschluss geprüft[\s\S]*FEHLGESCHLAGEN/.test(JSON.stringify(msg))) pruefFehler++;
         this.send({ type: 'sdk', key, msg });

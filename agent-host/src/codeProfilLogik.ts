@@ -16,6 +16,7 @@ export function projektSkills(dateien: string[]): string[] {
   if (hat(/\.blend$/i)) r.push('blender');
   if (hat(/(^|\/)project\.godot$/i)) r.push('godot');
   if (hat(/\.uproject$/i)) r.push('unreal');
+  if (hat(/\.rbxlx?$|(^|\/)default\.project\.json$/i)) r.push('roblox');
   if (hat(/(^|\/)ProjectSettings\/|(^|\/)Assets\/.*\.unity$/i)) r.push('unity');
   if (hat(/tauri\.conf\.json$|electron/i)) r.push('programme_bauen');
   if (hat(/\.(mp4|mov|mkv|webm)$/i)) r.push('schnitt');

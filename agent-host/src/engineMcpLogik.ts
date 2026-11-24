@@ -1,0 +1,129 @@
+/**
+ * Spiele-Engines per MCP (reine Logik, testbar): welche Engine ein Projekt nutzt, welcher MCP-Server dazu passt
+ * und welche seiner Werkzeuge das lokale Modell benutzen darf.
+ *
+ * Gewählte Server (lokal, kostenlos):
+ * - Unity: CoplayDev/unity-mcp „MCP for Unity“ (MIT), Python-Server über „uv tool run“, Editor-Paket per git-URL (fester Tag)
+ * - Roblox: in Roblox Studio eingebauter MCP-Server (stdio), nur Windows/macOS
+ * - Godot: @coding-solo/godot-mcp (MIT) über npx
+ * - Unreal: im Editor eingebauter „Unreal MCP“ (HTTP, experimentell)
+ */
+import type { McpServer } from './agentenLogik.js';
+
+export type Engine = 'unity' | 'godot' | 'unreal' | 'roblox';
+export type Betriebssystem = 'windows' | 'linux' | 'mac';
+
+/** Feste Versionen – keine wandernden „main“-Stände */
+export const UNITY_MCP_VERSION = '10.3.0';
+export const UNITY_MCP_PAKET = 'com.coplaydev.unity-mcp';
+export const UNITY_MCP_GIT = `https://github.com/CoplayDev/unity-mcp.git?path=/MCPForUnity#v${UNITY_MCP_VERSION}`;
+export const GODOT_MCP_VERSION = '0.1.1';
+export const UNREAL_MCP_URL = 'http://127.0.0.1:8000/mcp';
+
+/**
+ * Engine aus den Dateien eines Projektordners (relative Pfade, eine Ebene tief genügt).
+ * Reihenfolge: eindeutige Kennzeichen zuerst.
+ */
+export function engineErkennen(dateien: string[]): Engine | null {
+  const d = dateien.map((x) => x.replace(/\\/g, '/'));
+  if (d.some((x) => /(^|\/)ProjectSettings\/ProjectVersion\.txt$/.test(x))) return 'unity';
+  if (d.some((x) => /(^|\/)project\.godot$/.test(x))) return 'godot';
+  if (d.some((x) => /\.uproject$/i.test(x))) return 'unreal';
+  if (d.some((x) => /\.rbxlx?$/i.test(x) || /(^|\/)default\.project\.json$/.test(x))) return 'roblox';
+  return null;
+}
+
+/** Engine aus einem Auftragstext (für neue Projekte, in denen noch keine Engine-Datei liegt). */
+export function engineAusText(text: string): Engine | null {
+  const t = text.toLowerCase();
+  if (/\broblox\b|\bluau\b/.test(t)) return 'roblox';
+  if (/\bunity\b/.test(t)) return 'unity';
+  if (/\bgodot\b/.test(t)) return 'godot';
+  if (/\bunreal\b|\bue5\b/.test(t)) return 'unreal';
+  return null;
+}
+
+export interface EnginePfade {
+  /** Pfad zu uv (Unity-Server läuft über „uv tool run“) */
+  uv?: string;
+  /** Pfad zu npx (Godot-Server) */
+  npx?: string;
+  /** Godot-Programm (für GODOT_PATH) */
+  godot?: string;
+  /** Windows: %LOCALAPPDATA% */
+  localAppData?: string;
+}
+
+export type EngineKonfig = { ok: true; name: string; server: McpServer } | { ok: false; meldung: string };
+
+/** MCP-Server-Konfiguration je Engine und Betriebssystem – oder eine klare Meldung, warum es hier nicht geht. */
+export function engineMcpKonfig(engine: Engine, os: Betriebssystem, p: EnginePfade = {}): EngineKonfig {
+  switch (engine) {
+    case 'unity':
+      if (!p.uv) return { ok: false, meldung: 'Für Unity braucht AIRIS „uv“ – der Unity-MCP-Server ist ein Python-Programm.' };
+      return { ok: true, name: 'unity', server: { command: p.uv, args: ['tool', 'run', '--from', `mcpforunityserver==${UNITY_MCP_VERSION}`, 'mcp-for-unity', '--transport', 'stdio'] } };
+    case 'roblox':
+      if (os === 'linux') return { ok: false, meldung: 'Roblox Studio gibt es nur für Windows und macOS – unter Linux kann AIRIS keine Roblox-Karten bauen. Nutze den Windows-PC.' };
+      if (os === 'windows') {
+        if (!p.localAppData) return { ok: false, meldung: 'Roblox Studio nicht gefunden (LOCALAPPDATA fehlt).' };
+        return { ok: true, name: 'roblox', server: { command: 'cmd.exe', args: ['/c', `${p.localAppData}\\Roblox\\mcp.bat`] } };
+      }
+      return { ok: true, name: 'roblox', server: { command: '/Applications/RobloxStudio.app/Contents/MacOS/StudioMCP' } };
+    case 'godot':
+      if (!p.npx) return { ok: false, meldung: 'Für Godot braucht AIRIS Node.js (npx).' };
+      return { ok: true, name: 'godot', server: { command: p.npx, args: ['-y', `@coding-solo/godot-mcp@${GODOT_MCP_VERSION}`], ...(p.godot ? { env: { GODOT_PATH: p.godot } } : {}) } };
+    case 'unreal':
+      return { ok: true, name: 'unreal', server: { type: 'http', url: UNREAL_MCP_URL } };
+  }
+}
+
+/**
+ * Knappe Erlaubnisliste je Engine: das lokale Modell soll nicht 50 Werkzeuge durchprobieren.
+ * Bewusst NICHT dabei: Cloud-Generatoren (Unity „generate_*“, Roblox „generate_*“), Paket-Installation,
+ * freie C#-Ausführung außerhalb von Skripten (execute_code), Telemetrie.
+ * `null` = alle Werkzeuge des Servers (Unreal: Namen noch nicht stabil, Server ist ohnehin lokal).
+ */
+export const ENGINE_WERKZEUGE: Record<Engine, string[] | null> = {
+  unity: [
+    'manage_scene', 'manage_gameobject', 'find_gameobjects', 'manage_components', 'manage_material', 'manage_asset',
+    'manage_prefabs', 'manage_physics', 'manage_camera', 'manage_editor', 'read_console', 'refresh_unity',
+    'manage_script', 'create_script', 'apply_text_edits', 'script_apply_edits', 'validate_script', 'delete_script',
+    'find_in_file', 'run_tests', 'get_test_job', 'manage_build', 'batch_execute', 'manage_ui', 'manage_probuilder', 'manage_tools',
+  ],
+  roblox: [
+    'execute_luau', 'script_read', 'script_grep', 'multi_edit', 'search_game_tree', 'inspect_instance',
+    'start_stop_play', 'get_studio_state', 'get_console_output', 'screen_capture', 'keyboard', 'mouse',
+    'character_navigation', 'save_place',
+  ],
+  godot: [
+    'launch_editor', 'run_project', 'stop_project', 'get_debug_output', 'get_project_info', 'get_godot_version',
+    'create_scene', 'add_node', 'load_sprite', 'save_scene', 'export_mesh_library', 'get_uid', 'update_project_uids',
+  ],
+  unreal: null,
+};
+
+/** Ist ein Werkzeugaufruf (mcp__<engine>__<werkzeug>) erlaubt? Andere Werkzeuge: kein Urteil (null). */
+export function engineWerkzeugErlaubt(toolName: string): boolean | null {
+  const m = /^mcp__(unity|roblox|godot|unreal)__(.+)$/.exec(toolName);
+  if (!m) return null;
+  const liste = ENGINE_WERKZEUGE[m[1] as Engine];
+  return liste === null || liste.includes(m[2]!);
+}
+
+/** Werkzeugnamen fürs automatische Erlauben (allowedTools) */
+export function engineErlaubteNamen(engine: Engine): string[] {
+  const liste = ENGINE_WERKZEUGE[engine];
+  return liste === null ? [`mcp__${engine}`] : liste.map((w) => `mcp__${engine}__${w}`);
+}
+
+/** Hinweis an den Agenten: Editor ist offen, arbeite sichtbar über die Engine-Werkzeuge. */
+export function engineHinweis(engine: Engine): string {
+  const name = { unity: 'Unity', godot: 'Godot', unreal: 'Unreal', roblox: 'Roblox Studio' }[engine];
+  const ablauf: Record<Engine, string> = {
+    unity: 'manage_scene (Szene anlegen/speichern, scene_view_frame zeigt das bearbeitete Objekt) → manage_gameobject/manage_components (Objekte, Terrain, Licht, Kamera) → create_script/script_apply_edits (C#) → refresh_unity + read_console (keine Fehler!) → manage_editor play/stop (Play-Test) → manage_camera screenshot → manage_build.',
+    roblox: 'execute_luau (Karte bauen: workspace.Terrain:FillBlock/FillRegion, Parts, Models, SpawnLocation, Lighting) → search_game_tree/inspect_instance (prüfen) → start_stop_play + get_console_output (Testlauf) → screen_capture → save_place.',
+    godot: 'create_scene/add_node/save_scene (Szene) → GDScript-Dateien schreiben → run_project + get_debug_output (Testlauf, keine Fehler) → stop_project.',
+    unreal: 'Werkzeuge des Unreal-MCP für Actors, Blueprints, Materialien; danach Konsole prüfen und Szene speichern.',
+  };
+  return `[${name}-Editor ist über mcp__${engine}__* angebunden. Arbeite SICHTBAR im Editor (der Nutzer schaut live zu): ${ablauf[engine]} Lies die Konsole nach jedem Skript; erst fertig melden, wenn sie fehlerfrei ist und der Play-Test läuft.]`;
+}

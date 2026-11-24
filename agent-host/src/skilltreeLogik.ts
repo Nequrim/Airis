@@ -39,6 +39,7 @@ const HINWEISE: [RegExp, string][] = [
   [/\bunity\b|c#.*spiel|prefab/i, 'unity'],
   [/unreal|\bue5?\b|blueprint/i, 'unreal'],
   [/godot|gdscript/i, 'godot'],
+  [/roblox|\bluau\b|roblox studio/i, 'roblox'],
   [/\btests?\b|pytest|unittest|vitest|\bjest\b|testabdeckung/i, 'tests'],
   [/programm (öffnen|starten|benutzen|steuern)|mit (obs|cura|libreoffice|gimp|inkscape|audacity)|installiert(e|en)? programm/i, 'programme'],
   [/alltag|erinner|e-?mail|\btermin|\bzip\b|entpack|screenshot|\bdrucken/i, 'alltag'],

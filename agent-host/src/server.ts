@@ -82,6 +82,7 @@ import { zumLetztenPunkt } from './sicherung.js';
 import { netz3dEvents, netz3dStand, netz3dSetzen, netz3dPinOeffnen, geraetEntfernen as netz3dGeraetEntfernen, netz3dKoppeln, gegenstelleEntfernen, netz3dPruefen, netz3dAutostart, netz3dStoppen, netz3dAbbrechen, fuehre3dAus } from './netz3d.js';
 import { fernEvents, fernStand, fernSetzen, fernKopplung, fernTrennen, fernAntwort, fernGeraet, fernAnfragenOffen, fernAutostart, fernStoppen, fernExtrasPruefen, fernInstallieren } from './fern.js';
 import { spielBereit } from './spieleExport.js';
+import { editorLiveEvents, editorLiveZuschauen } from './editorLive.js';
 
 const PORT = Number(process.env.AIRIS_PORT ?? 4317);
 /** Dauerhafter Schlüssel (überlebt Neustarts → OBS-Link bleibt gültig). */
@@ -200,6 +201,11 @@ const clients = new Set<WebSocket>();
 const broadcast = (m: ServerMsg) => { const s = JSON.stringify(m); for (const c of clients) if (c.readyState === 1) c.send(s); };
 liveEvents.on('live', (e: { projekt: string; pfad: string; zeit: number }) => broadcast({ type: 'blenderLive', ...e }));
 const sessions = new SessionManager(broadcast);
+// Live-Ansicht des Engine-Editors: Bilder nur an Zuschauer, Schritte an alle
+const liveZuschauer = new Set<import('ws').WebSocket>();
+editorLiveEvents.on('bild', (e: { bild: string; zeit: number }) => { const t = JSON.stringify({ type: 'editorLiveBild', ...e }); for (const c of liveZuschauer) if (c.readyState === 1) c.send(t); });
+editorLiveEvents.on('schritte', (schritte: { zeit: number; text: string }[]) => broadcast({ type: 'editorLiveSchritte', schritte }));
+editorLiveEvents.on('fehler', (text: string) => broadcast({ type: 'editorLiveFehler', text }));
 
 async function sitzungen(cwd: string): Promise<ServerMsg> {
   const list = await listSessions({ dir: cwd, limit: 100, includeProgrammatic: true }).catch(() => []);
@@ -356,7 +362,7 @@ galerieEvents.on('artefakte', () => broadcast({ type: 'artefakte', liste: artefa
 
 wss.on('connection', (ws) => {
   clients.add(ws);
-  ws.on('close', () => clients.delete(ws));
+  ws.on('close', () => { clients.delete(ws); if (liveZuschauer.delete(ws)) editorLiveZuschauen(false); });
   const reply = (m: ServerMsg) => ws.send(JSON.stringify(m));
   for (const a of fernAnfragenOffen()) reply({ type: 'fernAnfrage', ...a }); // offene Verbindungs-Anfragen auch nach Neuladen zeigen
   ws.on('message', async (raw) => {
@@ -451,6 +457,11 @@ wss.on('connection', (ws) => {
         // Fehler landen im Druck-Stand (fehler / installFehler)
         case 'druckStand': return reply({ type: 'druckStand', stand: druckStand() });
         // Spielfertig (Blender, CPU): Fortschritt an alle, damit der 3D-Tab mitläuft
+        case 'editorLive': {
+          if (m.an && !liveZuschauer.has(ws)) { liveZuschauer.add(ws); editorLiveZuschauen(true); }
+          else if (!m.an && liveZuschauer.delete(ws)) editorLiveZuschauen(false);
+          break;
+        }
         case 'spielExport': {
           const q = m.datei, ziel = m.ziel; let zuletzt = 0;
           broadcast({ type: 'spielExportStand', quelle: q, ziel, laeuft: true, anteil: 0, text: 'Startet …' });

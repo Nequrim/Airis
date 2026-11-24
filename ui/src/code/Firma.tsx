@@ -2,6 +2,7 @@
 // Live-Protokoll, Stopp und Antworten auf Rückfragen. Gestartet wird per Chat/Code („bau mir das ganze …“) oder hier.
 import { useEffect, useState } from 'react';
 import { socket } from '../lib/socket';
+import { EditorLive } from './EditorLive';
 import type { Firma, ServerMsg } from '../../../agent-host/src/protocol';
 import type { Paket, PaketStatus } from '../../../agent-host/src/firmaLogik';
 
@@ -65,6 +66,9 @@ export function FirmaLeiste({ projekt }: { projekt: string | null }) {
           : <button className="hover:text-accent" onClick={() => socket.send({ type: 'firmaEntfernen', id: f.id })}>Ausblenden</button>}
       </div>
       {gesamt > 0 && <div className="h-1.5 rounded-full bg-line overflow-hidden"><div className="h-full bg-accent rounded-full transition-all" style={{ width: `${(fertig / gesamt) * 100}%` }} /></div>}
+      {/\b(unity|godot|roblox|unreal)\b/i.test(f.ziel) && (
+        <EditorLive titel={`${(/\b(unity|godot|roblox|unreal)\b/i.exec(f.ziel)?.[1] ?? 'Editor').replace(/^./, (c) => c.toUpperCase())} live`} start={f.laeuft} />
+      )}
       {offen && (
         <div className="karte space-y-3 text-sm">
           {p && <div className="flex flex-wrap gap-1.5">{p.rollen.map((r) => <span key={r.name} className="rounded-full border border-line px-2 py-0.5 text-xs" title={r.aufgabe}>{r.name}</span>)}</div>}

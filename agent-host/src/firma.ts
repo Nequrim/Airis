@@ -13,6 +13,8 @@ import { recherchiere } from './recherche.js';
 import { spawn, execFileSync } from 'node:child_process';
 import { istGitProjekt, punktSetzen, zumLetztenPunkt } from './sicherung.js';
 import { mitWebPruefung, webBefunde } from './webPruefLogik.js';
+import { engineAusText } from './engineMcpLogik.js';
+import { engineImProjekt, unityEditorOeffnen } from './engineMcp.js';
 import {
   BERICHT_DATEI, TEAM_DATEI, abnahmeAus, allesFertig, hatUrteil, urteilPrompt, berichtText, endPrompt, fortschrittText, leiterPrompt, nachAbnahme, nacharbeitPakete,
   naechstePakete, paketPrompt, planAus, planPruefen, pruefPrompt, rolleAlsAgent, wartetAufNutzer, mitHostPruefung, fortsetzen, pruefArgv, pruefUmgebung, type Paket, type TeamPlan,
@@ -214,6 +216,13 @@ async function paketBearbeiten(f: Firma, plan: TeamPlan, k: Paket) {
 
 async function ablauf(f: Firma) {
   try {
+    // 0) Unity-Spiel: Editor sichtbar öffnen (Projekt anlegen + MCP-Paket), damit das Team live im Editor arbeitet
+    if (engineAusText(f.ziel) === 'unity' || engineImProjekt(f.projekt) === 'unity') {
+      const u = await unityEditorOeffnen(f.projekt, (t) => notiere(f, t));
+      notiere(f, u.ok ? `🎮 ${u.text}` : `⚠ ${u.text}`);
+      const ign = join(f.projekt, '.gitignore');
+      try { if (!readFileSync(ign, 'utf8').includes('Library/')) writeFileSync(ign, readFileSync(ign, 'utf8') + 'Library/\nTemp/\nLogs/\nobj/\nBuild/\nUserSettings/\n'); } catch { /* ohne .gitignore */ }
+    }
     // 1) Planung (höchstens 3 Anläufe bis zu einem gültigen Plan)
     let plan = ladePlan(f);
     if (!plan || planPruefen(plan).length) {

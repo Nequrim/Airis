@@ -3,6 +3,7 @@
 // ein Prüfer nimmt ab (oder gibt Befunde zurück) → bei Festlaufen Recherche, dann größeres Modell, dann Rückfrage →
 // Endabnahme gegen das Gesamtziel → Abschlussbericht.
 import type { Aufwand } from './protocol.js';
+import { engineAusText } from './engineMcpLogik.js';
 
 export const TEAM_DATEI = 'team.json';
 export const BERICHT_DATEI = 'AIRIS-ABSCHLUSSBERICHT.md';
@@ -226,6 +227,7 @@ export function leiterPrompt(ziel: string, skills: string[], fehler: string[] = 
     '5) Gib jedem Code-Paket einen „pruefBefehl“, den AIRIS selbst ausführt (Exitcode 0 = grün), z. B. "npm test", "python -m pytest -q", "node --test". Nur Befehle im Projektordner, ohne sudo, ohne Netz-Upload, mit Ende (kein Server ohne timeout).',
     '6) Bei Web-Apps/GUI: ein Paket mit Sichtprüfung (Screenshot bzw. Vorschau ansehen) und Kriterien zum Aussehen.',
     '7) Das letzte Paket ist immer eine Gesamtprüfung durch eine prüfende Rolle.',
+    ...engineZeilen(ziel),
     `Verfügbare Skills (Auswahl): ${skills.slice(0, 60).join(', ')}`,
     '',
     `Schreibe das Ergebnis als JSON in die Datei ${TEAM_DATEI} im Projektordner, genau in diesem Aufbau:`,
@@ -234,6 +236,20 @@ export function leiterPrompt(ziel: string, skills: string[], fehler: string[] = 
     '',
     'Danach diese Runde beenden. Nichts löschen, nichts veröffentlichen.',
   ].join('\n');
+}
+
+/** Zusatz für Spiele in einer Engine: im offenen Editor sichtbar bauen, prüfen über die Engine-Werkzeuge. */
+export function engineZeilen(ziel: string): string[] {
+  const e = engineAusText(ziel);
+  if (!e) return [];
+  const name = { unity: 'Unity', godot: 'Godot', unreal: 'Unreal', roblox: 'Roblox Studio' }[e];
+  return [
+    `8) ${name}-Projekt: Der Editor ist OFFEN und über die Werkzeuge mcp__${e}__* angebunden – der Kunde schaut live zu.`,
+    `   Plane Pakete, die im Editor SICHTBAR bauen: Szene/Karte (Gelände, Wasser, Licht), Spieler, Spiel-Logik (Skripte), UI, Play-Test, Build.`,
+    `   p1 = Szene + Ordnerstruktur (Assets/Scripts, Assets/Scenes …) + Konsole fehlerfrei. ${e === 'unity' ? 'Logik-Tests als Unity-EditMode-Tests (run_tests).' : ''}`.trimEnd(),
+    '   Für Engine-Pakete KEINEN pruefBefehl angeben – der Prüfer prüft über Konsole, Play-Test und Screenshot im Editor.',
+    '   Rollen z. B. „level-designer“, „gameplay-programmierer“, „ui-designer“, „tester“.',
+  ];
 }
 
 /** Fachrolle: genau ein Paket umsetzen. */
@@ -299,7 +315,7 @@ function andereTeile(p: TeamPlan, k: Paket): string[] {
 }
 
 const PRUEF_HINWEIS: Record<ErgebnisArt, string> = {
-  code: 'Tests/Typprüfung/Build ausführen, das Programm wenn möglich kurz starten. Programme mit Fenster (GUI) NUR mit Zeitlimit starten, z. B. `timeout 15 python app.py` – sonst bleibt das Fenster offen und die Prüfung hängt.',
+  code: 'Spiele-Engine (Unity/Godot/Roblox/Unreal über mcp__<engine>__*): Konsole lesen (read_console bzw. get_console_output/get_debug_output) – keine Fehler –, kurzen Play-Test starten und wieder stoppen, Screenshot der Szene ansehen. Sonst: Tests/Typprüfung/Build ausführen, das Programm wenn möglich kurz starten. Programme mit Fenster (GUI) NUR mit Zeitlimit starten, z. B. `timeout 15 python app.py` – sonst bleibt das Fenster offen und die Prüfung hängt.',
   dokument: 'Datei öffnen (z. B. mit Python: python-docx/openpyxl/python-pptx) und Inhalt, Umfang und Form gegen die Kriterien prüfen.',
   '3d': 'Blender-Datei laden und ein Vorschaubild rendern/ansehen (mcp__airis__blender_vorschau), Maße und Objekte prüfen.',
   bild: 'Bild ansehen: passt es zum Auftrag, gibt es Fehler (Hände, Text, Artefakte)?',

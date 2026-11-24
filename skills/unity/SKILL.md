@@ -1,9 +1,23 @@
 ---
 name: unity
-description: "Use for Unity projects: create projects, build scenes/prefabs with C# editor scripts in batch mode, import models, make Windows/WebGL builds."
+description: "Use for Unity projects: build complete game maps and games LIVE in the open Unity editor via mcp__unity__* (scenes, terrain, GameObjects, C# scripts, console, play mode, screenshots, builds), or headless with C# editor scripts in batch mode; Windows/Linux/WebGL builds."
 ---
 
-# Unity (ohne Fenster)
+# Unity
+
+## A) Editor offen (mcp__unity__* vorhanden) – IMMER bevorzugen
+Der Nutzer schaut live zu. Arbeite wie ein Mensch im Editor, Schritt für Schritt sichtbar:
+1. `manage_scene` action=create/load → Szene `Assets/Scenes/Main.unity`; nach jedem Abschnitt action=save.
+2. Karte bauen mit `manage_gameobject` (create: primitive_type Plane/Cube/Sphere, position, scale, components_to_add) und `manage_components` (Eigenschaften setzen). Gelände: Terrain-Objekt oder große Plane + Hügel; Wasser: flache Plane mit blauem Material (`manage_material`). Licht: Directional Light, Kamera.
+3. Nach jedem neuen Objekt `manage_scene` action=scene_view_frame auf das Objekt – so sieht der Nutzer, woran du arbeitest.
+4. Logik: `create_script` (Pfad `Assets/Scripts/Name.cs`, vollständiger C#-Inhalt), Änderungen mit `script_apply_edits`. Danach `refresh_unity` und `read_console` (types: error) – Fehler sofort beheben.
+5. Skripte an Objekte hängen: `manage_gameobject` action=modify mit components_to_add ["PlayerController"].
+6. Play-Test: `manage_editor` action=play, kurz warten, `read_console`, `manage_camera` action=screenshot ansehen, dann action=stop.
+7. Tests: Gruppe „testing“ mit `manage_tools` einschalten, EditMode-Tests unter `Assets/Tests/EditMode` (mit .asmdef), `run_tests` + `get_test_job`.
+8. Build: `manage_build` (Linux64 bzw. StandaloneWindows64 / WebGL) nach `Build/`.
+Nie Cloud-Generatoren (generate_*) oder Paket-Installationen – sie sind gesperrt.
+
+## B) Ohne Editor (Batchmodus)
 
 Werkzeug: `unity_ausfuehren(projekt, skript_datei?, methode?, build?, version?)`.
 Unity startet langsam (1–3 min, neues Projekt 3–8 min). Darum **pro Aufruf viel erledigen**, aber in kleinen, prüfbaren Methoden.

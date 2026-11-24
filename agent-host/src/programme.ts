@@ -144,7 +144,7 @@ const LIZENZ_TEXT = 'Unity startet nicht ohne Fenster, weil keine aktive Lizenz 
  * Unity ohne Fenster: legt das Projekt bei Bedarf an, kopiert C#-Editor-Skripte nach Assets/Editor und ruft eine statische Methode auf.
  * Typisch: Szene bauen, Prefabs erzeugen, Build für Windows/WebGL.
  */
-export async function unityAusfuehren(a: { projekt: string; methode?: string; skript_datei?: string; build?: 'windows' | 'webgl'; version?: string }, cwd: string) {
+export async function unityAusfuehren(a: { projekt: string; methode?: string; skript_datei?: string; build?: 'windows' | 'webgl' | 'linux'; version?: string }, cwd: string) {
   const eds = unityEditoren();
   if (!eds.length) return { ok: false, text: 'Kein Unity-Editor gefunden. Der Nutzer kann Unity über den Unity Hub installieren.' };
   const ed = (a.version && eds.find((e) => e.version?.startsWith(a.version!))) || eds[0];
@@ -162,6 +162,7 @@ export async function unityAusfuehren(a: { projekt: string; methode?: string; sk
   if (a.methode) args.push('-executeMethod', a.methode);
   if (a.build === 'windows') args.push('-buildTarget', 'Win64', '-buildWindows64Player', join(projekt, 'Build', 'Windows', `${basename(projekt)}.exe`));
   if (a.build === 'webgl') args.push('-buildTarget', 'WebGL');
+  if (a.build === 'linux') args.push('-buildTarget', 'Linux64', '-buildLinux64Player', join(projekt, 'Build', 'Linux', `${basename(projekt)}.x86_64`));
   // Neues Projekt: erst anlegen (Unity führt -executeMethod sonst vor dem Import der Skripte aus)
   if (neu && (a.methode || a.build)) {
     const r0 = await starte(ed.exe, ['-batchmode', '-quit', '-logFile', log, '-createProject', projekt], cwd, 15 * 60_000);
