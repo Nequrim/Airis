@@ -11,7 +11,7 @@ import { uvExe, uvSicher } from './anime/ton.js';
 import { godotExe } from './werkzeuge.js';
 import type { McpServer } from './agentenLogik.js';
 import {
-  engineErkennen, engineMcpKonfig, engineErlaubteNamen, engineHinweis, UNITY_MCP_GIT, UNITY_MCP_PAKET,
+  engineErkennen, engineMcpKonfig, engineErlaubteNamen, engineAusgeblendeteNamen, engineHinweis, UNITY_MCP_GIT, UNITY_MCP_PAKET,
   type Betriebssystem, type Engine,
 } from './engineMcpLogik.js';
 
@@ -81,7 +81,7 @@ export function unityMcpEinrichten(projekt: string): boolean {
   return true;
 }
 
-export interface EngineSitzung { engine: Engine; mcp: Record<string, McpServer>; erlaubt: string[]; hinweis: string }
+export interface EngineSitzung { engine: Engine; mcp: Record<string, McpServer>; erlaubt: string[]; ausgeblendet: string[]; hinweis: string }
 
 /**
  * Engine-Anbindung für eine Code-Sitzung: erkennt die Engine im Ordner, richtet sie ein und liefert den MCP-Server.
@@ -101,7 +101,7 @@ export async function engineFuerSitzung(cwd: string, melde: (t: string) => void 
     localAppData: process.env.LOCALAPPDATA,
   });
   if (!k.ok) return { engine, meldung: k.meldung };
-  return { engine, mcp: { [k.name]: k.server }, erlaubt: engineErlaubteNamen(engine), hinweis: engineHinweis(engine) };
+  return { engine, mcp: { [k.name]: k.server }, erlaubt: engineErlaubteNamen(engine), ausgeblendet: engineAusgeblendeteNamen(engine), hinweis: engineHinweis(engine) };
 }
 
 /** Grafische Sitzung für Editor-Fenster (Backend läuft unter Linux oft als Dienst ohne Anzeige-Variablen) */

@@ -173,8 +173,12 @@ export function codeOptionen(o: CodeOptionenEingabe): { prompt: string; options:
     maxTurns: MAX_ZUEGE[o.effort ?? 'mittel'],
     // „Hey AIRIS“-Aufgaben: keine Entwickler-Werkzeuge (gemessen: der Agent griff nach erledigter Aufgabe zu
     // vorschau_stoppen, das fragte nach Freigabe – und die Aufgabe wartete 8 Minuten)
-    ...(o.pruefer ? { disallowedTools: ['Edit', 'Write', 'MultiEdit', 'NotebookEdit'] } : {}),
-    ...(aufgabe ? { disallowedTools: ['mcp__airis__vorschau_starten', 'mcp__airis__vorschau_stoppen', 'mcp__airis__exe_bauen', 'mcp__airis__dauerlauf_starten', 'NotebookEdit', 'ExitPlanMode'] } : {}),
+    // gesperrte Engine-Werkzeuge gar nicht erst zeigen (Firma-Prüfer: zusätzlich keine Dateiänderungen)
+    ...(o.pruefer || aufgabe || o.engine ? { disallowedTools: [
+      ...(o.pruefer ? ['Edit', 'Write', 'MultiEdit', 'NotebookEdit'] : []),
+      ...(aufgabe ? ['mcp__airis__vorschau_starten', 'mcp__airis__vorschau_stoppen', 'mcp__airis__exe_bauen', 'mcp__airis__dauerlauf_starten', 'NotebookEdit', 'ExitPlanMode'] : []),
+      ...(o.engine?.ausgeblendet ?? []),
+    ] } : {}),
     // Optional: claude.exe von einem kurzen Pfad starten (Windows-Pfadgrenze von 260 Zeichen)
     ...(claudePfad() ? { pathToClaudeCodeExecutable: claudePfad() } : {}),
     // Aufwand → Denkbudget (Ollama reicht das als „think“ an qwen3.x weiter; niedrig = gar nicht denken)

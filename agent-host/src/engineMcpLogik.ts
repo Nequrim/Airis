@@ -104,6 +104,23 @@ export const ENGINE_WERKZEUGE: Record<Engine, string[] | null> = {
   unreal: null,
 };
 
+/**
+ * Bekannte gesperrte Werkzeuge je Engine – werden dem Modell gar nicht erst gezeigt (disallowedTools),
+ * damit das lokale Modell nicht zwischen 48 Werkzeugen sucht. Unity: Liste aus MCP for Unity 10.3.0.
+ */
+export const ENGINE_AUSGEBLENDET: Record<Engine, string[]> = {
+  unity: ['batch_execute', 'blender_bridge', 'debug_request_context', 'execute_code', 'execute_menu_item', 'execute_custom_tool',
+    'generate_audio', 'generate_image', 'generate_model', 'import_model', 'import_model_file', 'manage_animation', 'manage_graphics',
+    'manage_packages', 'manage_profiler', 'manage_script_capabilities', 'get_sha', 'manage_scriptable_object', 'manage_shader',
+    'manage_texture', 'manage_vfx', 'set_active_instance', 'unity_docs', 'unity_reflect'],
+  roblox: ['generate_mesh', 'generate_material', 'insert_asset'],
+  godot: [],
+  unreal: [],
+};
+export function engineAusgeblendeteNamen(engine: Engine): string[] {
+  return ENGINE_AUSGEBLENDET[engine].map((w) => `mcp__${engine}__${w}`);
+}
+
 /** Ist ein Werkzeugaufruf (mcp__<engine>__<werkzeug>) erlaubt? Andere Werkzeuge: kein Urteil (null). */
 export function engineWerkzeugErlaubt(toolName: string): boolean | null {
   const m = /^mcp__(unity|roblox|godot|unreal)__(.+)$/.exec(toolName);
