@@ -1,4 +1,4 @@
-import { LOKALE_ZEITLIMITS } from './modellWaechterLogik.js';
+import { LOKALE_SCHLANK, LOKALE_ZEITLIMITS } from './modellWaechterLogik.js';
 import { homedir } from 'node:os';
 import { WIN, pfadListe } from './plattform.js';
 import { join, dirname } from 'node:path';
@@ -92,5 +92,6 @@ export function claudeEnv(model: string, ohneDenken = false, extraPfade: string[
     DISABLE_TELEMETRY: '1',
     // lange Zeitlimits für den ersten Prompt auf langsamer Hardware (Begründung in modellWaechterLogik.ts)
     ...LOKALE_ZEITLIMITS,
+    ...LOKALE_SCHLANK,
   };
 }

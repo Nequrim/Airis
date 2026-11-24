@@ -1,5 +1,6 @@
 // Hardware-Scan (GPUs, RAM, CPU, Speicher) und Verwaltung mehrerer GPUs:
 // „Zusammen“ = ein Ollama über alle Karten, „Verteilen“ = je Karte ein eigenes Ollama (Unteragenten/Jury/Bild-KI parallel).
+import { llmWinAktiv, LLM_WIN_EINSTELLUNG } from './llmWin.js';
 import { execFile, execFileSync, spawn, type ChildProcess } from 'node:child_process';
 import { existsSync, readFileSync, readdirSync, realpathSync, writeFileSync, statfsSync } from 'node:fs';
 import { cpus, homedir, totalmem } from 'node:os';
@@ -136,6 +137,15 @@ export function sprachInstanz(port: number, karten: number[], o: { parallel?: nu
   const skript = join(dirname(fileURLToPath(import.meta.url)), 'airis-llm.mjs');
   const llm = process.platform === 'linux' && existsSync(skript) && existsSync('/etc/airis-llm/einstellungen.json')
     && (() => { try { return execFileSync('systemctl', ['is-active', 'airis-llm'], { encoding: 'utf8' }).trim() === 'active'; } catch { return false; } })();
+  // Windows: AIRIS-LLM (llama.cpp CUDA) statt Ollama, wenn eingerichtet
+  if (!llm && llmWinAktiv() && existsSync(skript)) {
+    return {
+      exe: process.execPath,
+      args: [skript, '--einstellungen', LLM_WIN_EINSTELLUNG, '--port', String(port), '--karten', karten.join(','),
+        ...(o.parallel ? ['--parallel', String(o.parallel)] : []), ...(o.kvTyp ? ['--kv', o.kvTyp] : []), ...(o.keepAliveS !== undefined ? ['--keep-alive', String(o.keepAliveS)] : [])],
+      env: { ...process.env },
+    };
+  }
   if (llm) {
     return {
       exe: process.execPath,

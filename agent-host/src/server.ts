@@ -83,6 +83,7 @@ import { netz3dEvents, netz3dStand, netz3dSetzen, netz3dPinOeffnen, geraetEntfer
 import { fernEvents, fernStand, fernSetzen, fernKopplung, fernTrennen, fernAntwort, fernGeraet, fernAnfragenOffen, fernAutostart, fernStoppen, fernExtrasPruefen, fernInstallieren } from './fern.js';
 import { spielBereit } from './spieleExport.js';
 import { editorLiveEvents, editorLiveZuschauen } from './editorLive.js';
+import { llmWinStarten, llmWinStoppen } from './llmWin.js';
 
 const PORT = Number(process.env.AIRIS_PORT ?? 4317);
 /** Dauerhafter Schlüssel (überlebt Neustarts → OBS-Link bleibt gültig). */
@@ -201,6 +202,8 @@ const clients = new Set<WebSocket>();
 const broadcast = (m: ServerMsg) => { const s = JSON.stringify(m); for (const c of clients) if (c.readyState === 1) c.send(s); };
 liveEvents.on('live', (e: { projekt: string; pfad: string; zeit: number }) => broadcast({ type: 'blenderLive', ...e }));
 const sessions = new SessionManager(broadcast);
+// Windows: AIRIS-LLM (llama.cpp CUDA) gleich beim Start hochfahren, wenn eingerichtet (ersetzt Ollama)
+void llmWinStarten();
 // Live-Ansicht des Engine-Editors: Bilder nur an Zuschauer, Schritte an alle
 const liveZuschauer = new Set<import('ws').WebSocket>();
 editorLiveEvents.on('bild', (e: { bild: string; zeit: number }) => { const t = JSON.stringify({ type: 'editorLiveBild', ...e }); for (const c of liveZuschauer) if (c.readyState === 1) c.send(t); });
@@ -690,7 +693,7 @@ http.listen(PORT, '127.0.0.1', () => {
 
 // ---------- Sauber beenden (0.19): keine verwaisten Prozesse, kein belegter Grafikspeicher ----------
 let beendet = false;
-function aufraeumen() { stoppeKid(); stoppeAlle(); pruefstaendeBeenden(); vorlesenStoppen(); hoerenBeenden(); }
+function aufraeumen() { stoppeKid(); stoppeAlle(); pruefstaendeBeenden(); vorlesenStoppen(); hoerenBeenden(); llmWinStoppen(); }
 async function sauberBeenden(grund: string) {
   if (beendet) return;
   beendet = true;

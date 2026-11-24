@@ -78,8 +78,8 @@ export function ollamaUmgebung(name: string): string | undefined {
     return undefined;
   }
   try {
-    const out = execFileSync('reg', ['query', 'HKCU\Environment', '/v', name], { encoding: 'utf8', windowsHide: true });
-    return out.match(new RegExp(`${name}\s+REG_\w+\s+(\S+)`))?.[1];
+    const out = execFileSync('reg', ['query', 'HKCU\\Environment', '/v', name], { encoding: 'utf8', windowsHide: true });
+    return out.match(new RegExp(`${name}\\s+REG_\\w+\\s+(\\S+)`))?.[1];
   } catch { return undefined; }
 }
 const kvTyp = () => (kvTypCache === null ? (kvTypCache = ollamaUmgebung('OLLAMA_KV_CACHE_TYPE')) : kvTypCache);
@@ -236,6 +236,9 @@ export function ollamaSicherstellen(): Promise<boolean> {
   ollamaStart = (async () => {
     if (await erreichbar()) return true;
     if (!WIN || !/127\.0\.0\.1|localhost/.test(OLLAMA)) return false;
+    // Windows mit AIRIS-LLM (llama.cpp CUDA): das statt Ollama starten
+    const { llmWinAktiv, llmWinStarten } = await import('./llmWin.js');
+    if (llmWinAktiv()) return llmWinStarten();
     const app = join(process.env.LOCALAPPDATA ?? '', 'Programs', 'Ollama', 'ollama app.exe');
     const exe = existsSync(app) ? app : 'ollama';
     try { spawn(exe, exe === app ? [] : ['serve'], { detached: true, stdio: 'ignore', windowsHide: true }).on('error', () => {}).unref(); } catch { return false; }

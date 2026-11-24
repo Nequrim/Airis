@@ -200,7 +200,7 @@ export function codeOptionen(o: CodeOptionenEingabe): { prompt: string; options:
     // Aufwand → Denkbudget (Ollama reicht das als „think“ an qwen3.x weiter; niedrig = gar nicht denken)
     ...(o.effort === 'niedrig' ? { thinking: { type: 'disabled' as const } }
       : o.effort ? { maxThinkingTokens: DENKBUDGET[o.effort] } : {}),
-    systemPrompt: { type: 'preset', preset: 'claude_code', append: [LOCAL_PROMPT_APPEND, erweiterbar(), ...(o.erwachsen ? [ERWACHSEN_SYSTEM] : [])].join('\n') },
+    systemPrompt: { type: 'preset', preset: 'claude_code', excludeDynamicSections: true, append: [LOCAL_PROMPT_APPEND, erweiterbar(), ...(o.erwachsen ? [ERWACHSEN_SYSTEM] : [])].join('\n') },
     canUseTool: o.canUseTool,
   };
   return { prompt, options };

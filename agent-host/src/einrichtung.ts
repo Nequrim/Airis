@@ -24,7 +24,8 @@ import type { EinrichtungPunkt, EinrichtungStand } from './protocol.js';
 import { stimmeVorbereiten } from './vorlesen.js';
 import { spracheEvents, spracheStand, sttInstallieren, weckwortInstallieren } from './spracherkennung.js';
 import { sttPunktText } from './hoerenLogik.js';
-import { llmDienstSkript, llmEinstellungAus, llmEinstellungText, llmUnitText, LLAMA_CPP, LLM_EINSTELLUNG, ollamaRueckfallSkript } from './einrichtungLogik.js';
+import { llmWinEinrichten, llmWinMoeglich, llmWinZuOllama } from './llmWin.js';
+import { llmDienstSkript, llmEinstellungAus, llmEinstellungText, llmUnitText, LLAMA_CPP, LLAMA_CPP_WIN, LLM_EINSTELLUNG, ollamaRueckfallSkript } from './einrichtungLogik.js';
 import { altGefunden, aptBefehl, aptUnbekannt, aufraeumPlan, dropinHinweis, dropinSkript, GRUB_DATEI, OLLAMA_DROPIN, OLLAMA_DROPIN_ALT, OLLAMA_DROPIN_ORDNER, pkexecHindernis, POLKIT_AGENT_MUSTER, runpmEingetragen, runpmSkript, runpmZustand, vulkanOk } from './einrichtungLogik.js';
 
 export const einrichtungEvents = new EventEmitter();
@@ -121,13 +122,20 @@ export function einrichtungStand(): EinrichtungStand {
   };
   // --- System / Treiber ---
   if (llmDienst) punkte.push({ id: 'ollama', gruppe: 'system', name: 'Sprachmodell-Dienst', zweck: 'Läuft die Sprachmodelle lokal', empfohlen: true, status: 'ok', text: `AIRIS-LLM mit llama.cpp ${LLAMA_CPP.version} (Ollama ist aus, bleibt als Rückfall installiert)` });
-  else punkte.push({ id: 'ollama', gruppe: 'system', name: 'Ollama', zweck: 'Läuft die Sprachmodelle lokal', empfohlen: true, ...st('ollama', ollamaLaeuft), ...(ollamaLaeuft ? { text: `Version ${ollamaVersion}` } : {}) });
+  // Windows mit AIRIS-LLM-Paket: Ollama wird nicht mehr gebraucht (nur als Rückfall)
+  else if (!(WIN && llmWinMoeglich())) punkte.push({ id: 'ollama', gruppe: 'system', name: 'Ollama', zweck: 'Läuft die Sprachmodelle lokal', empfohlen: true, ...st('ollama', ollamaLaeuft), ...(ollamaLaeuft ? { text: `Version ${ollamaVersion}` } : {}) });
   if (WIN) {
     const nv = hw?.gpus.find((g) => g.hersteller === 'nvidia');
     const alt = nv?.treiber && Number(nv.treiber.split('.')[0]) < 570;
     if (nv) punkte.push({ id: 'treiber', gruppe: 'system', name: `NVIDIA-Treiber (${nv.treiber ?? '?'})`, zweck: 'Für CUDA/Vulkan der Bild-, Video- und Sprach-KI', empfohlen: true, status: alt ? 'manuell' : 'ok', text: alt ? 'Veraltet – bitte über die NVIDIA-App aktualisieren' : 'Aktuell genug', link: 'https://www.nvidia.com/de-de/software/nvidia-app/' });
-    const tempo = ollamaUmgebung('OLLAMA_FLASH_ATTENTION') === '1' && /^q(8|4)_0$/i.test(ollamaUmgebung('OLLAMA_KV_CACHE_TYPE') ?? '');
-    punkte.push({ id: 'ollama-tempo', gruppe: 'system', name: 'Ollama-Tempo', zweck: 'Flash Attention + kleiner KV-Cache: doppelter Kontext im Grafikspeicher', empfohlen: true, ...st('ollama-tempo', tempo) });
+    if (llmWinMoeglich()) {
+      // llama.cpp (CUDA) statt Ollama: ≈ 2,5× schneller mit großen MoE-Modellen (Experten in den RAM), Prompt-Cache
+      punkte.push({ id: 'llm-dienst', gruppe: 'system', name: 'llama.cpp statt Ollama', zweck: `AIRIS-LLM: llama.cpp ${LLAMA_CPP_WIN.version} (CUDA) mit Ollama-Schnittstelle – schneller, Modelle aus .ollama bleiben. Ollama wird beendet, sein Autostart abgeschaltet.`, empfohlen: true, ...st('llm-dienst', llmDienst) });
+      if (llmDienst) punkte.push({ id: 'ollama-rueckfall', gruppe: 'system', name: 'Zurück zu Ollama', zweck: 'Nur falls mit llama.cpp etwas nicht läuft: AIRIS-LLM aus, Ollama-Autostart wieder an', empfohlen: false, status: 'fehlt' });
+    } else {
+      const tempo = ollamaUmgebung('OLLAMA_FLASH_ATTENTION') === '1' && /^q(8|4)_0$/i.test(ollamaUmgebung('OLLAMA_KV_CACHE_TYPE') ?? '');
+      punkte.push({ id: 'ollama-tempo', gruppe: 'system', name: 'Ollama-Tempo', zweck: 'Flash Attention + kleiner KV-Cache: doppelter Kontext im Grafikspeicher', empfohlen: true, ...st('ollama-tempo', tempo) });
+    }
   }
   if (LINUX) {
     const amd = hw?.gpus.some((g) => g.hersteller === 'amd');
@@ -234,6 +242,14 @@ async function ausfuehren(id: string) {
       mkdirSync(auf.ziel, { recursive: true });
       for (const s of auf.schritte) renameSync(s.von, s.nach);          // nur verschieben, nie löschen
       altVerschoben = auf.ziel.replace(HOME, '~');
+    } else if (id === 'llm-dienst' && WIN) {
+      await llmWinEinrichten(text);
+      await pruefeOllama();
+      variantenPruefen();
+    } else if (id === 'ollama-rueckfall' && WIN) {
+      text('Schaltet Ollama wieder ein …');
+      await llmWinZuOllama();
+      for (let i = 0; i < 30 && (llmDienst || !ollamaLaeuft); i++) { await new Promise((r) => setTimeout(r, 1000)); await pruefeOllama(); }
     } else if (id === 'llm-dienst') {
       if (!existsSync(LLM_SKRIPT)) throw new Error('AIRIS-LLM ist in dieser Version nicht enthalten (nur in der installierten App).');
       text(`Installiert llama.cpp ${LLAMA_CPP.version} und den Dienst (Passwortdialog) …`);

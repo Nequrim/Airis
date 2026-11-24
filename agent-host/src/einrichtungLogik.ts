@@ -174,9 +174,9 @@ export function dropinSkript(inhalt: string): string {
 // ---------- AIRIS-LLM: llama.cpp statt Ollama (nur Linux) ----------
 /** Fest eingetragene llama.cpp-Ausgabe (Vulkan, Linux x64) mit Prüfsumme – Update = neue Zeile hier. */
 export const LLAMA_CPP = {
-  version: 'b12590',
-  url: 'https://github.com/ggml-org/llama.cpp/releases/download/b12590/llama-b12590-bin-ubuntu-vulkan-x64.tar.gz',
-  sha256: '3b9b3c8a6412523b2a75f87b81b97c2f7c690b66dcad42e9c23f5859402a8c3a',
+  version: 'b12681',
+  url: 'https://github.com/ggml-org/llama.cpp/releases/download/b12681/llama-b12681-bin-ubuntu-vulkan-x64.tar.gz',
+  sha256: 'dda5771ed13276ad51fa79555c97b10a4f39f8f47ddbdeba5e300af4a984cb10',
   ordner: '/opt/llama.cpp',
 } as const;
 export const LLM_EINSTELLUNG = '/etc/airis-llm/einstellungen.json';
@@ -189,6 +189,33 @@ export function llmEinstellungAus(karten: number[], v: LlmVerbund): Record<strin
     llamaServer: `${LLAMA_CPP.ordner}/current/llama-server`, modelle: '/usr/share/ollama/.ollama/models', host: '127.0.0.1', port: 11434,
     kvTyp: v.kvTyp, parallel: v.parallel, maxGeladen: v.maxGeladen, karten: karten.join(','), keepAlive: -1,
     cacheRamMiB: 512, fitZielMiB: 256, flashAttention: 'on', standardKontext: 8192,
+    // Instanzen nach Bedarf (llm/replikLogik.ts): ab 3 Karten je Agent eine Instanz auf freien Karten; Prompt-Anfang wiederverwenden
+    instanzenAuto: karten.length >= 3, maxInstanzen: 2, leerlaufS: 300, instanzKontext: 65536, zusatz: ['--cache-reuse', '256'],
+  };
+}
+
+/**
+ * Windows: llama.cpp mit CUDA (offizielle Pakete, gleicher Build wie unter Linux) – AIRIS startet AIRIS-LLM selbst,
+ * ohne Dienst und ohne Administratorrechte; Ollama wird nicht mehr gebraucht (seine Modelle in .ollama bleiben in Gebrauch).
+ */
+export const LLAMA_CPP_WIN = {
+  version: 'b12681',
+  dateien: [
+    { url: 'https://github.com/ggml-org/llama.cpp/releases/download/b12681/llama-b12681-bin-win-cuda-12.4-x64.zip', sha256: 'c61130ea40b9d82a54a54c1f9d239663118e6c822fc03c613dfea2739c0f4d33', mb: 342 },
+    { url: 'https://github.com/ggml-org/llama.cpp/releases/download/b12681/cudart-llama-bin-win-cuda-12.4-x64.zip', sha256: '8c79a9b226de4b3cacfd1f83d24f962d0773be79f1e7b75c6af4ded7e32ae1d6', mb: 373 },
+  ],
+} as const;
+
+/**
+ * Einstellung für AIRIS-LLM unter Windows (eine NVIDIA-Karte): kein -ngl 999 fest, sondern einpassen – große MoE-Modelle
+ * (Qwen3-Coder-30B, 17 GB) lagern dann Experten in den Arbeitsspeicher aus statt nicht zu laden (12 GB-Karte).
+ */
+export function llmWinEinstellung(llamaOrdner: string, modelle: string): Record<string, unknown> {
+  return {
+    llamaServer: `${llamaOrdner}\\llama-server.exe`, modelle, host: '127.0.0.1', port: 11434,
+    kvTyp: 'q8_0', parallel: 1, maxGeladen: 2, karten: '', keepAlive: 1800,
+    cacheRamMiB: 2048, fitZielMiB: 512, flashAttention: 'on', standardKontext: 8192, einpassen: true,
+    instanzenAuto: false, zusatz: ['--cache-reuse', '256'],
   };
 }
 export const llmEinstellungText = (e: Record<string, unknown>) => `${JSON.stringify(e, null, 1)}\n`;

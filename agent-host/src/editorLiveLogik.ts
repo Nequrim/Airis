@@ -99,3 +99,25 @@ export function werAusSchluessel(key: string): string {
   const m = /~([^~]+)-\d{10,}$/.exec(key);
   return m ? m[1]! : 'AIRIS';
 }
+
+/**
+ * JPEG-Bilder aus einem MJPEG-Strom (ffmpeg image2pipe) herauslösen: Start FF D8, Ende FF D9.
+ * Gibt die fertigen Bilder und den unvollständigen Rest zurück.
+ */
+export function jpegsAusStrom(puffer: Buffer): { bilder: Buffer[]; rest: Buffer } {
+  const bilder: Buffer[] = [];
+  let pos = 0;
+  for (;;) {
+    const anfang = puffer.indexOf(Buffer.from([0xff, 0xd8]), pos);
+    if (anfang < 0) return { bilder, rest: Buffer.alloc(0) };
+    const ende = puffer.indexOf(Buffer.from([0xff, 0xd9]), anfang + 2);
+    if (ende < 0) return { bilder, rest: puffer.subarray(anfang) };
+    bilder.push(puffer.subarray(anfang, ende + 2));
+    pos = ende + 2;
+  }
+}
+
+/** ffmpeg-Argumente für die Windows-Bildschirmaufnahme (gdigrab, ≈ 4 Bilder/s, Breite LIVE_BREITE) */
+export function gdigrabArgumente(): string[] {
+  return ['-loglevel', 'error', '-f', 'gdigrab', '-framerate', '4', '-i', 'desktop', '-vf', `scale=${LIVE_BREITE}:-2`, '-q:v', '5', '-f', 'image2pipe', '-vcodec', 'mjpeg', '-'];
+}

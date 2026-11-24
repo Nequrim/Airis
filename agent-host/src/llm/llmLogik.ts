@@ -159,6 +159,8 @@ export interface DienstEinstellung {
   maxInstanzen: number;         // höchstens so viele Instanzen desselben Modells
   leerlaufS: number;            // Zusatz-Instanz nach so vielen Sekunden ohne Anfrage beenden
   instanzKontext: number;       // höchster Kontext je Instanz (0 = wie das Modell) – kleiner = passt auf weniger Karten
+  /** num_gpu des Modells (lc-*: 999 = alles auf die GPU) übergehen und llama.cpp einpassen lassen (-fit, MoE-Experten in den RAM) – Windows/12 GB */
+  einpassen: boolean;
 }
 
 export const STANDARD_EINSTELLUNG: DienstEinstellung = {
@@ -167,7 +169,7 @@ export const STANDARD_EINSTELLUNG: DienstEinstellung = {
   host: '127.0.0.1', port: 11434,
   kvTyp: 'q8_0', parallel: 1, maxGeladen: 2, karten: '', keepAlive: -1,
   cacheRamMiB: 512, fitZielMiB: 256, flashAttention: 'on', standardKontext: 8192, ladeZeitMs: 600_000, zusatz: [],
-  instanzenAuto: false, maxInstanzen: 2, leerlaufS: 300, instanzKontext: 0,
+  instanzenAuto: false, maxInstanzen: 2, leerlaufS: 300, instanzKontext: 0, einpassen: false,
 };
 
 export function bereinigeEinstellung(e: Partial<DienstEinstellung> | null | undefined): DienstEinstellung {
@@ -191,6 +193,7 @@ export function bereinigeEinstellung(e: Partial<DienstEinstellung> | null | unde
     maxInstanzen: zahl(x.maxInstanzen, 1, 8, 2),
     leerlaufS: zahl(x.leerlaufS, 30, 86400, 300),
     instanzKontext: zahl(x.instanzKontext, 0, 1_048_576, 0),
+    einpassen: x.einpassen === true,
   };
 }
 
@@ -223,7 +226,7 @@ export function startArgumente(w: ProzessWunsch, e: DienstEinstellung, port: num
   }
   // num_gpu aus dem Modell (lc-*: 999) → feste Schichten; sonst passt llama.cpp selbst ein (kleiner Rest je Karte statt ~1,9 GB)
   const ngl = Number(w.def.parameter.num_gpu);
-  if (Number.isFinite(ngl) && ngl >= 0) a.push('-ngl', String(Math.round(ngl)));
+  if (!e.einpassen && Number.isFinite(ngl) && ngl >= 0) a.push('-ngl', String(Math.round(ngl)));
   else a.push('-fitt', String(e.fitZielMiB));
   if (w.def.parameter.num_batch) a.push('-b', String(w.def.parameter.num_batch));
   a.push('-sm', 'layer', ...e.zusatz);

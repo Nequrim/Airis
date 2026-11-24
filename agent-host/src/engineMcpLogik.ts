@@ -71,7 +71,12 @@ export function engineMcpKonfig(engine: Engine, os: Betriebssystem, p: EnginePfa
       return { ok: true, name: 'roblox', server: { command: '/Applications/RobloxStudio.app/Contents/MacOS/StudioMCP' } };
     case 'godot':
       if (!p.npx) return { ok: false, meldung: 'Für Godot braucht AIRIS Node.js (npx).' };
-      return { ok: true, name: 'godot', server: { command: p.npx, args: ['-y', `@coding-solo/godot-mcp@${GODOT_MCP_VERSION}`], ...(p.godot ? { env: { GODOT_PATH: p.godot } } : {}) } };
+      {
+        // Windows: npx ist eine .cmd-Datei – ohne Shell nur über cmd /c startbar
+        const args = ['-y', `@coding-solo/godot-mcp@${GODOT_MCP_VERSION}`];
+        const server = os === 'windows' ? { command: 'cmd.exe', args: ['/c', p.npx, ...args] } : { command: p.npx, args };
+        return { ok: true, name: 'godot', server: { ...server, ...(p.godot ? { env: { GODOT_PATH: p.godot } } : {}) } };
+      }
     case 'unreal':
       return { ok: true, name: 'unreal', server: { type: 'http', url: UNREAL_MCP_URL } };
   }

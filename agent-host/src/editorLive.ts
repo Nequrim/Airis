@@ -5,14 +5,14 @@
  */
 import { EventEmitter } from 'node:events';
 import { createHash } from 'node:crypto';
-import { execFile } from 'node:child_process';
+import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import { mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { LINUX } from './plattform.js';
-import { ffmpegExe } from './werkzeuge.js';
+import { LINUX, WIN } from './plattform.js';
+import { ffmpegExe, installiere as werkzeugInstallieren } from './werkzeuge.js';
 import { anzeigeUmgebung } from './engineMcp.js';
-import { LIVE_BREITE, LIVE_MAX_FEHLER, naechsteWartezeit, schrittAnhaengen, schrittText, werAusSchluessel, type Schritt } from './editorLiveLogik.js';
+import { gdigrabArgumente, jpegsAusStrom, LIVE_BREITE, LIVE_MAX_FEHLER, naechsteWartezeit, schrittAnhaengen, schrittText, werAusSchluessel, type Schritt } from './editorLiveLogik.js';
 
 export const editorLiveEvents = new EventEmitter();
 let zuschauer = 0;
@@ -47,7 +47,40 @@ async function aufnahme(): Promise<Buffer | null> {
   }
 }
 
+/** Bild senden, wenn es sich geändert hat */
+function bildMelden(bild: Buffer) {
+  const hash = createHash('md5').update(bild).digest('hex');
+  if (hash === letzterHash) return;
+  letzterHash = hash;
+  editorLiveEvents.emit('bild', { bild: `data:image/jpeg;base64,${bild.toString('base64')}`, zeit: Date.now() });
+}
+
+/**
+ * Windows: EIN dauerhafter ffmpeg-Prozess (gdigrab) liefert ≈ 4 JPEG-Bilder/s über stdout – statt je Bild PowerShell
+ * (≈ 1 s, legte PNGs ab, schnitt bei Bildschirm-Skalierung ab). ffmpeg wird bei Bedarf einmal geladen.
+ */
+let strom: ChildProcess | null = null;
+async function windowsStrom() {
+  if (strom) return;
+  if (!ffmpegExe()) {
+    editorLiveEvents.emit('fehler', 'Lädt ffmpeg für die Live-Ansicht (einmalig) …');
+    try { await werkzeugInstallieren('ffmpeg'); } catch { /* unten gemeldet */ }
+  }
+  const exe = ffmpegExe() ?? 'ffmpeg';
+  let puffer: Buffer = Buffer.alloc(0);
+  strom = spawn(exe, gdigrabArgumente(), { windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] });
+  strom.on('error', () => { strom = null; editorLiveEvents.emit('fehler', 'ffmpeg fehlt – Einstellungen → Werkzeuge → ffmpeg installieren.'); });
+  strom.on('exit', () => { strom = null; });
+  strom.stdout?.on('data', (d: Buffer) => {
+    const r = jpegsAusStrom(Buffer.concat([puffer, d]));
+    puffer = r.rest.length > 8 * 1024 * 1024 ? Buffer.alloc(0) : r.rest;
+    const letztes = r.bilder[r.bilder.length - 1];
+    if (letztes) bildMelden(letztes);
+  });
+}
+
 async function schleife() {
+  if (WIN) return void windowsStrom();
   if (laeuft) return;
   laeuft = true;
   let fehler = 0;
@@ -59,8 +92,7 @@ async function schleife() {
         if (++fehler >= LIVE_MAX_FEHLER) { editorLiveEvents.emit('fehler', 'Bildschirm kann nicht aufgenommen werden (keine grafische Sitzung?).'); break; }
       } else {
         fehler = 0;
-        const hash = createHash('md5').update(bild).digest('hex');
-        if (hash !== letzterHash) { letzterHash = hash; editorLiveEvents.emit('bild', { bild: `data:image/jpeg;base64,${bild.toString('base64')}`, zeit: Date.now() }); }
+        bildMelden(bild);
       }
       await new Promise((r) => setTimeout(r, naechsteWartezeit(Date.now() - t0, fehler)));
     }
@@ -70,6 +102,7 @@ async function schleife() {
 /** Zuschauer an-/abmelden (UI öffnet/schließt die Live-Ansicht). Aufnahme läuft nur, solange jemand zuschaut. */
 export function editorLiveZuschauen(an: boolean) {
   zuschauer = Math.max(0, zuschauer + (an ? 1 : -1));
+  if (!zuschauer && strom) { try { strom.kill(); } catch { /* weg */ } strom = null; }
   if (an) { letzterHash = ''; void schleife(); editorLiveEvents.emit('schritte', schritte); }
 }
 

@@ -65,8 +65,10 @@ function unterordner(dir: string): string[] { try { return readdirSync(dir, { wi
 
 /** Unity-Editoren (Unity Hub legt sie unter Program Files\Unity\Hub\Editor\<version> ab). */
 export function unityEditoren(): Programm[] {
+  // Windows: dazu der eigene Installationsordner aus dem Unity Hub (Einstellungen → Installationsort)
+  const hubOrt = (() => { try { const v = JSON.parse(readFileSync(join(process.env.APPDATA ?? '', 'UnityHub', 'secondaryInstallPath.json'), 'utf8')); return typeof v === 'string' && v ? [v] : []; } catch { return []; } })();
   const basen = process.platform === 'win32'
-    ? ['C:\\Program Files\\Unity\\Hub\\Editor', 'D:\\Program Files\\Unity\\Hub\\Editor', join(process.env.ProgramFiles ?? 'C:\\Program Files', 'Unity', 'Hub', 'Editor')]
+    ? [...hubOrt, 'C:\\Program Files\\Unity\\Hub\\Editor', 'D:\\Program Files\\Unity\\Hub\\Editor', join(process.env.ProgramFiles ?? 'C:\\Program Files', 'Unity', 'Hub', 'Editor')]
     : [join(process.env.HOME ?? '', 'Unity', 'Hub', 'Editor')];
   const r: Programm[] = [];
   for (const b of new Set(basen)) for (const v of unterordner(b)) {

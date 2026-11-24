@@ -3,7 +3,7 @@
  * (Unity: Editor-Paket in Packages/manifest.json, uv für den Python-Server) und liefert die Konfiguration
  * für die Code-Sitzung. Logik: engineMcpLogik.ts.
  */
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { WIN, LINUX } from './plattform.js';
@@ -181,8 +181,15 @@ export async function unityEditorOeffnen(projekt: string, melde: (t: string) => 
   return { ok: true, text: `Unity ${ed.version} geöffnet: ${projekt}` };
 }
 
-/** Läuft schon ein Unity-Editor mit diesem Projekt? (Linux/macOS: ps; Windows: immer nein → Unity meldet selbst) */
+/**
+ * Läuft schon ein Unity-Editor mit diesem Projekt? Linux/macOS: ps. Windows: Unity hält Temp/UnityLockfile gesperrt,
+ * solange der Editor das Projekt offen hat – lässt es sich nicht exklusiv öffnen, läuft er (sonst zweiter Editor + Fehlerdialog).
+ */
 function laeuftUnityFuer(projekt: string): boolean {
-  if (WIN) return false;
+  if (WIN) {
+    const sperre = join(projekt, 'Temp', 'UnityLockfile');
+    if (!existsSync(sperre)) return false;
+    try { const fd = openSync(sperre, 'r+'); closeSync(fd); return false; } catch { return true; }
+  }
   try { return execFileSync('ps', ['-eo', 'args'], { encoding: 'utf8' }).split('\n').some((z) => /\/Unity(\s|$)/.test(z) && z.includes(projekt)); } catch { return false; }
 }

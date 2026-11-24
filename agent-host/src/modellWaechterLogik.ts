@@ -38,3 +38,21 @@ export const LOKALE_ZEITLIMITS: Record<string, string> = {
   CLAUDE_STREAM_IDLE_TIMEOUT_MS: '1800000',
   CLAUDE_BYTE_STREAM_IDLE_TIMEOUT_MS: '1800000',
 };
+
+/**
+ * Schlanker, gleichbleibender Prompt für lokale Modelle (Recherche 24.11.2026): Das Einlesen ist auf den RX 580 der
+ * Engpass (≈ 120 Tokens/s). Jede Anfrage soll mit demselben Anfang beginnen (Prompt-Cache greift) und möglichst kurz sein.
+ * - ATTRIBUTION_HEADER=0: sonst steckt ein Kennzeichen je Anfrage im Prompt-Anfang → Cache verfehlt (Bericht: ≈ 90 % langsamer)
+ * - Auto-Memory, Git-Anweisungen, mitgelieferte Skills, Explore/Plan-Agenten aus: AIRIS bringt eigene Skills/Unteragenten mit
+ * - MCP-Beschreibungen kürzen (Unity-Werkzeuge haben sehr lange Beschreibungen)
+ * - kein Netzverkehr zu Anthropic (Telemetrie, Updates) – alles lokal
+ */
+export const LOKALE_SCHLANK: Record<string, string> = {
+  CLAUDE_CODE_ATTRIBUTION_HEADER: '0',
+  CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1',
+  CLAUDE_CODE_DISABLE_GIT_INSTRUCTIONS: '1',
+  CLAUDE_CODE_DISABLE_BUNDLED_SKILLS: '1',
+  CLAUDE_CODE_DISABLE_EXPLORE_PLAN_AGENTS: '1',
+  CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1',
+  CLAUDE_CODE_MAX_MCP_DESCRIPTION_LENGTH: '800',
+};
