@@ -48,8 +48,11 @@ export function kartenFuerBedarf(karten: KarteLage[], bedarfBytes: number, erlau
 export interface InstanzLage { aktiv: number; plaetze: number; bereit: boolean; replik: number; zuletzt: number }
 
 /** Instanz für eine neue Anfrage: bereit, mit freiem Platz, die am wenigsten ausgelastete; sonst die mit den wenigsten Anfragen. */
-export function instanzWahl(liste: InstanzLage[]): number {
+export function instanzWahl(liste: InstanzLage[], bevorzugt = -1): number {
   if (!liste.length) return -1;
+  // Instanz-Treue: dieselbe Sitzung zurück auf ihre Instanz, wenn dort Platz ist – ihr Prompt-Anfang liegt im Cache
+  const b = liste[bevorzugt];
+  if (b && b.bereit && b.aktiv < b.plaetze) return bevorzugt;
   const mitPlatz = liste.map((x, i) => ({ x, i })).filter(({ x }) => x.bereit && x.aktiv < x.plaetze);
   const pool = mitPlatz.length ? mitPlatz : liste.map((x, i) => ({ x, i }));
   pool.sort((a, b) => a.x.aktiv / a.x.plaetze - b.x.aktiv / b.x.plaetze || a.x.replik - b.x.replik);

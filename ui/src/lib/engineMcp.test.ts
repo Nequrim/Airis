@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { engineAusText, engineErkennen, engineErlaubteNamen, engineHinweis, engineMcpKonfig, engineWerkzeugErlaubt, UNITY_MCP_GIT } from '../../../agent-host/src/engineMcpLogik';
+import { ENGINE_SKILLS, engineAirisWerkzeuge, engineAusText, engineErkennen, engineErlaubteNamen, engineHinweis, engineMcpKonfig, engineWerkzeugErlaubt, UNITY_MCP_GIT } from '../../../agent-host/src/engineMcpLogik';
 import { engineZeilen } from '../../../agent-host/src/firmaLogik';
 
 describe('Engine erkennen', () => {
@@ -66,5 +66,16 @@ describe('Werkzeug-Erlaubnisliste', () => {
     expect(engineHinweis('unity')).toMatch(/mcp__unity__\*.*scene_view_frame/);
     expect(engineZeilen('Unity-Spiel Insel').join('\n')).toMatch(/mcp__unity__.*KEINEN pruefBefehl/s);
     expect(engineZeilen('Taschenrechner')).toEqual([]);
+  });
+});
+
+describe('Engine-Sitzungen schlank', () => {
+  it('nur passende Skills und AIRIS-Werkzeuge', () => {
+    expect(ENGINE_SKILLS.unity).toEqual(['unity', 'spiele', 'tests', 'planen']);
+    expect(ENGINE_SKILLS.unity).not.toContain('blender');
+    const w = engineAirisWerkzeuge('unity');
+    expect([...w.erlaubt]).toContain('mcp__airis__unity_ausfuehren');
+    expect([...w.basis]).not.toContain('mcp__airis__pc_steuern');
+    expect([...engineAirisWerkzeuge('roblox').erlaubt]).toEqual(['mcp__airis__web_suche', 'mcp__airis__webseite_lesen']);
   });
 });

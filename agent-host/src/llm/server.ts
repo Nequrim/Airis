@@ -63,7 +63,7 @@ function definition(name: string): ModellDef {
 }
 
 /** Modell laden (oder laufenden Prozess nehmen). */
-async function bereit(name: string, wunschKontext?: number): Promise<{ p: Prozess; def: ModellDef; ladeMs: number }> {
+async function bereit(name: string, wunschKontext?: number, sitzung = ''): Promise<{ p: Prozess; def: ModellDef; ladeMs: number }> {
   const def = definition(name);
   const kv = kvVon(def.gewichte);
   const embedding = faehigkeiten(kv, def).includes('embedding');
@@ -77,7 +77,7 @@ async function bereit(name: string, wunschKontext?: number): Promise<{ p: Prozes
   } catch { /* ohne Schätzung */ }
   const vorher = Date.now();
   const lief = alleProzesse().length;
-  const p = await sicherstellen(anzeigeName(name), { def, kontext, parallel, embedding }, e, blob, bedarf);
+  const p = await sicherstellen(anzeigeName(name), { def, kontext, parallel, embedding }, e, blob, bedarf, sitzung);
   return { p, def, ladeMs: alleProzesse().length > lief ? Date.now() - vorher : 0 };
 }
 
@@ -201,7 +201,8 @@ async function durchleiten(req: IncomingMessage, res: ServerResponse, pfad: stri
   }
   const sseFehler = (text: string) => { res.write(`event: error\ndata: ${JSON.stringify({ type: 'error', error: { type: 'api_error', message: text.slice(0, 800) } })}\n\n`); res.end(); };
   try {
-    const { p, def } = await bereit(anzeigeName(b.model));
+    // Sitzung von Claude Code (metadata.user_id enthält die Sitzungskennung) → Instanz-Treue für den Prompt-Cache
+    const { p, def } = await bereit(anzeigeName(b.model), undefined, String(b?.metadata?.user_id ?? '').slice(-64));
     await mitProzess(p, async () => {
       const r = await postLokal(p.port, pfad, req.headers['anthropic-version'] ? { 'anthropic-version': String(req.headers['anthropic-version']) } : {}, JSON.stringify(vorspann(b, def)));
       clearInterval(ping);

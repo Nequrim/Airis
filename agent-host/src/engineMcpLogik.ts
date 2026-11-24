@@ -161,3 +161,24 @@ export function engineHinweis(engine: Engine): string {
   };
   return `[${name}-Editor ist über mcp__${engine}__* angebunden. Arbeite SICHTBAR im Editor (der Nutzer schaut live zu): ${ablauf[engine]} Lies die Konsole nach jedem Skript; erst fertig melden, wenn sie fehlerfrei ist und der Play-Test läuft. Andere Agenten arbeiten GLEICHZEITIG im selben Editor: keine andere Szene laden oder neu anlegen (außer die Szene existiert noch nicht), fremde Objekte nicht löschen oder umbenennen, eigene Objekte unter einem eigenen Elternobjekt (z. B. „Insel“, „Spieler“, „UI“) anlegen; Play-Test nur kurz.]`;
 }
+
+/**
+ * Skills für Engine-Sitzungen – statt aller 45 (gemessen 24.11.2026: der Artist lud im Unity-Projekt zweimal „blender“;
+ * jeder Skill verlängert den Prompt, und das Einlesen ist auf den RX 580 der Engpass).
+ */
+export const ENGINE_SKILLS: Record<Engine, string[]> = {
+  unity: ['unity', 'spiele', 'tests', 'planen'],
+  godot: ['godot', 'spiele', 'tests', 'planen'],
+  roblox: ['roblox', 'spiele', 'planen'],
+  unreal: ['unreal', 'spiele', 'planen'],
+};
+
+/** AIRIS-Werkzeuge für Engine-Sitzungen: Grundwerkzeuge (basis) und Skill-Werkzeuge (erlaubt) – ohne Blender/Video/Bild/PC */
+export function engineAirisWerkzeuge(engine: Engine): { basis: Set<string>; erlaubt: Set<string> } {
+  const n = (w: string) => `mcp__airis__${w}`;
+  const laeufer = { unity: 'unity_ausfuehren', godot: 'godot_ausfuehren', unreal: 'unreal_ausfuehren', roblox: '' }[engine];
+  return {
+    basis: new Set(['code_karte', 'prozesse'].map(n)),
+    erlaubt: new Set([laeufer, 'web_suche', 'webseite_lesen'].filter(Boolean).map(n)),
+  };
+}

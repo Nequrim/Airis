@@ -1,0 +1,37 @@
+// Direkte Brücke zum Unity-Editor (MCP for Unity 10.3.0, Port 6400): Rahmenformat, wann AIRIS selbst einliest/hinschaut.
+import { describe, expect, it } from 'vitest';
+import { betrifftAssets, rahmen, rahmenLesen, rahmenZiel, refreshFaellig, REFRESH_ABSTAND_MS, UNITY_GRUSS } from '../../../agent-host/src/unityBrueckeLogik';
+
+describe('Rahmenformat', () => {
+  it('8 Byte Länge (Big-Endian) + JSON, hin und zurück', () => {
+    const b = rahmen({ type: 'refresh_unity', params: { mode: 'if_dirty', scope: 'all' } });
+    expect(Number(b.readBigUInt64BE(0))).toBe(b.length - 8);
+    const r = rahmenLesen(Buffer.concat([b, Buffer.from('xy')]));
+    expect(JSON.parse(r![0])).toEqual({ type: 'refresh_unity', params: { mode: 'if_dirty', scope: 'all' } });
+    expect(r![1].toString()).toBe('xy');
+    expect(rahmenLesen(b.subarray(0, 10))).toBeNull();
+  });
+  it('erkennt den Gruß der Brücke', () => {
+    expect(UNITY_GRUSS.test('WELCOME UNITY-MCP 1 FRAMING=1')).toBe(true);
+    expect(UNITY_GRUSS.test('HTTP/1.1 200 OK')).toBe(false);
+  });
+});
+
+describe('Wann AIRIS den Editor anstößt', () => {
+  it('Refresh nach Änderungen unter Assets/', () => {
+    expect(betrifftAssets('Write', { file_path: '/p/Assets/Scripts/Spieler.cs' })).toBe(true);
+    expect(betrifftAssets('Edit', { file_path: 'README.md' })).toBe(false);
+    expect(betrifftAssets('Bash', { command: 'mkdir -p Assets/Scripts Assets/Scenes' })).toBe(true);
+    expect(betrifftAssets('Bash', { command: 'ls Assets/' })).toBe(false);
+    expect(betrifftAssets('Read', { file_path: 'Assets/x.cs' })).toBe(false);
+  });
+  it('Kamera zum angelegten Objekt', () => {
+    expect(rahmenZiel('mcp__unity__manage_gameobject', { action: 'create', name: 'Insel' })).toBe('Insel');
+    expect(rahmenZiel('mcp__unity__manage_gameobject', { action: 'delete', name: 'Insel' })).toBeNull();
+    expect(rahmenZiel('mcp__unity__read_console', {})).toBeNull();
+  });
+  it('entprellt', () => {
+    expect(refreshFaellig(0, REFRESH_ABSTAND_MS)).toBe(true);
+    expect(refreshFaellig(1000, 2000)).toBe(false);
+  });
+});

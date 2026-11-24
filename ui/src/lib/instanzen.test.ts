@@ -34,6 +34,10 @@ describe('Instanz wählen und Ausbau', () => {
     expect(instanzWahl([inst(2), inst(1, true, 1)])).toBe(1);
     expect(instanzWahl([])).toBe(-1);
   });
+  it('Instanz-Treue: dieselbe Sitzung zurück auf ihre Instanz, wenn dort Platz ist', () => {
+    expect(instanzWahl([inst(0), inst(0, true, 1)], 1)).toBe(1);
+    expect(instanzWahl([inst(0), inst(1, true, 1)], 1)).toBe(0);
+  });
   it('weitere Instanz nur, wenn alle belegt sind – auch während eine lädt', () => {
     expect(weitereInstanzNoetig([inst(1)], 2)).toBe(true);
     expect(weitereInstanzNoetig([inst(0)], 2)).toBe(false);

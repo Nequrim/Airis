@@ -11,7 +11,8 @@ import { abbauFaellig, instanzWahl, kartenFuerBedarf, vulkanIndizes, weitereInst
 export interface Prozess {
   schluessel: string; wunsch: ProzessWunsch; port: number; kind: ChildProcess;
   namen: Set<string>; letzterName: string; start: number; bereit: Promise<void>; ladeMs: number;
-  aktiv: number; wartend: number; zuletzt: number; ablauf: number;   // Ablauf: Zeitpunkt (ms) oder -1 = nie
+  aktiv: number; wartend: number; zuletzt: number; ablauf: number;
+  /** Sitzungen (Claude-Code-Kennung), die zuletzt hier liefen – für die Instanz-Treue (Prompt-Cache) */ sitzungen: string[];   // Ablauf: Zeitpunkt (ms) oder -1 = nie
   vramVorher: number; vramBytes: number; log: string[];
 }
 
@@ -102,11 +103,14 @@ let sperre: Promise<unknown> = Promise.resolve();
 /** Noch unter der Sperre als wartend zählen – sonst sähe die nächste Anfrage die Instanz als frei */
 const gemerkt = (p: Prozess) => { p.wartend++; return p; };
 async function sicherstellenAuto(name: string, w: ProzessWunsch, e: DienstEinstellung, blob: (d: string) => string, bedarfBytes: number,
-  basisGleich: (p: Prozess) => boolean): Promise<Prozess> {
+  basisGleich: (p: Prozess) => boolean, sitzung = ''): Promise<Prozess> {
   leerlaufMs = e.leerlaufS * 1000;
   // Entscheidung + Start unter Sperre: zwei gleichzeitige Anfragen dürfen nicht dieselben Karten wählen
   const wahl = sperre.then(async () => {
     const eigene = [...prozesse.values()].filter((x) => basisGleich(x) && x.wunsch.kontext >= w.kontext && x.wunsch.karten);
+    const treu = sitzung ? eigene.findIndex((x) => x.sitzungen.includes(sitzung)) : -1;
+    const t = eigene[treu];
+    if (t && t.ladeMs > 0 && t.aktiv + t.wartend < t.wunsch.parallel) return gemerkt(t);
     if (!eigene.length || weitereInstanzNoetig(eigene.map(lage), e.maxInstanzen)) {
       const karten = kartenFuerBedarf(kartenLage(e), bedarfBytes, e.karten ? e.karten.split(',').map(Number) : undefined);
       if (karten) {
@@ -122,11 +126,12 @@ async function sicherstellenAuto(name: string, w: ProzessWunsch, e: DienstEinste
         return gemerkt(await starte({ ...w, karten: e.karten || '0', replik: 0 }, e, blob));
       }
     }
-    return gemerkt(eigene[instanzWahl(eigene.map(lage))]!);
+    return gemerkt(eigene[instanzWahl(eigene.map(lage), treu)]!);
   });
   sperre = wahl.catch(() => {});
   const p = await wahl;
   p.namen.add(name); p.letzterName = name; p.zuletzt = Date.now();
+  if (sitzung && !p.sitzungen.includes(sitzung)) { p.sitzungen.push(sitzung); if (p.sitzungen.length > 8) p.sitzungen.shift(); }
   try { await p.bereit; } finally { p.wartend--; }
   return p;
 }
@@ -135,10 +140,10 @@ async function sicherstellenAuto(name: string, w: ProzessWunsch, e: DienstEinste
  * Prozess für ein Modell sicherstellen. Läuft schon einer mit gleicher Basis und mindestens so großem Kontext, wird er
  * genommen (kein Neuladen, wenn ein Client einen kleineren num_ctx schickt – BauBot schickt 4096/8192).
  */
-export async function sicherstellen(name: string, w: ProzessWunsch, e: DienstEinstellung, blob: (d: string) => string, bedarfBytes = 0): Promise<Prozess> {
+export async function sicherstellen(name: string, w: ProzessWunsch, e: DienstEinstellung, blob: (d: string) => string, bedarfBytes = 0, sitzung = ''): Promise<Prozess> {
   const basisGleich = (p: Prozess) => p.wunsch.def.gewichte === w.def.gewichte && (p.wunsch.def.projektor ?? '') === (w.def.projektor ?? '')
     && p.wunsch.def.adapter.join(',') === w.def.adapter.join(',') && p.wunsch.embedding === w.embedding;
-  if (e.instanzenAuto && !w.embedding) return sicherstellenAuto(name, { ...w, parallel: 1 }, e, blob, bedarfBytes, basisGleich);
+  if (e.instanzenAuto && !w.embedding) return sicherstellenAuto(name, { ...w, parallel: 1 }, e, blob, bedarfBytes, basisGleich, sitzung);
   let p = [...prozesse.values()].find((x) => basisGleich(x) && x.wunsch.kontext >= w.kontext && x.wunsch.parallel >= w.parallel);
   if (!p) {
     // gleiche Basis mit zu kleinem Kontext → ersetzen
@@ -189,7 +194,7 @@ async function starte(w: ProzessWunsch, e: DienstEinstellung, blob: (d: string) 
   kind.stdout?.on('data', merke); kind.stderr?.on('data', merke);
   const start = Date.now();
   const p: Prozess = {
-    schluessel, wunsch: w, port, kind, namen: new Set(), letzterName: '', start, ladeMs: 0, aktiv: 0, wartend: 0, zuletzt: start, ablauf: -1,
+    schluessel, wunsch: w, port, kind, namen: new Set(), letzterName: '', start, ladeMs: 0, aktiv: 0, wartend: 0, zuletzt: start, sitzungen: [], ablauf: -1,
     vramVorher, vramBytes: 0, log, bereit: Promise.resolve(),
   };
   setzeAblauf(p, e.keepAlive);

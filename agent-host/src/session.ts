@@ -33,6 +33,14 @@ import { agentenUebersicht, fragenNormalisieren } from './agentenLogik.js';
 import { engineFuerSitzung, type EngineSitzung } from './engineMcp.js';
 import { engineWerkzeugErlaubt } from './engineMcpLogik.js';
 import { editorLiveWerkzeug } from './editorLive.js';
+import { unityHooks } from './unityBruecke.js';
+
+/** Zwei Hook-Sätze zusammenführen (je Ereignis beide Matcher-Listen) */
+function mitHooks<T extends Record<string, unknown[] | undefined>>(a: T, b: Partial<T>): T {
+  const aus = { ...a } as Record<string, unknown[] | undefined>;
+  for (const [k, v] of Object.entries(b)) if (v) aus[k] = [...(aus[k] ?? []), ...(v as unknown[])];
+  return aus as T;
+}
 
 /** Rechte im Dauerlauf mit Befehlen (niemand kann Rückfragen beantworten). */
 /** Risiko einer PC-Aktion aus den Werkzeug-Argumenten. */
@@ -135,7 +143,9 @@ export interface CodeOptionenEingabe {
 export function codeOptionen(o: CodeOptionenEingabe): { prompt: string; options: Options } {
   const { aufgabe, rueckfrage, eigene } = o;
   const schlank = o.schlank && !aufgabe && o.unbeaufsichtigt !== 'pruefstand' ? fuerSitzungSchlank(o.text, o.cwd) : null;
-  const sk = schlank ? { skills: schlank.skills, werkzeuge: schlank.werkzeuge } : o.sk;
+  // Engine-Projekt: nur passende Skills und wenige AIRIS-Werkzeuge (Prompt kürzer – Einlesen ist der Engpass)
+  const sk = o.engine ? { skills: o.engine.skills, werkzeuge: o.engine.airis.erlaubt } : schlank ? { skills: schlank.skills, werkzeuge: schlank.werkzeuge } : o.sk;
+  const basis = o.engine ? o.engine.airis.basis : schlank?.basis;
   // schlank: Agent-Werkzeug nur über die Stufe (nicht über den Skill „unteragenten“)
   const mitAgent = schlank ? o.mitUnteragenten || eigene.length > 0 : o.mitAgent;
   // Code-Karte beim Start (nur kleine/mittlere Projekte, max. ~1500 Tokens) – spart viele Glob/Grep/Read-Runden
@@ -160,13 +170,13 @@ export function codeOptionen(o: CodeOptionenEingabe): { prompt: string; options:
     tools: [...(aufgabe && WIN ? TOOLS.map((t) => (t === 'Bash' ? 'PowerShell' : t)) : TOOLS), 'NotebookEdit', 'WebFetch', 'TaskStop', 'Skill', 'ExitPlanMode', ...(mitAgent ? ['Agent'] : [])],
     ...(o.mitUnteragenten ? { agents: UNTERAGENTEN as unknown as Record<string, { description: string; prompt: string; tools?: string[]; model?: 'inherit' }> } : {}),
     // alle Skills (mitgelieferte, eigene, Projekt- und Plugin-Skills); im Dauerlauf mit Ast-Auswahl nur die gewählten
-    skills: o.nurAeste?.length || schlank ? [...sk.skills, ...projektSkills(o.cwd)] : 'all',
+    skills: o.nurAeste?.length || schlank || o.engine ? [...sk.skills, ...projektSkills(o.cwd)] : 'all',
     ...(o.offen && eigenePlugins().length ? { plugins: eigenePlugins() } : {}),
     strictMcpConfig: true,
-    mcpServers: { ...(o.offen ? eigeneMcp() : {}), airis: airisTools(() => o.cwd, aufgabe ? undefined : sk.werkzeuge, schlank?.basis), ...(rueckfrage ? { nutzer: rueckfrage } : {}), ...(o.engine?.mcp ?? {}), ...o.mcp } as Record<string, any>,
+    mcpServers: { ...(o.offen ? eigeneMcp() : {}), airis: airisTools(() => o.cwd, aufgabe ? undefined : sk.werkzeuge, basis), ...(rueckfrage ? { nutzer: rueckfrage } : {}), ...(o.engine?.mcp ?? {}), ...o.mcp } as Record<string, any>,
     settingSources: ['user', 'project'],
     // Harness für lokale Modelle: Prüfung vor „fertig“ (nicht im Prüfstand/bei Aufgaben auf dem PC), Schleifenschutz, Edit-Hilfe
-    hooks: harnessHooks({ cwd: o.cwd, pruefen: o.pruefen && !o.pruefer, sitzung: o.sitzung, ...(o.melde ? { melde: o.melde } : {}) }),
+    hooks: mitHooks(harnessHooks({ cwd: o.cwd, pruefen: o.pruefen && !o.pruefer, sitzung: o.sitzung, ...(o.melde ? { melde: o.melde } : {}) }), o.engine?.engine === 'unity' ? unityHooks() : {}),
     includePartialMessages: true,
     abortController: o.abort,
     // harte Grenze je Stufe (Recherche: mehr Runden helfen lokalen Modellen nicht, sie verfangen sich nur länger)
