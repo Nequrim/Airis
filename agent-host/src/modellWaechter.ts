@@ -33,8 +33,10 @@ export function modellAufwaermen(model: string, melde?: (t: string) => void): Pr
   if (da) return da;
   const p = (async () => {
     const vorher = await geladen();
-    // schon geladen und geprüft → nichts tun; wurde es inzwischen entladen, gilt es wieder als ungeprüft
-    if (gesund.has(n) && vorher.some((m) => name(m.name) === n)) return;
+    // schon geladen → nichts tun: Der Kriechgang tritt beim ersten Laden nach dem Hochfahren auf. Eine Probe gegen ein
+    // laufendes Modell stellt sich bei AIRIS-LLM-Instanzen (ein Platz je Instanz) hinter die Arbeit eines anderen Agenten,
+    // läuft ins Zeitlimit und entlädt das Modell mitten in der Arbeit (gemessen 24.11.2026, Unity-Probe).
+    if (vorher.some((m) => name(m.name) === n)) { gesund.add(n); return; }
     gesund.delete(n);
     const gb = (vorher.find((m) => name(m.name) === n)?.size ?? 20e9) / 1e9;
     for (let versuch = 0; ; versuch++) {
