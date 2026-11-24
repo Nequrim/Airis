@@ -30,6 +30,16 @@ Das Einlesen des Prompts ist auf langsamen Karten der Engpass. Jede Anfrage begi
 - Abgeschaltet: Auto-Memory (der Agent schrieb sonst MEMORY.md mitten im Paket), Git-Anweisungen, mitgelieferte Claude-Skills (AIRIS bringt eigene mit), Explore/Plan-Agenten.
 - MCP-Beschreibungen werden auf 800 Zeichen gekürzt; kein Netzverkehr zu Anthropic.
 - `excludeDynamicSections`: Git-Status und Datum stehen nicht mehr im gemeinsamen Prompt-Anfang.
+- **Benchmark Qwen3-Coder-30B auf 3 RX 580** (`llama-bench`, Einlesen 4096 / Schreiben 128 Tokens, Tokens/s):
+
+  | Build | Flash-Attention | Batch (`-ub`) | Einlesen | Schreiben |
+  |---|---|---|---|---|
+  | b12668 | an | 512 | 244,7 | 37,5 |
+  | b12681 | an | 512 | 244,6 | **38,3** |
+  | b12681 | an | 2048 | 239,2 | 38,7 |
+  | b12681 | aus | 512 | 252,7 | 35,6 |
+
+  Ergebnis: Die Standardwerte bleiben (FA an, `-ub` 512). Der große Gewinn kommt aus der Aufteilung: Eine Instanz auf 3 Karten liest ≈ 245 Tokens/s ein, früher waren es mit 1 Prozess über 6 Karten und 2 Plätzen ≈ 120.
 - **llama.cpp b12681** auch auf dem Pop-PC (Einrichtung lädt es, Prüfsumme). Nach einem Update startet `postinst` den Dienst `airis-llm` neu.
 - „Einrichten“ schreibt jetzt die Instanz-Einstellungen mit (`instanzenAuto` ab 3 Karten, `instanzKontext 65536`, `--cache-reuse 256`), sonst gingen sie verloren.
 - **Wächter:**
