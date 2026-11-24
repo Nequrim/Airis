@@ -155,7 +155,7 @@ export function Seitenleiste({ onSuche }: { onSuche: () => void }) {
           <div className="text-[13px]">AIRIS <span className="text-muted">· lokal</span></div>
           <div className="text-[11px] text-muted truncate flex items-center gap-1.5" title={gpuTipp || undefined}>
             <span className={`w-1.5 h-1.5 rounded-full ${!app.verbunden ? 'bg-err' : app.status?.ollama === false ? 'bg-warn' : 'bg-ok'}`} />
-            {!app.verbunden ? 'Backend getrennt' : app.status?.ollama === false ? 'Ollama aus' : gpu ? gpuText : 'bereit'}
+            {!app.verbunden ? 'Backend getrennt' : app.status?.ollama === false ? `${app.status?.dienst ?? 'Ollama'} aus` : gpu ? gpuText : 'bereit'}
           </div>
           {app.verbunden && aufCpu.length > 0 && (
             <div className="text-[11px] text-warn truncate" title={gpuTipp}>{Math.max(...aufCpu.map((m) => m.cpuProzent ?? 0))} % auf CPU – langsamer</div>

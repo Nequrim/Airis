@@ -7,12 +7,13 @@ import { SPRACHMODELLE } from '../../../agent-host/src/katalog';
 export function useStartZustand(): { text: string; fehler: boolean; laden?: boolean } | null {
   const app = useApp();
   if (!app.verbunden) return { text: 'AIRIS startet … (Verbindung zum Hintergrunddienst)', fehler: false };
-  if (app.status?.ollama === false) return { text: 'Ollama läuft nicht – starte die Ollama-App oder installiere sie unter Einstellungen → Modelle & Downloads.', fehler: true };
+  const dienst = app.status?.dienst ?? 'Ollama';
+  if (app.status?.ollama === false) return { text: dienst === 'llama.cpp' ? 'Der Sprachmodell-Dienst (llama.cpp) antwortet nicht – Einstellungen → Einrichtung öffnen.' : 'Ollama läuft nicht – starte die Ollama-App oder installiere sie unter Einstellungen → Modelle & Downloads.', fehler: true };
   if (!app.models.length) {
     const pull = app.pulls.find((p) => p.laeuft);
     if (pull) return { text: `Lade ${pull.tag} … ${pull.gesamt ? `${Math.round((pull.geladen / pull.gesamt) * 100)} %` : pull.text}`, fehler: false };
     if (app.modelleGeladen && app.status?.ollama) return { text: `Noch kein Sprachmodell installiert.`, fehler: true, laden: true };
-    return { text: 'Lade Modelle aus Ollama …', fehler: false };
+    return { text: `Lade Modelle (${dienst}) …`, fehler: false };
   }
   return null;
 }

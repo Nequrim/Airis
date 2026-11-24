@@ -124,7 +124,7 @@ export function KidTab({ sichtbar }: { sichtbar: boolean }) {
             {kameraAn && <button className="text-err font-semibold" title="Kamera ausschalten" onClick={() => kamera.current?.aus()}>🔴 Kamera aus</button>}
             {e.erwachsen && <span className="text-err">🔞 18+</span>}
             {fehler && <span className="text-warn max-w-[220px] truncate" title={fehler}>⚠ {fehler}</span>}
-            <span className="flex items-center gap-1.5 text-muted" title={z?.ollama.version ? `Ollama ${z.ollama.version}` : 'Ollama nicht gestartet'}>
+            <span className="flex items-center gap-1.5 text-muted" title={z?.ollama.version ? 'Sprachmodell-Dienst läuft' : 'Sprachmodell-Dienst nicht gestartet'}>
               <span className={`w-2 h-2 rounded-full ${z?.ollama.version ? 'bg-ok' : 'bg-warn'}`} />
               {z?.ollama.chat_modell ? z.ollama.chat_modell.replace(/:latest$/, '') : fehler ? 'startet …' : 'eigenes Gehirn'}
             </span>

@@ -57,7 +57,7 @@ const ABSCHNITTE: Abschnitt[] = [
   { id: 'feintuning', titel: 'Sprachmodell feintunen', icon: IAnpassen, gruppe: 'KI & Modelle', inhalt: <FeintuningBereich /> },
   { id: 'erwachsen', titel: '18+-Modus', icon: ISchild, gruppe: 'Erweitert', inhalt: <ErwachsenBereich />, gefahr: true },
   { id: 'info', titel: 'Über AIRIS', icon: ISchild, gruppe: 'Allgemein', inhalt: <div className="text-sm space-y-1">
-    <p>Coding-Agent: Claude Code (Agent SDK) mit lokalen Modellen über Ollama – komplett offline.</p>
+    <p>Coding-Agent: Claude Code (Agent SDK) mit lokalen Modellen über llama.cpp (AIRIS-LLM) bzw. Ollama – komplett offline.</p>
     <p>AIRIS-KID: lernende KI mit eigenem Gehirn, Avatar, Kamera und Regeln.</p>
     <p>Skills: 47 Fachgebiete (Blender-3D, Videoschnitt, Dokumente, Spiele …) sind immer aktiv – die KI nutzt sie in Chat und Code automatisch. Eigene Agenten, Skills und MCP-Server wie bei Claude Code: Einstellungen → Agenten & Erweiterungen.</p>
     <p>Desktop-Figur: Idee nach Capri (github.com/lachydotmcg/capri-desktop, © Lachy, PolyForm Noncommercial) – eigene Umsetzung und eigene Figur.</p>

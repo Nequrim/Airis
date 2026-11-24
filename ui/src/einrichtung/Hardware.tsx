@@ -106,8 +106,8 @@ export function HardwareBereich() {
           <div className="text-xs uppercase tracking-wide text-muted mb-1.5">Wie sollen die {gewaehlt.length} Karten arbeiten?</div>
           <div className="grid sm:grid-cols-2 gap-2">
             {([
-              ['zusammen', 'Zusammen wie eine GPU', `Ein Ollama verteilt große Modelle über alle Karten (${(vram / 1024).toFixed(0)} GB gesamt). Beste Qualität – die 35B-Modelle passen komplett in den Grafikspeicher.`],
-              ['verteilen', 'Aufgaben verteilen', 'Jede Karte bekommt ein eigenes Ollama: Unteragenten, Jury und Bild-/Video-KI laufen gleichzeitig. Am schnellsten bei vielen Teilaufgaben.'],
+              ['zusammen', 'Zusammen wie eine GPU', `Ein Sprachmodell-Dienst verteilt große Modelle über alle Karten (${(vram / 1024).toFixed(0)} GB gesamt). Beste Qualität – die 35B-Modelle passen komplett in den Grafikspeicher.`],
+              ['verteilen', 'Aufgaben verteilen', 'Jede Karte bekommt einen eigenen Sprachmodell-Dienst: Unteragenten, Jury und Bild-/Video-KI laufen gleichzeitig. Am schnellsten bei vielen Teilaufgaben.'],
             ] as const).map(([id, titel, text]) => (
               <button key={id} onClick={() => setEntwurf({ ...e, modus: id })}
                 className={`text-left rounded-xl border p-3 transition-colors ${e.modus === id ? 'border-accent bg-accent/10' : 'border-line hover:bg-hover'}`}>
@@ -117,7 +117,7 @@ export function HardwareBereich() {
           </div>
           <label className="flex items-center gap-2 mt-2 klein">Bild-/Video-KI auf
             <select className="feld !py-1 !w-auto" value={e.bildKarte ?? ''} onChange={(x) => setEntwurf({ ...e, bildKarte: x.target.value === '' ? undefined : Number(x.target.value) })}>
-              <option value="">{e.modus === 'verteilen' ? 'automatisch (letzte Karte)' : 'gleiche Karten wie Ollama'}</option>
+              <option value="">{e.modus === 'verteilen' ? 'automatisch (letzte Karte)' : 'gleiche Karten wie die Sprachmodelle'}</option>
               {gewaehlt.map((g) => <option key={g.index} value={g.index}>GPU {g.index}</option>)}
             </select>
           </label>
@@ -128,7 +128,7 @@ export function HardwareBereich() {
             Für parallele Unteragenten ist „Aufgaben verteilen“ gedacht.
           </p>}
           {hw.plan && <div className="klein mt-2">
-            Plan: Haupt-Ollama auf GPU {hw.plan.hauptKarten.join(', ') || '–'}
+            Plan: Sprachmodelle auf GPU {hw.plan.hauptKarten.join(', ') || '–'}
             {hw.plan.helfer.length ? ` · ${hw.plan.helfer.length} Helfer (${hw.plan.helfer.map((x) => `GPU ${x.karte}`).join(', ')}) für parallele Unteragenten` : ''}
             {hw.plan.bildKarte != null ? ` · Bild-KI auf GPU ${hw.plan.bildKarte}` : ''}
           </div>}
@@ -142,7 +142,7 @@ export function HardwareBereich() {
         <button className="btn" onClick={() => socket.send({ type: 'hardwareScannen' })}>Neu scannen</button>
         {geaendert && <button className="btn-primary" disabled={!e.karten.length} onClick={() => socket.send({ type: 'gpuEinstellung', einstellung: e })}>Übernehmen</button>}
       </div>
-      {geaendert && <p className="klein">Unter Linux danach in „Modelle & Downloads“ den Schritt „Ollama für deine Grafikkarten“ ausführen, damit der Ollama-Dienst die neue Kartenwahl nutzt.</p>}
+      {geaendert && <p className="klein">Unter Linux danach in „Modelle & Downloads“ den Schritt „Ollama für deine Grafikkarten“ bzw. „llama.cpp statt Ollama“ ausführen, damit der Ollama-Dienst die neue Kartenwahl nutzt.</p>}
     </div>
   );
 }

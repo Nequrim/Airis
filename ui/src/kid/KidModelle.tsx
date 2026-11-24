@@ -67,8 +67,8 @@ export function KidModelle({ z, aktualisieren }: { z: Zustand | null; aktualisie
       <div className="p-4 space-y-4 max-w-5xl">
         <div className="karte flex items-center gap-2 text-sm">
           <span className={`w-2.5 h-2.5 rounded-full ${m?.ollama ? 'bg-ok' : 'bg-warn'}`} />
-          {m?.ollama ? <><b>Ollama {m.ollama} läuft</b><span className="klein">– Modelle laufen lokal auf deiner Grafikkarte. Nichts verlässt deinen PC.</span></>
-            : <><b>Ollama läuft nicht</b><span className="klein">– AIRIS-KID funktioniert auch ohne (nur eigenes Gehirn). Ollama starten und diese Seite neu öffnen.</span></>}
+          {m?.ollama ? <><b>Sprachmodell-Dienst läuft</b><span className="klein">– Modelle laufen lokal auf deiner Grafikkarte. Nichts verlässt deinen PC.</span></>
+            : <><b>Sprachmodell-Dienst läuft nicht</b><span className="klein">– AIRIS-KID funktioniert auch ohne (nur eigenes Gehirn). Ollama starten und diese Seite neu öffnen.</span></>}
         </div>
         <div className="karte">
           <h2 className="font-semibold mb-2">Aktive Modelle</h2>

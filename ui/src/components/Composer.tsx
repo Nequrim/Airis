@@ -57,7 +57,7 @@ export function ModellWahl({ modus }: { modus: Modus }) {
           <span className="flex-1 min-w-0"><span className="block">✨ Automatisch</span><span className="block text-[11px] text-muted">Das beste Modell für den Aufwand: {(['niedrig', 'mittel', 'hoch', 'max'] as const).map((a) => `${a[0].toUpperCase()}${a.slice(1)} ${KATALOG[fenster][a].modell.name.replace(/^Qwen3[.\d-]*\s?/, '')}`).filter((x, i, l) => l.indexOf(x) === i).join(' · ')}</span></span>
           {aktuell === 'auto' && <IHaken className="text-accent shrink-0" />}
         </button>}
-        <MenueTitel>{modus === 'code' ? 'Code-Modelle (Ollama)' : 'Alle lokalen Modelle (Ollama)'}</MenueTitel>
+        <MenueTitel>{modus === 'code' ? `Code-Modelle (${app.status?.dienst ?? 'Ollama'})` : `Alle lokalen Modelle (${app.status?.dienst ?? 'Ollama'})`}</MenueTitel>
         <div className="max-h-80 overflow-y-auto">
           {erlaubt.map((m: ModelInfo) => (
             <button key={m.name} className="menuepunkt" onClick={() => { app.setModell(modus, m.name); zu(); }}>

@@ -78,6 +78,8 @@ export interface GpuLast {
 }
 export interface StatusInfo {
   ollama: boolean;
+  /** Wer die Sprachmodelle ausführt: AIRIS-LLM (llama.cpp) oder Ollama – für die Beschriftung in der Oberfläche */
+  dienst?: 'llama.cpp' | 'Ollama';
   /** alle (gewählten) Karten zusammen: Speicher summiert, Auslastung gemittelt */
   gpu?: { name: string; usedMiB: number; totalMiB: number; util: number };
   /** jede Karte einzeln */

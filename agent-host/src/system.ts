@@ -348,13 +348,24 @@ export async function gpuStatus(): Promise<{ gpu: StatusInfo['gpu']; gpus: GpuLa
   return { gpu: gpuGesamt(gpus), gpus };
 }
 
+/** AIRIS-LLM (llama.cpp) oder Ollama? AIRIS-LLM meldet sich unter /api/airis (gibt sich sonst als Ollama aus). */
+let dienstCache: { name: 'llama.cpp' | 'Ollama'; zeit: number } | null = null;
+async function dienstName(): Promise<'llama.cpp' | 'Ollama'> {
+  if (dienstCache && Date.now() - dienstCache.zeit < 30_000) return dienstCache.name;
+  const name = await fetch(`${OLLAMA}/api/airis`, { signal: AbortSignal.timeout(2000) })
+    .then(async (r) => (r.ok && (await r.json() as { dienst?: string }).dienst === 'airis-llm' ? 'llama.cpp' : 'Ollama') as 'llama.cpp' | 'Ollama', () => 'Ollama' as const);
+  dienstCache = { name, zeit: Date.now() };
+  return name;
+}
+
 export async function status(): Promise<StatusInfo> {
   const { gpu, gpus } = await gpuStatus();
+  const dienst = await dienstName();
   try {
     const r = await fetch(`${OLLAMA}/api/ps`);
     const { models } = (await r.json()) as { models: { name: string; size: number; size_vram: number; context_length?: number }[] };
     return {
-      ollama: true, gpu, gpus,
+      ollama: true, dienst, gpu, gpus,
       loaded: models.map((m) => {
         // GPU-Verbund: Token-Embeddings im RAM sind technisch bedingt (keine Warnung), alles darüber ist echtes Offloading
         const masse = masseCache.get(m.name);
