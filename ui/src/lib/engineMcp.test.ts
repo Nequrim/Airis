@@ -63,8 +63,9 @@ describe('Werkzeug-Erlaubnisliste', () => {
     expect(engineWerkzeugErlaubt('mcp__unity__batch_execute')).toBe(false);
   });
   it('Hinweis und Planer-Zeilen nennen die Engine-Werkzeuge', () => {
-    expect(engineHinweis('unity')).toMatch(/mcp__unity__\*.*scene_view_frame/);
-    expect(engineZeilen('Unity-Spiel Insel').join('\n')).toMatch(/mcp__unity__.*KEINEN pruefBefehl/s);
+    expect(engineHinweis('unity')).toMatch(/Grundgerüst steht schon.*mcp__airis__unity_bauen/s);
+    expect(engineZeilen('Unity-Spiel Insel').join('\n')).toMatch(/höchstens 6 Pakete.*KEINEN pruefBefehl/s);
+    expect(engineZeilen('Godot Plattformer').join('\n')).toMatch(/mcp__godot__/);
     expect(engineZeilen('Taschenrechner')).toEqual([]);
   });
 });
@@ -74,7 +75,7 @@ describe('Engine-Sitzungen schlank', () => {
     expect(ENGINE_SKILLS.unity).toEqual(['unity', 'spiele', 'tests', 'planen']);
     expect(ENGINE_SKILLS.unity).not.toContain('blender');
     const w = engineAirisWerkzeuge('unity');
-    expect([...w.erlaubt]).toContain('mcp__airis__unity_ausfuehren');
+    expect([...w.erlaubt]).toContain('mcp__airis__unity_bauen');
     expect([...w.basis]).not.toContain('mcp__airis__pc_steuern');
     expect([...engineAirisWerkzeuge('roblox').erlaubt]).toEqual(['mcp__airis__web_suche', 'mcp__airis__webseite_lesen']);
   });

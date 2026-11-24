@@ -50,3 +50,41 @@ export function rahmenZiel(tool: string, input: Record<string, unknown>): string
 export function refreshFaellig(letzter: number, jetzt: number): boolean {
   return jetzt - letzter >= REFRESH_ABSTAND_MS;
 }
+
+/** Menüpfad eines Bau-Skripts: [MenuItem("AIRIS/Bau/…")] – AIRIS ruft genau diesen Eintrag auf */
+export function bauMenue(quelltext: string): string | null {
+  const m = /\[MenuItem\(\s*"(AIRIS\/Bau\/[^"]+)"/.exec(quelltext);
+  return m ? m[1]! : null;
+}
+
+/** Fehlermeldungen aus einer read_console-Antwort der Brücke (Form je nach Version: data als Liste oder {items}) */
+export function konsolenFehler(antwort: unknown): string[] {
+  const a = antwort as { result?: unknown; data?: unknown } | null;
+  const daten = (a && typeof a === 'object' ? ((a.result as { data?: unknown })?.data ?? a.data ?? a.result) : null) as unknown;
+  const liste = Array.isArray(daten) ? daten : Array.isArray((daten as { items?: unknown[] })?.items) ? (daten as { items: unknown[] }).items : [];
+  return liste.map((x) => (typeof x === 'string' ? x : String((x as { message?: string })?.message ?? JSON.stringify(x)))).filter(Boolean).slice(0, 15);
+}
+
+/** Vorlage für ein Bau-Skript (Hinweis an den Agenten, wenn der Menüeintrag fehlt) */
+export const BAU_VORLAGE = `using UnityEditor; using UnityEngine;
+public static class InselBauer {
+    [MenuItem("AIRIS/Bau/Insel")]
+    public static void Bauen() {
+        var wurzel = GameObject.Find("Insel") ?? new GameObject("Insel");   // eigenes Elternobjekt, wiederholbar
+        // … Objekte unter wurzel anlegen (vorher alte Kinder entfernen, damit nichts doppelt entsteht)
+        UnityEditor.SceneManagement.EditorSceneManager.MarkSceneDirty(wurzel.scene);
+        UnityEditor.SceneManagement.EditorSceneManager.SaveOpenScenes();
+    }
+}`;
+
+/**
+ * Abnahme eines Unity-Pakets durch AIRIS selbst (Sekunden statt ≈ 25 min KI-Prüfung, gemessen 24.11.2026):
+ * Konsole ohne Fehler UND im Paket wurde wirklich gebaut (Bau- oder Laufzeit-Skript geändert).
+ */
+export function unityAbnahme(fehler: string[], geaendert: string[]): { abgenommen: boolean; befunde: string[] } {
+  const befunde = [
+    ...fehler.slice(0, 5).map((f) => `Unity-Konsole: ${f.slice(0, 240)}`),
+    ...(geaendert.length ? [] : ['Im Paket wurde kein Skript unter Assets/Editor/Bau oder Assets/Scripts geändert – es wurde nichts gebaut. Bau-Skript schreiben und mit mcp__airis__unity_bauen ausführen.']),
+  ];
+  return { abgenommen: befunde.length === 0, befunde };
+}

@@ -5,17 +5,31 @@ description: "Use for Unity projects: build complete game maps and games LIVE in
 
 # Unity
 
-## A) Editor offen (mcp__unity__* vorhanden) – IMMER bevorzugen
-Der Nutzer schaut live zu. Arbeite wie ein Mensch im Editor, Schritt für Schritt sichtbar:
-1. `manage_scene` action=create/load → Szene `Assets/Scenes/Main.unity`; nach jedem Abschnitt action=save.
-2. Karte bauen mit `manage_gameobject` (create: primitive_type Plane/Cube/Sphere, position, scale, components_to_add) und `manage_components` (Eigenschaften setzen). Gelände: Terrain-Objekt oder große Plane + Hügel; Wasser: flache Plane mit blauem Material (`manage_material`). Licht: Directional Light, Kamera.
-3. Nach jedem neuen Objekt `manage_scene` action=scene_view_frame auf das Objekt – so sieht der Nutzer, woran du arbeitest.
-4. Logik: `create_script` (Pfad `Assets/Scripts/Name.cs`, vollständiger C#-Inhalt), Änderungen mit `script_apply_edits`. Danach `refresh_unity` und `read_console` (types: error) – Fehler sofort beheben.
-5. Skripte an Objekte hängen: `manage_gameobject` action=modify mit components_to_add ["PlayerController"].
-6. Play-Test: `manage_editor` action=play, kurz warten, `read_console`, `manage_camera` action=screenshot ansehen, dann action=stop.
-7. Tests: EditMode-Tests unter `Assets/Tests/EditMode` (mit .asmdef), `run_tests` + `get_test_job`.
-8. Build: `manage_build` (Linux64 bzw. StandaloneWindows64 / WebGL) nach `Build/`.
-Verfügbar sind nur die Kernwerkzeuge (manage_scene, manage_gameobject, find_gameobjects, manage_components, manage_material, manage_camera, manage_editor, read_console, refresh_unity, create_script, script_apply_edits, run_tests, get_test_job, manage_build). UI (Canvas, Text) baust du mit manage_gameobject/manage_components oder per C#-Skript.
+## A) Editor offen (mcp__airis__unity_bauen vorhanden) – IMMER bevorzugen
+Der Nutzer schaut live zu. Das Grundgerüst legt AIRIS selbst an: `Assets/Scenes/Main.unity` mit Main Camera + Directional Light, Ordner, Build-Einstellungen. Nicht neu anlegen, keine zweite Kamera und kein zweites Licht.
+
+Ein Paket = **ein Bau-Skript**, sichtbar im Editor ausgeführt:
+```csharp
+// Assets/Editor/Bau/InselBauer.cs
+using UnityEditor; using UnityEditor.SceneManagement; using UnityEngine;
+public static class InselBauer {
+    [MenuItem("AIRIS/Bau/Insel")]
+    public static void Bauen() {
+        var alt = GameObject.Find("Insel"); if (alt) Object.DestroyImmediate(alt);   // wiederholbar, nichts doppelt
+        var wurzel = new GameObject("Insel");
+        var boden = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+        boden.name = "Boden"; boden.transform.SetParent(wurzel.transform);
+        boden.transform.localScale = new Vector3(60, 1, 60);
+        // … weitere Objekte, Materialien (new Material(Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Standard")))
+        EditorSceneManager.MarkSceneDirty(wurzel.scene); EditorSceneManager.SaveOpenScenes();
+    }
+}
+```
+1. Mit Write anlegen, dann `mcp__airis__unity_bauen` (datei: Assets/Editor/Bau/InselBauer.cs). AIRIS liest es ein, wartet aufs Kompilieren, ruft den Menüeintrag auf und meldet Konsolenfehler und die Objekte der Szene.
+2. Bei Fehlern das Skript korrigieren und erneut aufrufen.
+3. Laufzeit-Logik (Spieler, Sammeln, UI) als `Assets/Scripts/*.cs` (MonoBehaviour). Das Bau-Skript hängt sie an: `obj.AddComponent<Spieler>()`, nachdem `unity_bauen` sie kompiliert hat.
+4. Ansehen: `mcp__unity__manage_camera` action=screenshot, `mcp__unity__find_gameobjects`. Play-Test: `mcp__unity__manage_editor` play/stop + `read_console`.
+5. Tests: EditMode-Tests unter `Assets/Tests/EditMode` (mit .asmdef), `run_tests`. Build: `mcp__unity__manage_build`.
 
 ## B) Ohne Editor (Batchmodus)
 

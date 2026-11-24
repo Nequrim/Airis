@@ -68,11 +68,53 @@ static class AirisMcpStdio
 #endif
 `;
 
+/**
+ * Grundgerüst ohne KI (vorher brauchte das Team dafür 80 min und 3 Versuche: Szene am falschen Ort, Licht vierfach):
+ * Ordner, Szene Assets/Scenes/Main.unity mit Kamera + Licht, Eintrag in den Build-Einstellungen. Läuft sichtbar im
+ * offenen Editor, ist wiederholbar und fasst eine vorhandene oder geänderte Szene nie an.
+ */
+export const UNITY_GERUEST_SKRIPT = `#if UNITY_EDITOR
+// Von AIRIS angelegt: Grundgerüst des Projekts (Ordner, Hauptszene, Build-Einstellungen).
+using System.IO;
+using System.Linq;
+using UnityEditor;
+using UnityEditor.SceneManagement;
+using UnityEngine;
+[InitializeOnLoad]
+static class AirisGeruest
+{
+    const string Szene = "Assets/Scenes/Main.unity";
+    static AirisGeruest() { EditorApplication.delayCall += Anlegen; }
+
+    [MenuItem("AIRIS/Grundgeruest anlegen")]
+    static void Anlegen()
+    {
+        if (EditorApplication.isPlayingOrWillChangePlaymode || EditorApplication.isCompiling) return;
+        foreach (var o in new[] { "Scripts", "Scenes", "Materials", "Prefabs", "Tests/EditMode", "Editor/Bau" })
+            Directory.CreateDirectory(Path.Combine(Application.dataPath, o));
+        var aktiv = EditorSceneManager.GetActiveScene();
+        if (!File.Exists(Szene))
+        {
+            if (aktiv.isDirty) return;   // ungespeicherte Arbeit nie verwerfen
+            var neu = EditorSceneManager.NewScene(NewSceneSetup.DefaultGameObjects, NewSceneMode.Single);
+            EditorSceneManager.SaveScene(neu, Szene);
+            AssetDatabase.Refresh();
+        }
+        else if (string.IsNullOrEmpty(aktiv.path) && !aktiv.isDirty) EditorSceneManager.OpenScene(Szene);
+        if (!EditorBuildSettings.scenes.Any(x => x.path == Szene))
+            EditorBuildSettings.scenes = EditorBuildSettings.scenes.Append(new EditorBuildSettingsScene(Szene, true)).ToArray();
+    }
+}
+#endif
+`;
+
 export function unityMcpEinrichten(projekt: string): boolean {
   const datei = join(projekt, 'Packages', 'manifest.json');
   if (!existsSync(datei)) return false;
   const skript = join(projekt, 'Assets', 'Editor', 'AirisMcpStdio.cs');
   if (!existsSync(skript)) { mkdirSync(dirname(skript), { recursive: true }); writeFileSync(skript, UNITY_STDIO_SKRIPT); }
+  const geruest = join(projekt, 'Assets', 'Editor', 'AirisGeruest.cs');
+  if (!existsSync(geruest)) writeFileSync(geruest, UNITY_GERUEST_SKRIPT);
   const j = JSON.parse(readFileSync(datei, 'utf8')) as { dependencies?: Record<string, string> };
   j.dependencies ??= {};
   if (j.dependencies[UNITY_MCP_PAKET] === UNITY_MCP_GIT) return false;

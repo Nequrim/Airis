@@ -243,10 +243,16 @@ export function engineZeilen(ziel: string): string[] {
   const e = engineAusText(ziel);
   if (!e) return [];
   const name = { unity: 'Unity', godot: 'Godot', unreal: 'Unreal', roblox: 'Roblox Studio' }[e];
+  if (e === 'unity') return [
+    `8) Unity-Projekt: Der Editor ist OFFEN, der Kunde schaut live zu. Das GRUNDGERÜST STEHT SCHON (Assets/Scenes/Main.unity mit Kamera + Licht, Ordner, Build-Einstellungen) – dafür KEIN Paket planen.`,
+    '   Plane höchstens 6 Pakete (z. B. Gelände + Wasser, Spieler + Kamera, Sammelobjekte + Logik, UI + Sieg, Feinschliff/Licht, Build). Jedes Paket baut mit EINEM Bau-Skript (Assets/Editor/Bau/<Name>Bauer.cs, ausgeführt mit mcp__airis__unity_bauen); Laufzeit-Logik in Assets/Scripts.',
+    '   KEINEN pruefBefehl angeben – AIRIS prüft jedes Paket selbst (Konsole fehlerfrei, wirklich gebaut). Abnahmekriterien so, dass man sie in der Szene sieht (Objektnamen, Anzahl).',
+    '   Höchstens 4 Rollen, z. B. „level-designer“, „gameplay-programmierer“, „ui-designer“, „tester“.',
+  ];
   return [
     `8) ${name}-Projekt: Der Editor ist OFFEN und über die Werkzeuge mcp__${e}__* angebunden – der Kunde schaut live zu.`,
-    `   Plane Pakete, die im Editor SICHTBAR bauen: Szene/Karte (Gelände, Wasser, Licht), Spieler, Spiel-Logik (Skripte), UI, Play-Test, Build.`,
-    `   p1 = Szene + Ordnerstruktur (Assets/Scripts, Assets/Scenes …) + Konsole fehlerfrei. ${e === 'unity' ? 'Logik-Tests als Unity-EditMode-Tests (run_tests).' : ''}`.trimEnd(),
+    `   Plane höchstens 6 Pakete, die im Editor SICHTBAR bauen: Szene/Karte (Gelände, Wasser, Licht), Spieler, Spiel-Logik (Skripte), UI, Play-Test, Build.`,
+    '   p1 = Szene + Ordnerstruktur + Konsole fehlerfrei.',
     '   Für Engine-Pakete KEINEN pruefBefehl angeben – der Prüfer prüft über Konsole, Play-Test und Screenshot im Editor.',
     '   Rollen z. B. „level-designer“, „gameplay-programmierer“, „ui-designer“, „tester“.',
   ];

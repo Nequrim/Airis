@@ -1,6 +1,6 @@
 // Direkte Brücke zum Unity-Editor (MCP for Unity 10.3.0, Port 6400): Rahmenformat, wann AIRIS selbst einliest/hinschaut.
 import { describe, expect, it } from 'vitest';
-import { betrifftAssets, rahmen, rahmenLesen, rahmenZiel, refreshFaellig, REFRESH_ABSTAND_MS, UNITY_GRUSS } from '../../../agent-host/src/unityBrueckeLogik';
+import { bauMenue, konsolenFehler, unityAbnahme, betrifftAssets, rahmen, rahmenLesen, rahmenZiel, refreshFaellig, REFRESH_ABSTAND_MS, UNITY_GRUSS } from '../../../agent-host/src/unityBrueckeLogik';
 
 describe('Rahmenformat', () => {
   it('8 Byte Länge (Big-Endian) + JSON, hin und zurück', () => {
@@ -33,5 +33,22 @@ describe('Wann AIRIS den Editor anstößt', () => {
   it('entprellt', () => {
     expect(refreshFaellig(0, REFRESH_ABSTAND_MS)).toBe(true);
     expect(refreshFaellig(1000, 2000)).toBe(false);
+  });
+});
+
+describe('Bau-Skripte und Host-Abnahme', () => {
+  it('Menüpfad aus dem Bau-Skript', () => {
+    expect(bauMenue('[MenuItem("AIRIS/Bau/Insel")] public static void Bauen() {}')).toBe('AIRIS/Bau/Insel');
+    expect(bauMenue('[MenuItem("Tools/X")]')).toBeNull();
+  });
+  it('Konsolenfehler aus verschiedenen Antwortformen', () => {
+    expect(konsolenFehler({ status: 'success', result: { data: [{ message: 'Assets/X.cs(3,1): error CS1002' }] } })).toEqual(['Assets/X.cs(3,1): error CS1002']);
+    expect(konsolenFehler({ data: { items: ['NullReferenceException'] } })).toEqual(['NullReferenceException']);
+    expect(konsolenFehler(null)).toEqual([]);
+  });
+  it('abgenommen nur ohne Fehler und wenn wirklich gebaut wurde', () => {
+    expect(unityAbnahme([], ['Assets/Editor/Bau/InselBauer.cs']).abgenommen).toBe(true);
+    expect(unityAbnahme(['error CS0103'], ['Assets/Scripts/A.cs']).abgenommen).toBe(false);
+    expect(unityAbnahme([], []).befunde[0]).toMatch(/nichts gebaut/);
   });
 });

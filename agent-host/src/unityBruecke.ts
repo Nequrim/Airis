@@ -53,3 +53,66 @@ export function unityHooks(): Partial<Record<HookEvent, HookCallbackMatcher[]>> 
     }],
   };
 }
+
+/**
+ * Bau-Skript im offenen Editor ausführen: einlesen → warten, bis kompiliert ist (Menüeintrag erreichbar) →
+ * Menüeintrag „AIRIS/Bau/…“ aufrufen → Konsole und Szene zusammenfassen. Ein Werkzeugaufruf statt vieler Einzelbefehle.
+ */
+export async function unityBauen(datei: string, cwd: string): Promise<{ ok: boolean; text: string }> {
+  const { readFileSync, existsSync } = await import('node:fs');
+  const { resolve, relative } = await import('node:path');
+  const { BAU_VORLAGE, bauMenue, konsolenFehler } = await import('./unityBrueckeLogik.js');
+  const pfad = resolve(cwd, datei);
+  if (!existsSync(pfad)) return { ok: false, text: `Datei fehlt: ${datei}` };
+  if (!/^Assets[\\/]Editor[\\/]/.test(relative(cwd, pfad))) return { ok: false, text: 'Bau-Skripte gehören nach Assets/Editor/ (z. B. Assets/Editor/Bau/InselBauer.cs).' };
+  const menue = bauMenue(readFileSync(pfad, 'utf8'));
+  if (!menue) return { ok: false, text: `Kein Menüeintrag [MenuItem("AIRIS/Bau/…")] gefunden. Vorlage:\n${BAU_VORLAGE}` };
+  await unityBefehl('refresh_unity', { mode: 'force', scope: 'all' });
+  // Kompilieren abwarten: der Menüeintrag existiert erst danach; während des Neuladens bricht die Verbindung ab
+  const ende = Date.now() + 180_000;
+  let letzte = '';
+  while (Date.now() < ende) {
+    await new Promise((r) => setTimeout(r, 3000));
+    const r = await unityBefehl('execute_menu_item', { menuPath: menue });
+    letzte = JSON.stringify(r.antwort ?? r.fehler ?? '');
+    if (r.ok && /success"?\s*:\s*true|"status"\s*:\s*"success"/i.test(letzte)) {
+      const k = await unityBefehl('read_console', { action: 'get', types: ['error'], count: 20, format: 'plain' });
+      const fehler = konsolenFehler(k.antwort);
+      const h = await unityBefehl('manage_scene', { action: 'get_hierarchy', pageSize: 40 });
+      const wurzeln = (JSON.stringify(h.antwort ?? '').match(/"name"\s*:\s*"([^"]+)"/g) ?? []).map((x) => x.split('"')[3]).slice(0, 40);
+      return {
+        ok: !fehler.length,
+        text: `${menue} ausgeführt.${fehler.length ? `\nKONSOLE – ${fehler.length} Fehler:\n${fehler.join('\n')}` : '\nKonsole: keine Fehler.'}\nSzene: ${wurzeln.join(', ') || '(leer)'}`,
+      };
+    }
+    // Kompilierfehler? Dann gibt es den Menüeintrag nie – Fehler zurückgeben statt warten
+    const k = await unityBefehl('read_console', { action: 'get', types: ['error'], count: 20, format: 'plain' });
+    const fehler = konsolenFehler(k.antwort).filter((f) => /error CS\d+/.test(f));
+    if (fehler.length) return { ok: false, text: `Kompilierfehler – Skript korrigieren:\n${fehler.join('\n')}` };
+  }
+  return { ok: false, text: `Menüeintrag ${menue} nach 3 min nicht erreichbar (kompiliert Unity noch? Konsole lesen). Letzte Antwort: ${letzte.slice(0, 300)}` };
+}
+
+/** Konsole leeren (vor einem Paket – danach zählen nur neue Fehler) */
+export async function unityKonsoleLeeren(): Promise<void> { await unityBefehl('read_console', { action: 'clear' }); }
+
+/** Host-Abnahme eines Unity-Pakets: Konsole + seit `seit` geänderte Skripte */
+export async function unityPaketPruefen(projekt: string, seit: number): Promise<{ abgenommen: boolean; befunde: string[]; geaendert: string[] }> {
+  const { readdirSync, statSync } = await import('node:fs');
+  const { join, relative } = await import('node:path');
+  const { konsolenFehler, unityAbnahme } = await import('./unityBrueckeLogik.js');
+  const geaendert: string[] = [];
+  const geh = (ordner: string) => {
+    let liste: import('node:fs').Dirent[];
+    try { liste = readdirSync(ordner, { withFileTypes: true }); } catch { return; }
+    for (const e of liste) {
+      const p = join(ordner, e.name);
+      if (e.isDirectory()) geh(p);
+      else if (e.name.endsWith('.cs') && statSync(p).mtimeMs >= seit) geaendert.push(relative(projekt, p));
+    }
+  };
+  geh(join(projekt, 'Assets', 'Editor', 'Bau')); geh(join(projekt, 'Assets', 'Scripts'));
+  await unityBefehl('refresh_unity', { mode: 'if_dirty', scope: 'all' });
+  const k = await unityBefehl('read_console', { action: 'get', types: ['error'], count: 20, format: 'plain' });
+  return { ...unityAbnahme(k.ok ? konsolenFehler(k.antwort) : [], geaendert), geaendert };
+}

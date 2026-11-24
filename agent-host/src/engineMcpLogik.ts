@@ -88,8 +88,7 @@ export function engineMcpKonfig(engine: Engine, os: Betriebssystem, p: EnginePfa
 export const ENGINE_WERKZEUGE: Record<Engine, string[] | null> = {
   // Kern (≈ 10k Tokens Beschreibung statt ≈ 35k für alle 48): Szene, Objekte, Material, Skripte, Konsole, Play, Kamera, Build, Tests
   unity: [
-    'manage_scene', 'manage_gameobject', 'find_gameobjects', 'manage_components', 'manage_material', 'manage_camera',
-    'manage_editor', 'read_console', 'refresh_unity', 'create_script', 'script_apply_edits', 'run_tests', 'get_test_job', 'manage_build',
+    'manage_scene', 'find_gameobjects', 'manage_camera', 'manage_editor', 'read_console', 'refresh_unity', 'run_tests', 'get_test_job', 'manage_build',
   ],
   roblox: [
     'execute_luau', 'script_read', 'script_grep', 'multi_edit', 'search_game_tree', 'inspect_instance',
@@ -117,8 +116,9 @@ export const UNITY_ALLE = ['apply_text_edits', 'batch_execute', 'blender_bridge'
  * damit das lokale Modell nicht zwischen 48 Werkzeugen sucht. Unity: Liste aus MCP for Unity 10.3.0.
  */
 export const ENGINE_AUSGEBLENDET: Record<Engine, string[]> = {
-  unity: UNITY_ALLE.filter((w) => !['manage_scene', 'manage_gameobject', 'find_gameobjects', 'manage_components', 'manage_material', 'manage_camera',
-    'manage_editor', 'read_console', 'refresh_unity', 'create_script', 'script_apply_edits', 'run_tests', 'get_test_job', 'manage_build'].includes(w)),
+  // gebaut wird über Bau-Skripte (mcp__airis__unity_bauen) – vom Unity-Server bleiben Prüfen/Ansehen/Testen/Build
+  unity: UNITY_ALLE.filter((w) => !['manage_scene', 'find_gameobjects', 'manage_camera', 'manage_editor', 'read_console', 'refresh_unity',
+    'run_tests', 'get_test_job', 'manage_build'].includes(w)),
   roblox: ['generate_mesh', 'generate_material', 'insert_asset'],
   godot: [],
   unreal: [],
@@ -154,7 +154,7 @@ export function engineErlaubteNamen(engine: Engine): string[] {
 export function engineHinweis(engine: Engine): string {
   const name = { unity: 'Unity', godot: 'Godot', unreal: 'Unreal', roblox: 'Roblox Studio' }[engine];
   const ablauf: Record<Engine, string> = {
-    unity: 'manage_scene (Szene anlegen/speichern, scene_view_frame zeigt das bearbeitete Objekt) → manage_gameobject/manage_components (Objekte, Terrain, Licht, Kamera) → create_script/script_apply_edits (C#) → refresh_unity + read_console (keine Fehler!) → manage_editor play/stop (Play-Test) → manage_camera screenshot → manage_build.',
+    unity: 'Das Grundgerüst steht schon (Assets/Scenes/Main.unity mit Main Camera + Directional Light, Ordner, Build-Einstellungen) – NICHT neu anlegen, keine zweite Kamera/kein zweites Licht. Baue jedes Paket mit EINEM Bau-Skript: Write Assets/Editor/Bau/<Name>Bauer.cs (static-Methode mit [MenuItem("AIRIS/Bau/<Name>")], baut unter einem eigenen Elternobjekt, entfernt vorher dessen alte Kinder, speichert die Szene) → mcp__airis__unity_bauen. Laufzeit-Skripte (Spieler, Sammeln, UI) als Assets/Scripts/*.cs; das Bau-Skript hängt sie an. Fehler aus unity_bauen sofort beheben und erneut aufrufen. Zum Ansehen: mcp__unity__manage_camera screenshot, mcp__unity__find_gameobjects.',
     roblox: 'execute_luau (Karte bauen: workspace.Terrain:FillBlock/FillRegion, Parts, Models, SpawnLocation, Lighting) → search_game_tree/inspect_instance (prüfen) → start_stop_play + get_console_output (Testlauf) → screen_capture → save_place.',
     godot: 'create_scene/add_node/save_scene (Szene) → GDScript-Dateien schreiben → run_project + get_debug_output (Testlauf, keine Fehler) → stop_project.',
     unreal: 'Werkzeuge des Unreal-MCP für Actors, Blueprints, Materialien; danach Konsole prüfen und Szene speichern.',
@@ -176,9 +176,9 @@ export const ENGINE_SKILLS: Record<Engine, string[]> = {
 /** AIRIS-Werkzeuge für Engine-Sitzungen: Grundwerkzeuge (basis) und Skill-Werkzeuge (erlaubt) – ohne Blender/Video/Bild/PC */
 export function engineAirisWerkzeuge(engine: Engine): { basis: Set<string>; erlaubt: Set<string> } {
   const n = (w: string) => `mcp__airis__${w}`;
-  const laeufer = { unity: 'unity_ausfuehren', godot: 'godot_ausfuehren', unreal: 'unreal_ausfuehren', roblox: '' }[engine];
+  const laeufer = { unity: 'unity_bauen', godot: 'godot_ausfuehren', unreal: 'unreal_ausfuehren', roblox: '' }[engine];
   return {
-    basis: new Set(['code_karte', 'prozesse'].map(n)),
+    basis: new Set(['code_karte'].map(n)),
     erlaubt: new Set([laeufer, 'web_suche', 'webseite_lesen'].filter(Boolean).map(n)),
   };
 }

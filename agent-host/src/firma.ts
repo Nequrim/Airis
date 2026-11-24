@@ -15,6 +15,7 @@ import { istGitProjekt, punktSetzen, zumLetztenPunkt } from './sicherung.js';
 import { mitWebPruefung, webBefunde } from './webPruefLogik.js';
 import { engineAusText } from './engineMcpLogik.js';
 import { engineImProjekt, unityEditorOeffnen } from './engineMcp.js';
+import { unityKonsoleLeeren, unityPaketPruefen } from './unityBruecke.js';
 import {
   BERICHT_DATEI, TEAM_DATEI, abnahmeAus, allesFertig, hatUrteil, urteilPrompt, berichtText, endPrompt, fortschrittText, leiterPrompt, nachAbnahme, nacharbeitPakete,
   naechstePakete, paketPrompt, planAus, planPruefen, pruefPrompt, rolleAlsAgent, wartetAufNutzer, mitHostPruefung, fortsetzen, pruefArgv, pruefUmgebung, type Paket, type TeamPlan,
@@ -176,8 +177,19 @@ async function paketBearbeiten(f: Firma, plan: TeamPlan, k: Paket) {
   k.status = 'laeuft'; k.versuche += 1; speichernPlan(f, plan);
   notiere(f, `${k.rolle} arbeitet an ${k.id} „${k.titel}“ (Versuch ${k.versuche}${k.gross ? ', großes Modell' : ''})`, k);
   const fortschritt = existsSync(join(f.projekt, FORTSCHRITT_DATEI)) ? readFileSync(join(f.projekt, FORTSCHRITT_DATEI), 'utf8') : '';
+  const unity = engineImProjekt(f.projekt) === 'unity';
+  const start = Date.now();
+  if (unity) await unityKonsoleLeeren();
   const arbeit = await sitzung(f, k.id, paketPrompt(plan, k, rolle, fortschritt), !!k.gross, k.rolle);
   if (!weiter(f)) { k.status = 'offen'; speichernPlan(f, plan); return; }
+
+  // Unity: AIRIS prüft selbst (Konsole + wirklich gebaut) – Sekunden statt ≈ 25 min KI-Prüfung; Endabnahme bleibt bei der KI
+  if (unity && !k.pruefBefehl) {
+    k.status = 'pruefung'; speichernPlan(f, plan);
+    const u = await unityPaketPruefen(f.projekt, start);
+    notiere(f, `Unity-Prüfung ${k.id}: ${u.abgenommen ? `ok (${u.geaendert.slice(0, 3).join(', ')})` : u.befunde[0]?.slice(0, 160)}`, k);
+    return abnahmeAnwenden(f, plan, k, { abgenommen: u.abgenommen, befunde: u.befunde });
+  }
 
   k.status = 'pruefung'; speichernPlan(f, plan);
   // erst der Host selbst (verlässlich, Exitcode zählt), dann der Prüfer mit diesem Ergebnis
@@ -190,6 +202,11 @@ async function paketBearbeiten(f: Firma, plan: TeamPlan, k: Paket) {
   const bericht = [arbeit.fehler ? `FEHLER: ${arbeit.fehler}\n${arbeit.text}` : arbeit.text, ...(web.length ? ['', 'WEB-PRÜFUNG DURCH AIRIS (verlässlich, ohne Browser): ', ...web.map((x) => `- ${x}`)] : [])].join('\n');
   const pruefung = await sitzung(f, `${k.id}-pruefung`, pruefPrompt(plan, k, bericht, host), false, 'prüfer');
   const a = mitWebPruefung(mitHostPruefung(abnahmeAus(await mitUrteil(f, k, urteilText(pruefung))), host), web);
+  await abnahmeAnwenden(f, plan, k, a);
+}
+
+/** Ergebnis einer Abnahme anwenden: fertig, Nacharbeit, Recherche, größeres Modell oder Rückfrage. */
+async function abnahmeAnwenden(f: Firma, plan: TeamPlan, k: Paket, a: { abgenommen: boolean; befunde: string[] }) {
   const schritt = nachAbnahme(k, a);
   k.befunde = a.befunde.length ? a.befunde : k.befunde;
   if (schritt === 'fertig') {

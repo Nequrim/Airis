@@ -112,7 +112,19 @@ async function sicherstellenAuto(name: string, w: ProzessWunsch, e: DienstEinste
     const t = eigene[treu];
     if (t && t.ladeMs > 0 && t.aktiv + t.wartend < t.wunsch.parallel) return gemerkt(t);
     if (!eigene.length || weitereInstanzNoetig(eigene.map(lage), e.maxInstanzen)) {
-      const karten = kartenFuerBedarf(kartenLage(e), bedarfBytes, e.karten ? e.karten.split(',').map(Number) : undefined);
+      const erlaubt = e.karten ? e.karten.split(',').map(Number) : undefined;
+      let karten = kartenFuerBedarf(kartenLage(e), bedarfBytes, erlaubt);
+      // keine freien Karten: erst untätige ANDERE Modelle entladen (z. B. der Planer, der fertig ist), dann neu verteilen –
+      // statt auf alle Karten auszuweichen (gemessen 24.11.2026: Coder lief auf 6 Karten, weil der untätige Planer 4 belegte)
+      if (!karten) {
+        const untaetig = [...prozesse.values()].filter((x) => !basisGleich(x) && !x.aktiv && !x.wartend && !x.wunsch.embedding);
+        if (untaetig.length) {
+          for (const x of untaetig) beende(x, `Karten frei machen für ${name}`);
+          await warteAufFreienSpeicher(bedarfBytes, 20_000);
+          await new Promise((r) => setTimeout(r, 1500));   // Treiber gibt den Speicher je Karte etwas verzögert frei
+          karten = kartenFuerBedarf(kartenLage(e), bedarfBytes, erlaubt);
+        }
+      }
       if (karten) {
         const replik = eigene.length ? Math.max(...eigene.map((x) => x.wunsch.replik ?? 0)) + 1 : 0;
         console.log(`[airis-llm] Instanz ${replik} für ${name} auf Karten ${karten.join(',')} (${eigene.length} weitere belegt)`);
