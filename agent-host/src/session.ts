@@ -8,6 +8,7 @@ import { claudeEnv, TOOLS, LOCAL_PROMPT_APPEND, DATA_DIR } from './env.js';
 import { claudeProgramm, WIN } from './plattform.js';
 import { KATALOG } from './katalog.js';
 import { kontextVon, nurDiesesModell } from './system.js';
+import { modellAufwaermen } from './modellWaechter.js';
 import { airisTools } from './tools.js';
 import type { Aufwand, PermissionMode, ServerMsg } from './protocol.js';
 import { merkeArtefakte } from './galerie.js';
@@ -206,6 +207,8 @@ export class SessionManager {
     const ctx = await kontextVon(opts.model);
     platzFuerSprachmodell();   // kleine Grafikkarte: Stimme freigeben, damit das Code-Modell ganz auf die GPU passt
     if (!this.running.has(key)) await nurDiesesModell(opts.model);
+    // Kriechgang nach dem Hochfahren (RX 580) erkennen: kurzer Probelauf, sonst entladen + neu laden (modellWaechter.ts)
+    if (!this.running.has(key)) await modellAufwaermen(opts.model, (t) => console.log(`[sitzung ${key}] ${t}`));
     if (this.running.has(key)) { this.send({ type: 'error', message: 'Es läuft bereits eine Anfrage in diesem Chat.' }); return { text: '', fehler: 'läuft bereits' }; }
     const abort = new AbortController();
     // Alle Skills sind immer aktiv; die KI lädt den passenden mit dem Skill-Werkzeug (Hinweis bei Stichwörtern)
