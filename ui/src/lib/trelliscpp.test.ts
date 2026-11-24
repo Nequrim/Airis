@@ -1,6 +1,6 @@
 // trellis.cpp: TRELLIS.2 ohne Python auf AMD/Vulkan (RX 580) – Motorwahl, Kommandozeile, Karte, Fortschritt, F16-Gewichte.
 import { describe, expect, it } from 'vitest';
-import { CPP_STUFEN, TRELLIS_CPP, cppArgumente, cppKarteWaehlen, cppPaket, cppPhase, cppUmgebung, motorWahl } from '../../../agent-host/src/trellis2Logik';
+import { CPP_STUFEN, TRELLIS_CPP, cppArgumente, cppKarteWaehlen, cppPaket, cppPhase, cppUmgebung, cppWaechter, glbDreiecke, motorWahl } from '../../../agent-host/src/trellis2Logik';
 
 describe('Motor', () => {
   const rx = { hersteller: 'amd', vramMiB: 8192 }, rtx = { hersteller: 'nvidia', vramMiB: 12288 };
@@ -46,5 +46,31 @@ describe('Lauf', () => {
     expect(cppPhase('tex_flow step 3/12')?.phase).toBe('textur');
     expect(cppPhase('xatlas unwrap ...')?.phase).toBe('glb');
     expect(cppPhase('irgendwas')).toBeNull();
+    // --verbose-Zeilen sind keine Phase („Vulkan0“ würde sonst „laden“ melden)
+    expect(cppPhase('[trellis:dbg] dit.forward                  -> Vulkan0, 4393 nodes ...')).toBeNull();
+    expect(cppPhase('[trellis:dbg] dit.forward                  still running, 30s')).toBeNull();
+  });
+  it('Dreiecke aus der GLB-Datei (trellis-cli gibt sie nicht aus)', () => {
+    const json = new TextEncoder().encode(JSON.stringify({ accessors: [{ count: 9 }, { count: 423 }], meshes: [{ primitives: [{ indices: 1, attributes: { POSITION: 0 } }] }] }));
+    const glb = new Uint8Array(20 + json.length);
+    const dv = new DataView(glb.buffer);
+    dv.setUint32(0, 0x46546c67, true); dv.setUint32(12, json.length, true); glb.set(json, 20);
+    expect(glbDreiecke(glb)).toBe(141);
+    expect(glbDreiecke(new Uint8Array(30))).toBeUndefined();
+  });
+  it('Wächter: nur ein hängender ERSTER Strukturschritt löst Neuanstoß aus', () => {
+    expect(cppArgumente({ bild: 'a.png', ziel: 'a.glb', modelle: '/m', stufe: 'normal', seed: 1 })).toContain('--verbose');
+    const dbg = (t: string) => `[trellis:dbg] ${t}`;
+    // normal: erster Schritt nach 9 s fertig, spätere lange Schritte (Decoder, 1024) sind egal
+    const w = cppWaechter();
+    expect(['birefnet  still running, 300s', 'load ss_flow.gguf  24918.3 ms', 'dit.forward  still running, 10s', 'dit.forward  done in 8875.3 ms', 'dit.forward  still running, 300s']
+      .map((z) => w.zeile(dbg(z)))).toEqual(['ok', 'ok', 'ok', 'ok', 'ok']);
+    // hängt: erster dit.forward nach ss_flow läuft ≥ 60 s
+    const h = cppWaechter();
+    expect(h.zeile(dbg('load ss_flow.gguf  27261.7 ms'))).toBe('ok');
+    expect(h.zeile(dbg('dit.forward                  still running, 50s'))).toBe('ok');
+    expect(h.zeile(dbg('dit.forward                  still running, 60s'))).toBe('haengt');
+    // vor ss_flow (z. B. DINOv3/BiRefNet) zählt nichts
+    expect(cppWaechter().zeile(dbg('dit.forward still running, 500s'))).toBe('ok');
   });
 });

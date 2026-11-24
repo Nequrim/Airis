@@ -18,7 +18,7 @@ import { blenderAusfuehren, blenderExport } from './blender.js';
 import {
   TRELLIS2, STUFEN, bildPromptFuer3D, dateiName, ergebnisText, fehlerText, fortschritt, hfTokenGueltig, installPlan, istGeschuetzterOrdner,
   laeuferUmgebung, nvidiaSpeicher, ordner3D, phaseAusSampler, planen, stufeWaehlen, verfuegbarkeit, wheelAnforderungen, zeileLesen,
-  TRELLIS_CPP, cppArgumente, cppKarteWaehlen, cppUmgebung, cppPaket, cppPhase, cppUrl, gewichtUrl, motorWahl,
+  TRELLIS_CPP, cppArgumente, cppKarteWaehlen, cppUmgebung, cppWaechter, glbDreiecke, cppPaket, cppPhase, cppUrl, gewichtUrl, motorWahl,
   type Auftrag3D, type Schritt3D, type Stufe3D,
 } from './trellis2Logik.js';
 import type { Aufwand, Trellis2Stand } from './protocol.js';
@@ -334,13 +334,12 @@ export async function modell3dErzeugen(a: Auftrag3D & { aufwand?: Aufwand; erwac
       if (k.hinweis) melde({ hinweis: k.hinweis });
       cppStufe = k.stufe;
       zeige('laden', `TRELLIS.2 (trellis.cpp) wird geladen – Karte ${k.karte} …`);
-      const kk = await cppKarte(k.karte);
-      await lauf(cppCli()!, cppArgumente({ bild, ziel, modelle: CPP_MODELLE, stufe: k.stufe, seed: Math.floor(Math.random() * 2 ** 31), ohneBirefnet: kk.ohneBirefnet }), (z) => {
-        const p = cppPhase(z);
-        if (p) zeige(p.phase, `${plan.schritte.find((s) => s.id === p.phase)?.text ?? p.phase}${p.teil !== undefined ? ` (${Math.round(p.teil * 100)} %)` : ''}`, p.teil ?? 0);
-        const d = /(\d[\d,.]*)\s*(faces|triangles)/i.exec(z);
-        if (d) info.dreiecke = Number(d[1].replace(/[,.]/g, ''));
-      }, kk.env);
+      const r = await cppLauf({
+        bild, ziel, stufe: k.stufe, karte: k.karte, seed: Math.floor(Math.random() * 2 ** 31),
+        fortschritt: (ph, teil) => zeige(ph, `${plan.schritte.find((s) => s.id === ph)?.text ?? ph}${teil ? ` (${Math.round(teil * 100)} %)` : ''}`, teil),
+        hinweis: (t) => melde({ hinweis: t }),
+      });
+      if (r.dreiecke) info.dreiecke = r.dreiecke;
     } else {
       zeige('laden', 'TRELLIS.2 wird geladen …');
       let eigenePhasen = false, sampler = 0;
@@ -376,33 +375,65 @@ export async function modell3dErzeugen(a: Auftrag3D & { aufwand?: Aufwand; erwac
   }
 }
 
-export function trellis2Abbrechen() { abbruch = true; proz?.kill(); }
+export function trellis2Abbrechen() { abbruch = true; proz?.kill(); cppAbbrechenAlle(); }
 
 /**
  * Ein trellis.cpp-Lauf auf einer bestimmten Karte (für parallele Varianten, je Karte ein Prozess). Eigener Prozess je
  * Aufruf (nicht der gemeinsame Einzel-Läufer), damit mehrere gleichzeitig laufen können.
+ * Hängt der erste Rechenschritt (cppWaechter – typisch der erste Lauf nach dem Hochfahren), wird der Prozess hart beendet und
+ * die Karte nach einer Pause EINMAL neu angestoßen; hängt sie wieder, scheitert der Lauf (der GPU-Planer nimmt eine andere Karte).
  */
 const cppProzesse = new Set<ChildProcess>();
-export function cppAbbrechenAlle() { for (const p of cppProzesse) p.kill(); }
-export function cppLauf(o: { bild: string; ziel: string; stufe: Stufe3D; karte: number; seed: number; fortschritt?: (phase: Schritt3D['id'], teil: number) => void }): Promise<{ dreiecke?: number }> {
-  const cli = cppCli();
-  if (!cli) return Promise.reject(new Error('trellis.cpp ist nicht eingerichtet.'));
-  return cppKarte(o.karte).then((kk) => new Promise((ok, fehler) => {
+let cppAbbruch = 0;                          // Zähler: steigt bei „alle abbrechen“, laufende Läufe starten dann nicht neu
+/** Karten, die in dieser Sitzung schon neu angestoßen wurden (nur für Hinweise/Log). */
+export const angestossen = new Set<number>();
+const ANSTOSS_PAUSE_MS = 30_000;
+export function cppAbbrechenAlle() { cppAbbruch++; for (const p of cppProzesse) p.kill('SIGKILL'); }
+
+function cppEinLauf(cli: string, o: Parameters<typeof cppLauf>[0], kk: Awaited<ReturnType<typeof cppKarte>>): Promise<{ dreiecke?: number } | 'haengt'> {
+  return new Promise((ok, fehler) => {
     const p = spawn(cli, cppArgumente({ bild: o.bild, ziel: o.ziel, modelle: CPP_MODELLE, stufe: o.stufe, seed: o.seed, ohneBirefnet: kk.ohneBirefnet }), {
       cwd: homedir(), windowsHide: true, env: { ...process.env, ...kk.env },
     });
     cppProzesse.add(p);
-    let rest = '', dreiecke: number | undefined;
+    const waechter = cppWaechter();
+    let rest = '', puffer = '', dreiecke: number | undefined, haengt = false;
+    const zeile = (z: string) => {
+      if (!haengt && waechter.zeile(z) === 'haengt') { haengt = true; p.kill('SIGKILL'); return; }
+      const ph = cppPhase(z); if (ph) o.fortschritt?.(ph.phase, ph.teil ?? 0);
+      const m = /(\d[\d,.]*)\s*(faces|triangles)/i.exec(z); if (m) dreiecke = Number(m[1].replace(/[,.]/g, ''));
+    };
     const lies = (d: Buffer) => {
-      const t = d.toString(); rest = (rest + t).slice(-4000);
-      for (const z of t.split(/\r|\n/)) {
-        const ph = cppPhase(z); if (ph) o.fortschritt?.(ph.phase, ph.teil ?? 0);
-        const m = /(\d[\d,.]*)\s*(faces|triangles)/i.exec(z); if (m) dreiecke = Number(m[1].replace(/[,.]/g, ''));
-      }
+      const t = d.toString(); rest = (rest + t).slice(-4000); puffer += t;
+      const teile = puffer.split(/\r|\n/); puffer = teile.pop() ?? '';
+      for (const z of teile) if (z.trim()) zeile(z.trim());
     };
     p.stdout?.on('data', lies); p.stderr?.on('data', lies);
     p.on('error', (e) => { cppProzesse.delete(p); fehler(e); });
-    p.on('exit', (c) => { cppProzesse.delete(p); c === 0 && existsSync(o.ziel) ? ok({ dreiecke }) : fehler(new Error(`trellis.cpp beendet (Code ${c}): ${rest.split('\n').slice(-4).join(' ')}`)); });
-  }));
+    p.on('exit', (c) => {
+      cppProzesse.delete(p);
+      if (haengt) return ok('haengt');
+      if (c === 0 && existsSync(o.ziel) && !dreiecke) { try { dreiecke = glbDreiecke(readFileSync(o.ziel)); } catch { /* egal */ } }
+      c === 0 && existsSync(o.ziel) ? ok({ dreiecke }) : fehler(new Error(`trellis.cpp beendet (Code ${c}): ${rest.split('\n').slice(-4).join(' ')}`));
+    });
+  });
+}
+
+export async function cppLauf(o: { bild: string; ziel: string; stufe: Stufe3D; karte: number; seed: number; fortschritt?: (phase: Schritt3D['id'], teil: number) => void; hinweis?: (text: string) => void }): Promise<{ dreiecke?: number }> {
+  const cli = cppCli();
+  if (!cli) throw new Error('trellis.cpp ist nicht eingerichtet.');
+  const kk = await cppKarte(o.karte);
+  const abbruchVorher = cppAbbruch;
+  for (let versuch = 1; ; versuch++) {
+    const r = await cppEinLauf(cli, o, kk);
+    if (r !== 'haengt') return r;
+    if (cppAbbruch !== abbruchVorher) throw new Error('Abgebrochen.');
+    if (versuch >= 2) throw new Error(`Karte ${o.karte} rechnet auch nach dem Neuanstoß viel zu langsam (Speichertakt? Riser?) – nimm eine andere Karte.`);
+    angestossen.add(o.karte);
+    console.log(`[trellis.cpp] Karte ${o.karte}: erster Rechenschritt hängt – wird neu angestoßen`);
+    o.hinweis?.(`Karte ${o.karte} hing im ersten Rechenschritt (typisch nach dem Hochfahren) – wird neu angestoßen …`);
+    await new Promise((r2) => setTimeout(r2, ANSTOSS_PAUSE_MS));
+    if (cppAbbruch !== abbruchVorher) throw new Error('Abgebrochen.');
+  }
 }
 export { kartenFrei as kartenFreiMiB };

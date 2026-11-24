@@ -56,7 +56,7 @@ async function runde(nr: number, plaene: { eingangsbild?: string; aenderung?: st
     id: k.id, art: '3d' as const, ...BEDARF['3d'],
     start: async (karte: number) => {
       melde({ karten: { ...(stand?.karten ?? {}), [k.id]: karte } });
-      return cppLauf({ bild: k.p.eingangsbild!, ziel: k.ziel, stufe: o.stufe, karte, seed: k.p.seeds[0] });
+      return cppLauf({ bild: k.p.eingangsbild!, ziel: k.ziel, stufe: o.stufe, karte, seed: k.p.seeds[0], hinweis: (t) => melde({ text: `Runde ${nr}: ${t}` }) });
     },
   })));
   const fertig = kandidaten.filter((k) => erg.get(k.id)?.ok);

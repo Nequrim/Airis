@@ -276,8 +276,46 @@ export function motorWahl(plattform: string, gpus: GpuKurz[], pythonBereit: bool
  */
 export function cppArgumente(o: { bild: string; ziel: string; modelle: string; stufe: Stufe3D; seed: number; ohneTextur?: boolean; ohneBirefnet?: boolean }): string[] {
   const s = CPP_STUFEN[o.stufe];
+  // --verbose: Herzschlag „dit.forward still running, Ns“ alle 10 s – den braucht cppWaechter
   return [o.bild, o.ziel, '--models', o.modelle, '--res', String(s.res), '--atlas', String(s.atlas), '--seed', String(o.seed), '--require-gpu',
-    ...(o.ohneBirefnet ? ['--bg-removal', 'threshold'] : []), ...(o.ohneTextur ? ['--no-texture'] : [])];
+    ...(o.ohneBirefnet ? ['--bg-removal', 'threshold'] : []), ...(o.ohneTextur ? ['--no-texture'] : []), '--verbose'];
+}
+
+/** Dreiecke aus einer GLB-Datei (JSON-Teil: Index-Accessoren der Primitive; ohne Indizes Ecken/3). trellis-cli gibt die Zahl nicht aus. */
+export function glbDreiecke(glb: Uint8Array): number | undefined {
+  try {
+    const dv = new DataView(glb.buffer, glb.byteOffset, glb.byteLength);
+    if (dv.getUint32(0, true) !== 0x46546c67) return undefined;          // „glTF“
+    const len = dv.getUint32(12, true);
+    const j = JSON.parse(new TextDecoder().decode(glb.subarray(20, 20 + len))) as { accessors?: { count: number }[]; meshes?: { primitives: { indices?: number; attributes: { POSITION?: number } }[] }[] };
+    let n = 0;
+    for (const m of j.meshes ?? []) for (const p of m.primitives) {
+      const a = p.indices !== undefined ? j.accessors?.[p.indices] : p.attributes.POSITION !== undefined ? j.accessors?.[p.attributes.POSITION] : undefined;
+      if (a) n += Math.floor(a.count / 3);
+    }
+    return n || undefined;
+  } catch { return undefined; }
+}
+
+/**
+ * Wächter für den ersten Rechenschritt: Auf den RX 580 hängt der erste trellis.cpp-Lauf nach dem Hochfahren (oder nach
+ * gefallenem Speichertakt) – der erste dit.forward des Strukturflusses dauert dann Minuten statt ≈ 9 s, die Karte zieht nur
+ * 40–60 W. Abbrechen und neu starten behebt es (gemessen 24.11.2026, 6× RX 580). Beobachtet wird nur der ERSTE dit.forward
+ * nach „load ss_flow“ (unabhängig von 512/1024); spätere, legitim lange Schritte lösen nichts aus.
+ */
+export function cppWaechter(grenzeS = 60) {
+  let ssFlow = false, ersterFertig = false;
+  return {
+    zeile(z: string): 'ok' | 'haengt' {
+      if (/load\s+ss_flow/i.test(z)) ssFlow = true;
+      else if (ssFlow && !ersterFertig && /dit\.forward\s+done in/i.test(z)) ersterFertig = true;
+      else if (ssFlow && !ersterFertig) {
+        const m = /dit\.forward\s+still running,\s*(\d+)\s*s/i.exec(z);
+        if (m && Number(m[1]) >= grenzeS) return 'haengt';
+      }
+      return 'ok';
+    },
+  };
 }
 
 /**
@@ -310,6 +348,7 @@ export function cppKarteWaehlen(karten: { index: number; freiMiB: number }[], wu
  */
 export function cppPhase(zeile: string): { phase: Schritt3D['id']; teil?: number } | null {
   const z = zeile.toLowerCase();
+  if (z.includes('trellis:dbg')) return null;   // Debug-/Herzschlagzeilen von --verbose („dit.forward -> Vulkan0“) sind keine Phase
   const m = /(\d+)\s*\/\s*(\d+)/.exec(z);
   const teil = m && Number(m[2]) > 0 && Number(m[2]) <= 200 ? Number(m[1]) / Number(m[2]) : undefined;
   if (/load|weights|backend|vulkan|device/.test(z) && !/flow|dec/.test(z)) return { phase: 'laden' };
