@@ -4,6 +4,9 @@ Veröffentlicht am 24.11.2026 (Release v0.22.0, Windows-Setup + Linux .deb/AppIm
 Kurz: 3D-Varianten auf 6× RX 580 (trellis.cpp), Spiele-Engines per MCP mit Live-Ansicht (Unity, Roblox, Godot, Unreal),
 mehrere Agenten gleichzeitig (Instanzen nach Bedarf), schnellere lokale Agenten, **Windows: AIRIS-LLM (llama.cpp CUDA) statt Ollama**.
 
+## 0.22.1 – Oberfläche nennt den echten Dienst (24.11.2026)
+- Läuft AIRIS-LLM, zeigt die Oberfläche **„llama.cpp“** statt „Ollama“ (Modellauswahl, Seitenleiste, Starthinweis, Hardware, KID) – unter Linux und Windows. Grund: AIRIS-LLM gibt sich nach außen als Ollama 0.40.16 aus (für BauBot/KID); das Backend fragt jetzt `/api/airis` und meldet `dienst` im Status.
+
 ## Windows: AIRIS-LLM statt Ollama (24.11.2026)
 - **Einrichtung → „llama.cpp statt Ollama“** (`llmWin.ts`, Konstanten `LLAMA_CPP_WIN` in `einrichtungLogik.ts`):
   - lädt llama.cpp **b12681** (enthält v1.0.0) mit CUDA 12.4: `llama-b12681-bin-win-cuda-12.4-x64.zip` + `cudart-…zip`, mit geprüfter SHA-256, nach `~/.airis/werkzeuge/llama.cpp/b12681`
