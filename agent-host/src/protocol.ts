@@ -278,6 +278,7 @@ export type ClientMsg =
   | { type: 'hfTokenSetzen'; token: string }
   // 3D-Druck (0.22): vorbereiten, Profile, slicen – AIRIS sendet nie an einen Drucker
   | { type: 'druckStand' }
+  | { type: 'spielExport'; datei: string; ziel: import('./spieleExportLogik.js').SpielZiel; rigging?: 'auto' | 'ja' | 'nein' }
   | { type: 'druckEinrichten'; teil: 'dienst' | 'slicer' }
   | { type: 'druckVorbereiten'; datei: string; zielMm?: number; achse?: 'max' | 'x' | 'y' | 'z'; material?: import('./druck3dLogik.js').Material; duese?: number; aushoehlen?: boolean }
   | { type: 'druckProfile'; hersteller?: string }
@@ -377,6 +378,7 @@ export type ServerMsg =
   | { type: 'netz3dKoppelAntwort'; fehler?: string; name?: string }
   | { type: 'hfTokenAntwort'; fehler?: string }
   | { type: 'druckStand'; stand: import('./druck3dLogik.js').DruckStand }
+  | { type: 'spielExportStand'; quelle: string; ziel: string; laeuft: boolean; anteil: number; text: string; datei?: string; ordner?: string; fehler?: string }
   | { type: 'druckProfile'; profile: import('./druck3dLogik.js').DruckProfile }
   | { type: 'dauerlaeufe'; liste: Dauerlauf[] }
   | { type: 'firmen'; liste: Firma[] }

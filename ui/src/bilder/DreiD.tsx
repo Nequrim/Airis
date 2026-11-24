@@ -8,6 +8,10 @@ import { dateiUrl } from '../shell/app';
 import { Maskottchen } from '../ui/Maskottchen';
 import { Modell3D } from '../ui/Modell3D';
 import { Varianten3D } from './Varianten3D';
+import { Netz3dStatus } from './Netz3dStatus';
+import { DruckPanel } from './DruckPanel';
+import { SpielExport } from './SpielExport';
+import { Fortschritt, Lader } from '../ui/Fortschritt';
 import { IBild, IDownload, IOrdner, IStopp, IWuerfel, IX } from '../ui/icons';
 
 const name = (p: string) => p.split(/[\\/]/).pop() ?? p;
@@ -36,7 +40,7 @@ export function DreiD({ startbild, startbildWeg }: { startbild: string | null; s
   // neues Ergebnis → gleich anzeigen
   useEffect(() => { if (st?.ergebnis?.datei) setAnsicht(st.ergebnis.blender ?? st.ergebnis.datei); }, [st?.ergebnis?.datei]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  if (!st) return <div className="py-20 text-center klein">Lade …</div>;
+  if (!st) return <div className="py-20 grid place-items-center"><Lader text="Lade …" /></div>;
 
   const tokenFeld = (
     <div className="karte text-left space-y-2 mt-4">
@@ -75,7 +79,7 @@ export function DreiD({ startbild, startbildWeg }: { startbild: string | null; s
       {st.installiertLaeuft ? (
         <div className="karte text-left space-y-2">
           <div className="text-sm truncate">{st.installText || 'Wird eingerichtet …'}</div>
-          <div className="h-1.5 bg-bg rounded overflow-hidden"><div className="h-full w-1/3 bg-accent anim-streifen" /></div>
+          <Fortschritt titel="Einrichtung" />
           <button className="btn-gefahr !py-0.5" onClick={() => socket.send({ type: 'modellPaketAbbrechen', id: 'trellis2' })}>Abbrechen</button>
         </div>
       ) : <button className="btn-primary !px-5 !py-2" onClick={() => socket.send({ type: 'trellis2Installieren' })}><IDownload />TRELLIS.2 einrichten</button>}
@@ -126,10 +130,11 @@ export function DreiD({ startbild, startbildWeg }: { startbild: string | null; s
         </div>
       </div>
       {!st.tokenDa && <div className="max-w-3xl mx-auto">{tokenFeld}</div>}
+      <Netz3dStatus className="max-w-3xl mx-auto" />
       <Varianten3D zeige={(d) => setAnsicht(d)} />
 
       {(st.laeuft || st.fehler || st.hinweis) && (
-        <div className="max-w-3xl mx-auto karte space-y-2">
+        <div className="max-w-3xl mx-auto karte space-y-2 einblenden">
           {st.laeuft && <>
             <div className="flex items-center gap-3 text-sm">
               {st.bild && <img src={dateiUrl(st.bild)} alt="" className="h-12 w-12 object-contain rounded-md border border-line bg-bg" />}
@@ -139,7 +144,7 @@ export function DreiD({ startbild, startbildWeg }: { startbild: string | null; s
               </div>
               <span className="klein tabular-nums">{Math.round(st.anteil * 100)} %</span>
             </div>
-            <div className="h-1.5 bg-bg rounded overflow-hidden"><div className="h-full bg-accent anim-streifen transition-[width] duration-500" style={{ width: `${Math.max(3, st.anteil * 100)}%` }} /></div>
+            <Fortschritt anteil={st.anteil} titel="3D-Fortschritt" />
           </>}
           {st.hinweis && <div className="text-warn text-xs">{st.hinweis}</div>}
           {st.fehler && !st.laeuft && <div className="text-err text-sm whitespace-pre-wrap">⚠ {st.fehler}</div>}
@@ -147,13 +152,15 @@ export function DreiD({ startbild, startbildWeg }: { startbild: string | null; s
       )}
 
       {ansicht && (
-        <div className="max-w-3xl mx-auto space-y-2">
+        <div className="max-w-3xl mx-auto space-y-3 einblenden">
           <Modell3D key={ansicht} url={dateiUrl(ansicht)} endung="glb" hoehe={460} />
           <div className="flex flex-wrap items-center gap-2 text-xs text-muted">
             <span className="truncate flex-1" title={ansicht}>{name(ansicht)}{ergebnis && (ergebnis.blender ?? ergebnis.datei) === ansicht ? ` · ${STUFEN[ergebnis.stufe].text} · ${Math.round(ergebnis.sekunden)} s` : ''}</span>
             <button className="chip" onClick={() => socket.send({ type: 'dateiOeffnen', pfad: ansicht })}>Öffnen</button>
             <button className="chip" onClick={() => socket.send({ type: 'imOrdnerZeigen', pfad: ansicht })}><IOrdner groesse={13} />Im Ordner zeigen</button>
           </div>
+          {/\.(glb|gltf|fbx|obj|blend)$/i.test(ansicht) && <SpielExport datei={ansicht} />}
+          <DruckPanel datei={ansicht} />
         </div>
       )}
 
@@ -163,7 +170,7 @@ export function DreiD({ startbild, startbildWeg }: { startbild: string | null; s
           <div className="grid grid-cols-3 sm:grid-cols-6 gap-2">
             {st.modelle.map((m) => (
               <button key={m.datei} title={name(m.datei)} onClick={() => setAnsicht(m.datei)}
-                className={`aspect-square rounded-lg border overflow-hidden bg-bg grid place-items-center ${ansicht === m.datei ? 'border-accent' : 'border-line hover:border-accent/60'}`}>
+                className={`aspect-square rounded-lg border overflow-hidden bg-bg grid place-items-center karte-hebt ${ansicht === m.datei ? 'border-accent' : 'border-line hover:border-accent/60'}`}>
                 {m.bild ? <img src={dateiUrl(m.bild)} alt="" className="w-full h-full object-contain" /> : <IWuerfel groesse={22} />}
               </button>
             ))}

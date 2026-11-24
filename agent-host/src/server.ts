@@ -1,4 +1,5 @@
 // HTTP (liefert die gebaute UI aus) + WebSocket (Agent-Protokoll) auf 127.0.0.1.
+import { spielBereit } from './spieleExport.js';
 import { gueltigeStufe } from './kontextLogik.js';
 import { erinnerungenStarten } from './erinnerungen.js';
 import { medienStand, medienSteuern } from './medien.js';
@@ -447,6 +448,17 @@ wss.on('connection', (ws) => {
         case 'netz3dPruefen': await netz3dPruefen(); return;
         // Fehler landen im Druck-Stand (fehler / installFehler)
         case 'druckStand': return reply({ type: 'druckStand', stand: druckStand() });
+        // Spielfertig (Blender, CPU): Fortschritt an alle, damit der 3D-Tab mitläuft
+        case 'spielExport': {
+          const q = m.datei, ziel = m.ziel; let zuletzt = 0;
+          broadcast({ type: 'spielExportStand', quelle: q, ziel, laeuft: true, anteil: 0, text: 'Startet …' });
+          void spielBereit(q, ziel, { rigging: m.rigging ?? 'auto' }, (f) => {
+            if (Date.now() - zuletzt < 700) return; zuletzt = Date.now();
+            broadcast({ type: 'spielExportStand', quelle: q, ziel, laeuft: true, anteil: f.anteil, text: f.text });
+          }).then((e) => broadcast({ type: 'spielExportStand', quelle: q, ziel, laeuft: false, anteil: 1, text: e.bericht.lods.map((l, i) => `LOD${i} ${l.dreiecke}`).join(' · ') + ' Dreiecke', datei: e.hauptdatei, ordner: e.ordner }))
+            .catch((e) => broadcast({ type: 'spielExportStand', quelle: q, ziel, laeuft: false, anteil: 0, text: 'Fehler', fehler: String((e as Error).message).slice(0, 500) }));
+          return;
+        }
         case 'druckEinrichten': void (m.teil === 'slicer' ? orcaInstallieren() : druckDienstInstallieren()).catch(() => {}); return;
         case 'druckVorbereiten': void druckVorbereiten({ datei: m.datei, zielMm: m.zielMm, achse: m.achse, material: m.material, duese: m.duese, aushoehlen: m.aushoehlen }).catch(() => {}); return;
         case 'druckProfile': return reply({ type: 'druckProfile', profile: await druckProfile(m.hersteller) });

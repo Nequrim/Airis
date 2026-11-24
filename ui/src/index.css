@@ -156,3 +156,41 @@ body { background: var(--color-bg); color: var(--color-fg); font-family: var(--f
   .anim-cursor::after, .anim-streifen, .anim-atmen, .anim-ring, .maskottchen-ruhig, .maskottchen-arbeitet { animation: none !important; }
   .anim-enthuellen { animation: none; }
 }
+
+/* v0.22: ruhige, professionelle Bewegung – kurz, weich, ohne Glühen. Gemeinsame Bausteine in ui/Fortschritt.tsx. */
+:root { --weich: cubic-bezier(.2, .7, .2, 1); }
+@keyframes gleiten { from { transform: translateX(-100%); } to { transform: translateX(260%); } }
+@keyframes drehen { to { transform: rotate(360deg); } }
+@keyframes tabRein { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+@keyframes toastRein { from { opacity: 0; transform: translate(-50%, 10px) scale(.98); } to { opacity: 1; transform: translate(-50%, 0); } }
+@keyframes dialogRein { from { opacity: 0; transform: scale(.97) translateY(4px); } to { opacity: 1; transform: none; } }
+@keyframes hintergrundRein { from { opacity: 0; } to { opacity: 1; } }
+@keyframes puls { 0%, 100% { opacity: 1; } 50% { opacity: .45; } }
+@layer components {
+  .fortschritt { @apply relative h-1.5 w-full rounded-full overflow-hidden; background: color-mix(in oklab, var(--color-fg) 8%, transparent); }
+  .fortschritt-wert { @apply h-full rounded-full; background: var(--color-accent); transition: width .5s var(--weich); }
+  .fortschritt-gleiten { @apply absolute inset-y-0 w-2/5 rounded-full; background: linear-gradient(90deg, transparent, var(--color-accent), transparent); animation: gleiten 1.6s var(--weich) infinite; }
+  .lader { @apply inline-block rounded-full; border: 2px solid color-mix(in oklab, var(--color-fg) 15%, transparent); border-top-color: var(--color-accent); animation: drehen .8s linear infinite; }
+}
+.einblenden { animation: einblenden .22s var(--weich) both; }
+.tab-rein { animation: tabRein .2s var(--weich) both; }
+.toast-rein { animation: toastRein .22s var(--weich) both; }
+.dialog-rein { animation: dialogRein .18s var(--weich) both; }
+.hintergrund-rein { animation: hintergrundRein .18s ease-out both; }
+.puls { animation: puls 1.8s ease-in-out infinite; }
+/* Karten heben sich beim Überfahren leicht ab (nur bei Zeigegeräten) */
+@media (hover: hover) { .karte-hebt { transition: transform .18s var(--weich), border-color .18s, box-shadow .18s; }
+  .karte-hebt:hover { transform: translateY(-1px); border-color: color-mix(in oklab, var(--color-accent) 35%, var(--color-line)); box-shadow: 0 10px 28px -18px rgb(0 0 0 / .6); } }
+/* Laute Effekte beruhigt: langsamer, weniger Kontrast */
+.anim-fluss { animation-duration: 10s; }
+.anim-kante::before { animation-duration: 4.5s; opacity: .55; }
+.anim-streifen { background-image: linear-gradient(45deg, rgb(255 255 255 / .1) 25%, transparent 25% 50%, rgb(255 255 255 / .1) 50% 75%, transparent 75%); animation-duration: 1.4s; }
+.anim-funkeln { animation-duration: 2.4s; }
+/* Tailwinds animate-pulse ruhiger */
+.animate-pulse { animation: puls 1.8s ease-in-out infinite; }
+
+/* „Bewegung reduzieren“: wirklich ALLE Animationen und Übergänge aus */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; scroll-behavior: auto !important; }
+  .fortschritt-gleiten { animation: none !important; transform: none; left: 30%; }
+}
