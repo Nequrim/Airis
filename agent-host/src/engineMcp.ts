@@ -3,8 +3,8 @@
  * (Unity: Editor-Paket in Packages/manifest.json, uv für den Python-Server) und liefert die Konfiguration
  * für die Code-Sitzung. Logik: engineMcpLogik.ts.
  */
-import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { WIN, LINUX } from './plattform.js';
 import { uvExe, uvSicher } from './anime/ton.js';
@@ -45,9 +45,34 @@ function npxPfad(): string | undefined {
  * Unity-Projekt mit dem MCP-Paket verbinden: trägt „com.coplaydev.unity-mcp“ (fester Tag) in Packages/manifest.json ein.
  * Der Editor lädt es beim nächsten Fokus/Start. Gibt zurück, ob etwas geändert wurde.
  */
+/**
+ * „MCP for Unity“ 10 verbindet standardmäßig über HTTP (Editor-Einstellung, Vorgabe true). AIRIS startet den Server
+ * über stdio – dafür muss der Editor seine TCP-Brücke (Port 6400) öffnen. Dieses Editor-Skript im Projekt stellt das
+ * einmal um und lädt die Skripte neu (danach startet die Brücke von selbst).
+ */
+export const UNITY_STDIO_SKRIPT = `#if UNITY_EDITOR
+// Von AIRIS angelegt: MCP for Unity über stdio (TCP-Brücke) statt HTTP – AIRIS startet den Server selbst.
+using UnityEditor;
+[InitializeOnLoad]
+static class AirisMcpStdio
+{
+    static AirisMcpStdio()
+    {
+        if (EditorPrefs.GetBool("MCPForUnity.UseHttpTransport", true))
+        {
+            EditorPrefs.SetBool("MCPForUnity.UseHttpTransport", false);
+            EditorUtility.RequestScriptReload();
+        }
+    }
+}
+#endif
+`;
+
 export function unityMcpEinrichten(projekt: string): boolean {
   const datei = join(projekt, 'Packages', 'manifest.json');
   if (!existsSync(datei)) return false;
+  const skript = join(projekt, 'Assets', 'Editor', 'AirisMcpStdio.cs');
+  if (!existsSync(skript)) { mkdirSync(dirname(skript), { recursive: true }); writeFileSync(skript, UNITY_STDIO_SKRIPT); }
   const j = JSON.parse(readFileSync(datei, 'utf8')) as { dependencies?: Record<string, string> };
   j.dependencies ??= {};
   if (j.dependencies[UNITY_MCP_PAKET] === UNITY_MCP_GIT) return false;
@@ -95,7 +120,6 @@ export function anzeigeUmgebung(): NodeJS.ProcessEnv {
 export async function unityEditorOeffnen(projekt: string, melde: (t: string) => void = () => {}): Promise<{ ok: boolean; text: string }> {
   const { unityEditoren } = await import('./programme.js');
   const { spawn } = await import('node:child_process');
-  const { mkdirSync } = await import('node:fs');
   const ed = unityEditoren()[0];
   if (!ed) return { ok: false, text: 'Kein Unity-Editor gefunden – bitte im Unity Hub einen Editor installieren (Unity 6 LTS).' };
   if (laeuftUnityFuer(projekt)) return { ok: true, text: 'Unity-Editor ist schon offen.' };
