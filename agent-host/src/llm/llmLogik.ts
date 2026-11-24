@@ -506,7 +506,29 @@ const DATEITYP: Record<number, string> = { 0: 'F32', 1: 'F16', 2: 'Q4_0', 3: 'Q4
 // ---------- Anthropic /v1/messages: Modell-Vorspann einfügen ----------
 
 /** SYSTEM und MESSAGE des Modells in eine Anthropic-Anfrage einfügen (Claude-Code-SDK über Aliasmodelle). */
+/**
+ * Claude Code schickt neuerdings Nachrichten mit role „system“ MITTEN im Gespräch (z. B. user, system). Ollama nahm das hin,
+ * die Original-Chat-Templates (Qwen3.6 u. a., llama.cpp --jinja) brechen ab: „System message must be at the beginning“
+ * (gemessen 24.11.2026 – die Firma fand so keinen Plan). Solche Nachrichten werden als <system-reminder>-Text in die
+ * angrenzende Nutzer-Nachricht eingebettet; das oberste `system` bleibt unverändert (Prompt-Cache greift weiter).
+ */
+export function systemNachrichtenEinbetten(messages: any[]): any[] {
+  if (!messages.some((m) => m?.role === 'system')) return messages;
+  const text = (c: unknown) => (typeof c === 'string' ? c : Array.isArray(c) ? c.map((x: any) => (x?.type === 'text' ? x.text : '')).filter(Boolean).join('\n') : '');
+  const bloecke = (c: unknown): any[] => (typeof c === 'string' ? [{ type: 'text', text: c }] : Array.isArray(c) ? c : []);
+  const out: any[] = [];
+  for (const m of messages) {
+    if (m?.role !== 'system') { out.push(m); continue; }
+    const erinnerung = { type: 'text', text: `<system-reminder>\n${text(m.content)}\n</system-reminder>` };
+    const vorher = out.at(-1);
+    if (vorher?.role === 'user') out[out.length - 1] = { ...vorher, content: [...bloecke(vorher.content), erinnerung] };
+    else out.push({ role: 'user', content: [erinnerung] });
+  }
+  return out;
+}
+
 export function anthropicMitVorspann(body: Record<string, any>, def: Pick<ModellDef, 'system' | 'nachrichten'>): Record<string, any> {
+  if (Array.isArray(body.messages) && body.messages.some((m: any) => m?.role === 'system')) body = { ...body, messages: systemNachrichtenEinbetten(body.messages) };
   if (!def.system && !def.nachrichten.length) return body;
   const r = { ...body };
   if (def.system && !body.system) r.system = def.system;

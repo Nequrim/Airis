@@ -1,7 +1,7 @@
 // AIRIS-LLM (Ollama-kompatibel, llama.cpp dahinter): Namen, Manifeste, Modelfile, Chat-Umsetzung, Stream, Startbefehl, GGUF-Kopf.
 import { describe, expect, it } from 'vitest';
 import {
-  anthropicMitVorspann, anzeigeName, bereinigeEinstellung, chatAusOpenAI, chatZuOpenAI, faehigkeiten, generateAlsChat, keepAliveSekunden,
+  anthropicMitVorspann, systemNachrichtenEinbetten, anzeigeName, bereinigeEinstellung, chatAusOpenAI, chatZuOpenAI, faehigkeiten, generateAlsChat, keepAliveSekunden,
   kontextFuer, MEDIEN, modelfileFelder, modellDefAus, modellInfo, nurLadenOderEntladen, parameterText, prozessSchluessel, sseZerlegen,
   startArgumente, STANDARD_EINSTELLUNG, StreamUmsetzer, zerlegeName, type Manifest, type ModellDef,
 } from '../../../agent-host/src/llm/llmLogik';
@@ -258,5 +258,20 @@ describe('Werkzeugaufruf-Reparatur', () => {
     const j = chatAusOpenAI({ choices: [{ message: { content: '{"name":"wetter","arguments":{"stadt":"Kiel"}}' } }] }, 'm', 1, 0, ['wetter']) as any;
     expect(j.message.tool_calls[0].function.arguments).toEqual({ stadt: 'Kiel' });
     expect(j.message.content).toBe('');
+  });
+  it('System-Nachrichten mitten im Gespräch (Claude Code) werden eingebettet – Qwen3.6-Template bricht sonst ab', () => {
+    const m = [{ role: 'user', content: [{ type: 'text', text: 'Plane das Projekt.' }] }, { role: 'system', content: 'Heute ist Dienstag.' }];
+    const r = systemNachrichtenEinbetten(m);
+    expect(r.map((x: any) => x.role)).toEqual(['user']);
+    expect(r[0].content.at(-1).text).toBe('<system-reminder>\nHeute ist Dienstag.\n</system-reminder>');
+    // nach einer Assistent-Nachricht → eigene Nutzer-Nachricht
+    const r2 = systemNachrichtenEinbetten([{ role: 'user', content: 'a' }, { role: 'assistant', content: 'b' }, { role: 'system', content: [{ type: 'text', text: 'c' }] }]);
+    expect(r2.map((x: any) => x.role)).toEqual(['user', 'assistant', 'user']);
+    // ohne System-Nachrichten unverändert (gleiches Objekt), auch ohne Vorspann
+    const ohne = [{ role: 'user', content: 'x' }];
+    expect(systemNachrichtenEinbetten(ohne)).toBe(ohne);
+    const leer = { system: [], nachrichten: [] } as any;
+    expect(anthropicMitVorspann({ messages: m }, { system: '', nachrichten: [] } as any).messages.map((x: any) => x.role)).toEqual(['user']);
+    void leer;
   });
 });
