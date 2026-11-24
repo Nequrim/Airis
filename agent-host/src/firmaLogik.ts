@@ -56,17 +56,41 @@ export function planAus(roh: unknown): TeamPlan {
 }
 
 /**
- * Prüfbefehl aus dem Plan säubern: eine Zeile, höchstens 300 Zeichen, nichts, was außerhalb des Projekts wirkt (sudo, rm -rf /,
- * Netzwerk-Uploads, Shutdown). Ungeeignet → undefined (dann prüft nur der Prüfer).
+ * Prüfbefehl aus dem Plan (vom Modell geschrieben!) gegen eine strikte ERLAUBNISLISTE prüfen und als argv liefern.
+ * Erlaubt sind nur bekannte Testläufe; keine Shell, keine Metazeichen, keine absoluten Pfade, kein „..“. Sonst undefined
+ * (dann urteilt nur der Prüfer). Ausgeführt wird ohne Shell (execFile-artig) im Projektordner.
  */
+export const PRUEF_ERLAUBT: { bin: string; muster: RegExp }[] = [
+  { bin: 'npm', muster: /^(test|run (test|check|lint|build|typecheck)[A-Za-z0-9:_-]*)$/ },
+  { bin: 'pnpm', muster: /^(test|run (test|check|lint|build|typecheck)[A-Za-z0-9:_-]*)$/ },
+  { bin: 'yarn', muster: /^(test|run (test|check|lint|build|typecheck)[A-Za-z0-9:_-]*)$/ },
+  { bin: 'npx', muster: /^(vitest run|jest|tsc --noEmit|playwright test|eslint \.)( [A-Za-z0-9_./=:-]+)*$/ },
+  { bin: 'node', muster: /^--test( [A-Za-z0-9_./=:-]+)*$/ },
+  { bin: 'python', muster: /^-m (pytest|unittest)( [A-Za-z0-9_./=:-]+)*$/ },
+  { bin: 'python3', muster: /^-m (pytest|unittest)( [A-Za-z0-9_./=:-]+)*$/ },
+  { bin: 'pytest', muster: /^([A-Za-z0-9_./=:-]+( [A-Za-z0-9_./=:-]+)*)?$/ },
+  { bin: 'cargo', muster: /^(test|check|build)( [A-Za-z0-9_./=:-]+)*$/ },
+  { bin: 'go', muster: /^(test|vet|build) (\.\/\.\.\.|[A-Za-z0-9_./-]+)$/ },
+  { bin: 'dotnet', muster: /^(test|build)( [A-Za-z0-9_./=:-]+)*$/ },
+  { bin: 'make', muster: /^(test|check)$/ },
+  { bin: 'godot', muster: /^--headless( [A-Za-z0-9_./=:-]+)*$/ },
+];
 export function pruefBefehlAus(roh: unknown): string | undefined {
-  if (typeof roh !== 'string') return undefined;
-  const b = roh.replace(/[\r\n]+/g, ' ').trim().slice(0, 300);
-  if (!b) return undefined;
-  if (/\b(sudo|su|shutdown|reboot|mkfs|dd|chown|chmod\s+-R\s+\/|curl\b.*\|\s*(ba)?sh|wget\b.*\|\s*(ba)?sh|scp|rsync|ssh|git\s+push|npm\s+publish|docker\s+push)\b/i.test(b)) return undefined;
-  if (/rm\s+-[a-z]*r[a-z]*f?\s+(\/|~|\$HOME|\.\.)/i.test(b)) return undefined;
-  return b;
+  return typeof roh === 'string' ? pruefArgv(roh) ? roh.trim().replace(/\s+/g, ' ') : undefined : undefined;
 }
+/** argv eines erlaubten Prüfbefehls oder null. */
+export function pruefArgv(roh: string): { bin: string; args: string[] } | null {
+  const b = roh.trim().replace(/\s+/g, ' ');
+  if (!b || b.length > 200 || /[;&|`$<>(){}\\"'*?!~\n\r]/.test(b)) return null;
+  const [bin, ...args] = b.split(' ');
+  const regel = PRUEF_ERLAUBT.find((r) => r.bin === bin);
+  if (!regel || !regel.muster.test(args.join(' '))) return null;
+  if (args.some((x) => x.startsWith('/') || x.split('/').includes('..') || /^[A-Za-z]:/.test(x))) return null;
+  return { bin, args };
+}
+/** Umgebung für Prüfbefehle: ohne Variablen, die nach Schlüsseln/Tokens aussehen. */
+export const pruefUmgebung = (env: Record<string, string | undefined>) =>
+  Object.fromEntries(Object.entries(env).filter(([k]) => !/(TOKEN|SECRET|KEY|PASS|AUTH|COOKIE|CREDENTIAL)/i.test(k)));
 
 /** Ergebnis eines Host-Prüfbefehls: Exitcode zählt hart – ein roter Test kann nie „abgenommen“ werden. */
 export function mitHostPruefung(a: { abgenommen: boolean; befunde: string[] }, h?: { befehl: string; code: number | null; ausgabe: string }) {

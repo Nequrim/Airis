@@ -14,7 +14,7 @@ import { spawn, execFileSync } from 'node:child_process';
 import { istGitProjekt, punktSetzen, zumLetztenPunkt } from './sicherung.js';
 import {
   BERICHT_DATEI, TEAM_DATEI, abnahmeAus, allesFertig, hatUrteil, urteilPrompt, berichtText, endPrompt, fortschrittText, leiterPrompt, nachAbnahme, nacharbeitPakete,
-  naechstePakete, paketPrompt, planAus, planPruefen, pruefPrompt, rolleAlsAgent, wartetAufNutzer, mitHostPruefung, fortsetzen, type Paket, type TeamPlan,
+  naechstePakete, paketPrompt, planAus, planPruefen, pruefPrompt, rolleAlsAgent, wartetAufNutzer, mitHostPruefung, fortsetzen, pruefArgv, pruefUmgebung, type Paket, type TeamPlan,
 } from './firmaLogik.js';
 
 /** Eine Sitzung des Code-Agenten (verbunden in server.ts). `gross` = größtes Modell (Eskalation). */
@@ -82,18 +82,24 @@ export function firmenFortsetzen() {
   }
 }
 
-/** Prüfbefehl des Pakets selbst ausführen (Shell im Projektordner, Zeitlimit 10 min, Ausgabe gekürzt). */
-function hostPruefen(f: Firma, befehl: string): Promise<{ befehl: string; code: number | null; ausgabe: string }> {
+/**
+ * Prüfbefehl des Pakets selbst ausführen – nur erlaubte Testläufe (pruefArgv), OHNE Shell, im Projektordner, ohne
+ * Schlüssel-Variablen, Zeitlimit 10 min, Ausgabe gekürzt.
+ */
+function hostPruefen(f: Firma, befehl: string): Promise<{ befehl: string; code: number | null; ausgabe: string } | undefined> {
+  const argv = pruefArgv(befehl);
+  if (!argv) return Promise.resolve(undefined);
   return new Promise((ok) => {
     let ausgabe = '';
-    const p = spawn(befehl, { cwd: f.projekt, shell: true, windowsHide: true, env: { ...process.env, CI: '1' } });
+    // Windows: npm/npx/pnpm/yarn sind .cmd-Dateien – die gehen ohne Shell nur mit ausgeschriebener Endung
+    const bin = process.platform === 'win32' && ['npm', 'npx', 'pnpm', 'yarn'].includes(argv.bin) ? `${argv.bin}.cmd` : argv.bin;
+    const p = spawn(bin, argv.args, { cwd: f.projekt, shell: false, windowsHide: true, env: { ...pruefUmgebung(process.env), CI: '1' } });
     const zeit = setTimeout(() => { p.kill('SIGKILL'); }, 600_000);
-    let abgelaufen = false;
     zeit.unref?.();
     const lies = (d: Buffer) => { ausgabe = (ausgabe + d.toString()).slice(-6000); };
     p.stdout?.on('data', lies); p.stderr?.on('data', lies);
     p.on('error', (e) => { clearTimeout(zeit); ok({ befehl, code: 127, ausgabe: String(e.message) }); });
-    p.on('exit', (c, sig) => { clearTimeout(zeit); abgelaufen = sig === 'SIGKILL'; ok({ befehl, code: abgelaufen ? null : c ?? 1, ausgabe }); });
+    p.on('exit', (c, sig) => { clearTimeout(zeit); ok({ befehl, code: sig === 'SIGKILL' ? null : c ?? 1, ausgabe }); });
   });
 }
 
