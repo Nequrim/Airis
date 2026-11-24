@@ -2,7 +2,7 @@
 // Projektleiter plant → Rollen werden Agenten (<projekt>/.claude/agents) → je Paket Umsetzung + Abnahme durch einen Prüfer →
 // bei Festlaufen Recherche, größeres Modell, Rückfrage → Endabnahme → Abschlussbericht. Läuft im Hintergrund wie ein Dauerlauf.
 import { EventEmitter } from 'node:events';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { DATA_DIR } from './env.js';
@@ -12,6 +12,7 @@ import { skillListe } from './skilltree.js';
 import { recherchiere } from './recherche.js';
 import { spawn, execFileSync } from 'node:child_process';
 import { istGitProjekt, punktSetzen, zumLetztenPunkt } from './sicherung.js';
+import { mitWebPruefung, webBefunde } from './webPruefLogik.js';
 import {
   BERICHT_DATEI, TEAM_DATEI, abnahmeAus, allesFertig, hatUrteil, urteilPrompt, berichtText, endPrompt, fortschrittText, leiterPrompt, nachAbnahme, nacharbeitPakete,
   naechstePakete, paketPrompt, planAus, planPruefen, pruefPrompt, rolleAlsAgent, wartetAufNutzer, mitHostPruefung, fortsetzen, pruefArgv, pruefUmgebung, type Paket, type TeamPlan,
@@ -103,6 +104,24 @@ function hostPruefen(f: Firma, befehl: string): Promise<{ befehl: string; code: 
   });
 }
 
+/** Web-Prüfung durch den Host: alle HTML-Seiten im Projekt (ohne node_modules) so prüfen, wie ein Browser sie lädt. */
+function webPruefen(f: Firma): string[] {
+  const lies = (rel: string) => { try { const p = join(f.projekt, rel); return p.startsWith(f.projekt) && existsSync(p) ? readFileSync(p, 'utf8') : null; } catch { return null; } };
+  const seiten: string[] = [];
+  const suche = (rel: string, tiefe: number) => {
+    if (tiefe > 2) return;
+    try {
+      for (const e of readdirSync(join(f.projekt, rel), { withFileTypes: true })) {
+        if (/^(node_modules|\.git|dist|build|\.venv)$/.test(e.name)) continue;
+        const r = rel ? `${rel}/${e.name}` : e.name;
+        if (e.isDirectory()) suche(r, tiefe + 1); else if (/\.html?$/i.test(e.name)) seiten.push(r);
+      }
+    } catch { /* egal */ }
+  };
+  suche('', 0);
+  return seiten.slice(0, 10).flatMap((s) => webBefunde(s, lies(s) ?? '', lies));
+}
+
 /** Antwort des Nutzers auf eine Rückfrage: Paket wieder freigeben und – falls das Team wartete – weiterarbeiten. */
 export function firmaAntwort(id: string, paket: string, antwort: string) {
   const f = liste.find((x) => x.id === id);
@@ -159,9 +178,13 @@ async function paketBearbeiten(f: Firma, plan: TeamPlan, k: Paket) {
   // erst der Host selbst (verlässlich, Exitcode zählt), dann der Prüfer mit diesem Ergebnis
   const host = k.pruefBefehl && f.befehle ? await hostPruefen(f, k.pruefBefehl) : undefined;
   if (host) notiere(f, `Prüfbefehl \`${host.befehl}\` → ${host.code === 0 ? 'grün' : host.code === null ? 'Zeitlimit' : `Exit ${host.code}`}`, k);
+  // Web-Seiten im Projekt prüft der Host selbst (Skript-Einbindung, fehlende Dateien) – nur bei Code-/Web-Paketen
+  const web = ['code', 'sonstiges'].includes(k.art) ? webPruefen(f) : [];
+  if (web.length) notiere(f, `Web-Prüfung: ${web.length} Mangel/Mängel – ${web[0].slice(0, 160)}`, k);
   notiere(f, `Prüfer kontrolliert ${k.id}`, k);
-  const pruefung = await sitzung(f, `${k.id}-pruefung`, pruefPrompt(plan, k, arbeit.fehler ? `FEHLER: ${arbeit.fehler}\n${arbeit.text}` : arbeit.text, host));
-  const a = mitHostPruefung(abnahmeAus(await mitUrteil(f, k, urteilText(pruefung))), host);
+  const bericht = [arbeit.fehler ? `FEHLER: ${arbeit.fehler}\n${arbeit.text}` : arbeit.text, ...(web.length ? ['', 'WEB-PRÜFUNG DURCH AIRIS (verlässlich, ohne Browser): ', ...web.map((x) => `- ${x}`)] : [])].join('\n');
+  const pruefung = await sitzung(f, `${k.id}-pruefung`, pruefPrompt(plan, k, bericht, host));
+  const a = mitWebPruefung(mitHostPruefung(abnahmeAus(await mitUrteil(f, k, urteilText(pruefung))), host), web);
   const schritt = nachAbnahme(k, a);
   k.befunde = a.befunde.length ? a.befunde : k.befunde;
   if (schritt === 'fertig') {
@@ -238,7 +261,7 @@ async function ablauf(f: Firma) {
         // 3) Endabnahme gegen das Gesamtziel (höchstens 2 Nacharbeitsrunden)
         f.phase = 'endabnahme'; notiere(f, 'Endabnahme des Gesamtergebnisses …');
         const r = await sitzung(f, 'endabnahme', endPrompt(p));
-        const a = abnahmeAus(await mitUrteil(f, { id: 'gesamt', titel: 'Endabnahme', abnahme: [p.ziel] }, urteilText(r)));
+        const a = mitWebPruefung(abnahmeAus(await mitUrteil(f, { id: 'gesamt', titel: 'Endabnahme', abnahme: [p.ziel] }, urteilText(r))), webPruefen(f));
         p.endabnahme = { runden: ++endRunden, befunde: a.befunde };
         if (a.abgenommen || endRunden > 2) { speichernPlan(f, p); break; }
         p.pakete.push(...nacharbeitPakete(p, a.befunde, endRunden));
