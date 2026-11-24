@@ -75,7 +75,7 @@ import { GROSS_AB_GB, katalogVram, setzeVram } from './katalog.js';
 import { pcAusfuehren, pcMerkeBestaetigt, pcEinstellungen, pcEinstellungenAnzeige, setzePcEinstellungen, type PcEinstellungen } from './pc.js';
 import { istPcAktion, pcRisiko, type PcArgs } from './pcLogik.js';
 import { dauerlaufVerbinden, dauerlaufStarten, dauerlaufStoppen, dauerlaufEntfernen, dauerlaeufe, dauerEvents } from './dauerlauf.js';
-import { firmaVerbinden, firmaStarten, firmaStoppen, firmaEntfernen, firmaAntwort, firmen, firmaEvents } from './firma.js';
+import { firmaVerbinden, firmaStarten, firmaStoppen, firmaEntfernen, firmaAntwort, firmen, firmaEvents, firmenFortsetzen } from './firma.js';
 import { teamStufe } from './firmaLogik.js';
 import { variantenEvents, variantenStand, varianten3dStarten, varianten3dWahl, varianten3dAbbrechen } from './varianten3d.js';
 import { zumLetztenPunkt } from './sicherung.js';
@@ -325,6 +325,8 @@ firmaVerbinden(async (o) => {
   const model = await katalogModell('code', stufe);
   return sessions.run({ key: o.key, cwd: o.cwd, text: o.text, model, mode: 'acceptEdits', effort: stufe, pruefer: o.pruefer, erwachsen: einstellungen().erwachsen, unbeaufsichtigt: o.befehle ? 'befehle' : true });
 }, (key) => { void sessions.interrupt(key); }, () => verbundEinstellung().parallel);
+// Firmen fortsetzen, die beim letzten Beenden noch arbeiteten – kurz warten, bis Modelle/Dienste bereit sind
+setTimeout(() => { try { firmenFortsetzen(); } catch (e) { console.error('[firma] Fortsetzen:', e); } }, 20_000).unref?.();
 aufgabeVerbinden(async (o) => {
   const model = await katalogModell('code', o.effort);
   return sessions.run({ key: o.key, cwd: o.cwd, text: o.text, model, mode: 'default', effort: o.effort, unbeaufsichtigt: 'aufgabe' });
@@ -670,6 +672,8 @@ wss.on('connection', (ws) => {
 http.listen(PORT, '127.0.0.1', () => {
   durchleiter.url = `http://127.0.0.1:${PORT}${PROXY_PREFIX}`; durchleiter.token = TOKEN;
   console.log(`AIRIS agent-host: http://127.0.0.1:${PORT}`);
+  // Starttest (npm run starttest): alle Module geladen, Server lauscht → sofort beenden (fängt Import-Zyklen ab)
+  if (process.env.AIRIS_STARTTEST) { console.log('STARTTEST OK'); process.exit(0); }
   void starteKid();
 });
 

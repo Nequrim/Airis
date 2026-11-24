@@ -22,6 +22,8 @@ export interface Paket {
   /** Ergebnis der Recherche nach Festlaufen (wird in den nächsten Versuch gegeben) */ recherche?: string;
   /** Frage an den Nutzer bzw. seine Antwort */ frage?: string; antwort?: string;
   /** größeres Modell nutzen (Eskalation) */ gross?: boolean;
+  /** Befehl, den AIRIS SELBST im Projektordner ausführt, bevor der Prüfer urteilt (z. B. „npm test“); Exitcode ≠ 0 = nicht abgenommen */
+  pruefBefehl?: string;
 }
 export interface TeamPlan { ziel: string; art: string; rollen: Rolle[]; pakete: Paket[]; endabnahme?: { runden: number; befunde: string[] } }
 
@@ -47,9 +49,39 @@ export function planAus(roh: unknown): TeamPlan {
       status: status === 'laeuft' || status === 'pruefung' ? 'offen' : status,   // nach Neustart: angefangene Pakete neu beginnen
       versuche: Number(x.versuche) || 0, befunde: (Array.isArray(x.befunde) ? x.befunde : []).map((b) => kurz(b, 300)).slice(-6),
       recherche: x.recherche ? kurz(x.recherche, 3000) : undefined, frage: x.frage ? kurz(x.frage) : undefined, antwort: x.antwort ? kurz(x.antwort, 1000) : undefined, gross: x.gross === true,
+      pruefBefehl: pruefBefehlAus(x.pruefBefehl ?? x.pruefbefehl ?? x.test),
     };
   });
   return { ziel: kurz(o.ziel, 2000), art: kurz(o.art, 60), rollen, pakete, endabnahme: o.endabnahme as TeamPlan['endabnahme'] };
+}
+
+/**
+ * Prüfbefehl aus dem Plan säubern: eine Zeile, höchstens 300 Zeichen, nichts, was außerhalb des Projekts wirkt (sudo, rm -rf /,
+ * Netzwerk-Uploads, Shutdown). Ungeeignet → undefined (dann prüft nur der Prüfer).
+ */
+export function pruefBefehlAus(roh: unknown): string | undefined {
+  if (typeof roh !== 'string') return undefined;
+  const b = roh.replace(/[\r\n]+/g, ' ').trim().slice(0, 300);
+  if (!b) return undefined;
+  if (/\b(sudo|su|shutdown|reboot|mkfs|dd|chown|chmod\s+-R\s+\/|curl\b.*\|\s*(ba)?sh|wget\b.*\|\s*(ba)?sh|scp|rsync|ssh|git\s+push|npm\s+publish|docker\s+push)\b/i.test(b)) return undefined;
+  if (/rm\s+-[a-z]*r[a-z]*f?\s+(\/|~|\$HOME|\.\.)/i.test(b)) return undefined;
+  return b;
+}
+
+/** Ergebnis eines Host-Prüfbefehls: Exitcode zählt hart – ein roter Test kann nie „abgenommen“ werden. */
+export function mitHostPruefung(a: { abgenommen: boolean; befunde: string[] }, h?: { befehl: string; code: number | null; ausgabe: string }) {
+  if (!h || h.code === 0) return a;
+  const zeile = h.ausgabe.trim().split('\n').filter(Boolean).slice(-3).join(' | ').slice(0, 280);
+  const befund = h.code === null ? `Prüfbefehl \`${h.befehl}\` läuft nicht zu Ende (Zeitlimit).` : `Prüfbefehl \`${h.befehl}\` schlägt fehl (Exit ${h.code}): ${zeile}`;
+  return { abgenommen: false, befunde: [befund, ...a.befunde.filter((b) => b !== befund)] };
+}
+/** Text für den Prüfer: was der Host-Befehl ergab. */
+export const hostPruefText = (h: { befehl: string; code: number | null; ausgabe: string }) =>
+  `HOST-PRÜFUNG (von AIRIS selbst ausgeführt, verlässlich): \`${h.befehl}\` → ${h.code === 0 ? 'Exit 0 (grün)' : h.code === null ? 'Zeitlimit' : `Exit ${h.code} (ROT)`}\n${h.ausgabe.slice(-1500)}`;
+
+/** Nach einem Neustart von AIRIS fortsetzen? Nur Firmen, die beim Beenden liefen, nicht gestoppt wurden und noch Zeit haben. */
+export function fortsetzen(f: { laeuft: boolean; stopp?: boolean; phase: string; bis: number }, jetzt = Date.now()): boolean {
+  return f.laeuft && !f.stopp && ['planung', 'arbeit', 'endabnahme'].includes(f.phase) && jetzt < f.bis;
 }
 
 /** Plan prüfen: Rollen vorhanden, Abhängigkeiten gültig und ohne Kreis, jedes Paket mit Abnahmekriterien. Leer = gültig. */
@@ -166,11 +198,14 @@ export function leiterPrompt(ziel: string, skills: string[], fehler: string[] = 
     '1) Sieh dir den Projektordner kurz an. Recherchiere bei Unbekanntem (WebSearch/WebFetch bzw. mcp__airis__web_suche).',
     '2) Stelle ein Team aus 2–7 FACHROLLEN zusammen, die genau dieses Projekt braucht (z. B. „spiele-designer“, „godot-entwickler“, „3d-artist“, „tester“ – oder „recherche“, „autor“, „lektor“, „layout“). Jede Rolle: kurzer Name (klein, mit Bindestrich), was sie macht, passende Skills.',
     '3) Zerlege das Projekt in 3–30 ARBEITSPAKETE in sinnvoller Reihenfolge. Jedes Paket: id (p1, p2 …), titel, rolle, art (code|dokument|3d|bild|video|recherche|daten|sonstiges), auftrag (konkret!), abhaengig (IDs), abnahme (2–5 ÜBERPRÜFBARE Kriterien, z. B. „python -m pytest läuft grün“, „Datei Bericht.docx hat ≥ 8 Folien“, „Vorschaubild zeigt ein Haus mit Dach“).',
-    '4) Das letzte Paket ist immer eine Gesamtprüfung durch eine prüfende Rolle.',
+    '4) Bei Code/Spielen ist p1 IMMER das Gerüst: Projektstruktur, Test-Rahmen (z. B. pytest, vitest/node --test, GUT für Godot) und ein erster grüner Test.',
+    '5) Gib jedem Code-Paket einen „pruefBefehl“, den AIRIS selbst ausführt (Exitcode 0 = grün), z. B. "npm test", "python -m pytest -q", "node --test". Nur Befehle im Projektordner, ohne sudo, ohne Netz-Upload, mit Ende (kein Server ohne timeout).',
+    '6) Bei Web-Apps/GUI: ein Paket mit Sichtprüfung (Screenshot bzw. Vorschau ansehen) und Kriterien zum Aussehen.',
+    '7) Das letzte Paket ist immer eine Gesamtprüfung durch eine prüfende Rolle.',
     `Verfügbare Skills (Auswahl): ${skills.slice(0, 60).join(', ')}`,
     '',
     `Schreibe das Ergebnis als JSON in die Datei ${TEAM_DATEI} im Projektordner, genau in diesem Aufbau:`,
-    '{"ziel": "…", "art": "software|spiel|3d|video|dokument|recherche|daten|automatisierung|gemischt", "rollen": [{"name": "…", "aufgabe": "…", "skills": ["…"]}], "pakete": [{"id": "p1", "titel": "…", "rolle": "…", "art": "code", "auftrag": "…", "abhaengig": [], "abnahme": ["…"]}]}',
+    '{"ziel": "…", "art": "software|spiel|3d|video|dokument|recherche|daten|automatisierung|gemischt", "rollen": [{"name": "…", "aufgabe": "…", "skills": ["…"]}], "pakete": [{"id": "p1", "titel": "…", "rolle": "…", "art": "code", "auftrag": "…", "abhaengig": [], "abnahme": ["…"], "pruefBefehl": "npm test"}]}',
     ...(fehler.length ? ['', `Dein letzter Plan war ungültig – behebe GENAU diese Punkte:`, ...fehler.map((x) => `- ${x}`)] : []),
     '',
     'Danach diese Runde beenden. Nichts löschen, nichts veröffentlichen.',
@@ -206,7 +241,7 @@ export function paketPrompt(p: TeamPlan, k: Paket, rolle: Rolle | undefined, for
 }
 
 /** Prüfer: Paket gegen seine Abnahmekriterien kontrollieren. */
-export function pruefPrompt(p: TeamPlan, k: Paket, bericht: string): string {
+export function pruefPrompt(p: TeamPlan, k: Paket, bericht: string, host?: { befehl: string; code: number | null; ausgabe: string }): string {
   return [
     `Du bist der PRÜFER einer KI-Firma. Prüfe streng, aber fair, ob Arbeitspaket ${k.id} „${k.titel}“ fertig ist.`,
     `Projektziel: ${p.ziel}`,
@@ -216,6 +251,7 @@ export function pruefPrompt(p: TeamPlan, k: Paket, bericht: string): string {
     ...k.abnahme.map((a, i) => `${i + 1}. ${a}`),
     '',
     ...andereTeile(p, k),
+    ...(host ? [hostPruefText(host), host.code === 0 ? '' : 'Der Prüfbefehl ist ROT – das Paket kann so NICHT abgenommen werden. Nenne die Ursache als Befund.', ''] : []),
     'Bericht der umsetzenden Rolle:', bericht.slice(-2500),
     '',
     'Ändere selbst NICHTS. Schreibe am Ende genau eine Zeile:',

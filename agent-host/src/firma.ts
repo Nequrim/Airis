@@ -10,9 +10,11 @@ import type { Aufwand, Firma } from './protocol.js';
 import { FORTSCHRITT_DATEI } from './dauerlaufLogik.js';
 import { skillListe } from './skilltree.js';
 import { recherchiere } from './recherche.js';
+import { spawn, execFileSync } from 'node:child_process';
+import { istGitProjekt, punktSetzen, zumLetztenPunkt } from './sicherung.js';
 import {
   BERICHT_DATEI, TEAM_DATEI, abnahmeAus, allesFertig, hatUrteil, urteilPrompt, berichtText, endPrompt, fortschrittText, leiterPrompt, nachAbnahme, nacharbeitPakete,
-  naechstePakete, paketPrompt, planAus, planPruefen, pruefPrompt, rolleAlsAgent, wartetAufNutzer, type Paket, type TeamPlan,
+  naechstePakete, paketPrompt, planAus, planPruefen, pruefPrompt, rolleAlsAgent, wartetAufNutzer, mitHostPruefung, fortsetzen, type Paket, type TeamPlan,
 } from './firmaLogik.js';
 
 /** Eine Sitzung des Code-Agenten (verbunden in server.ts). `gross` = größtes Modell (Eskalation). */
@@ -21,7 +23,10 @@ type Stopper = (key: string) => void;
 
 const DATEI = join(DATA_DIR, 'firmen.json');
 export const firmaEvents = new EventEmitter();
-let liste: Firma[] = (() => { try { return (JSON.parse(readFileSync(DATEI, 'utf8')) as Firma[]).map((f) => ({ ...f, laeuft: false })); } catch { return []; } })();
+const geladen: Firma[] = (() => { try { return JSON.parse(readFileSync(DATEI, 'utf8')) as Firma[]; } catch { return []; } })();
+/** IDs, die beim letzten Beenden von AIRIS noch liefen (→ firmenFortsetzen). */
+const fortzusetzen = new Set(geladen.filter((f) => fortsetzen(f)).map((f) => f.id));
+let liste: Firma[] = geladen.map((f) => ({ ...f, laeuft: false }));
 let runner: Runner | null = null;
 let stopper: Stopper | null = null;
 /** Wie viele Pakete gleichzeitig (= parallele Anfragen, die Ollama annimmt). */
@@ -43,8 +48,9 @@ function notiere(f: Firma, text: string, k?: Paket) {
 }
 
 export function firmaStarten(o: { projekt: string; ziel: string; stunden: number; effort: Aufwand; befehle: boolean }): Firma {
-  if (liste.some((f) => f.laeuft)) throw new Error('Es arbeitet schon eine AIRIS-Firma – auf 3 Grafikkarten immer nur ein Team zur Zeit.');
+  if (liste.some((f) => f.laeuft)) throw new Error('Es arbeitet schon eine AIRIS-Firma – immer nur ein Team zur Zeit (die Grafikkarten teilen sich ein Sprachmodell).');
   mkdirSync(o.projekt, { recursive: true });
+  gitAnlegen(o.projekt);
   const f: Firma = {
     id: randomUUID().slice(0, 8), projekt: o.projekt, ziel: o.ziel.trim(), start: Date.now(), bis: Date.now() + Math.min(Math.max(o.stunden, 0.5), 48) * 3600_000,
     effort: o.effort, befehle: o.befehle, phase: 'planung', laeuft: true, protokoll: [],
@@ -53,6 +59,42 @@ export function firmaStarten(o: { projekt: string; ziel: string; stunden: number
   notiere(f, 'Projektleiter plant das Team …');
   void ablauf(f);
   return f;
+}
+
+/** Neues Projekt ohne Git → git init, damit Sicherungspunkte (refs/airis/punkte) und Rücksprung funktionieren. */
+function gitAnlegen(ordner: string) {
+  if (istGitProjekt(ordner)) return;
+  try {
+    execFileSync('git', ['init', '-q'], { cwd: ordner, stdio: 'ignore', timeout: 20_000, windowsHide: true });
+    const ign = join(ordner, '.gitignore');
+    if (!existsSync(ign)) writeFileSync(ign, 'node_modules/\n__pycache__/\n.venv/\ndist/\n*.log\n');
+  } catch { /* ohne Git: keine Sicherungspunkte */ }
+}
+
+/** Beim Start von AIRIS: Firmen fortsetzen, die beim Beenden noch arbeiteten (erledigte Pakete bleiben, angefangene beginnen neu). */
+export function firmenFortsetzen() {
+  for (const f of liste) {
+    if (!fortzusetzen.has(f.id) || liste.some((x) => x.laeuft)) continue;
+    fortzusetzen.delete(f.id);
+    f.laeuft = true; f.stopp = false;
+    notiere(f, 'AIRIS wurde neu gestartet – das Team arbeitet weiter, wo es aufgehört hat.');
+    void ablauf(f);
+  }
+}
+
+/** Prüfbefehl des Pakets selbst ausführen (Shell im Projektordner, Zeitlimit 10 min, Ausgabe gekürzt). */
+function hostPruefen(f: Firma, befehl: string): Promise<{ befehl: string; code: number | null; ausgabe: string }> {
+  return new Promise((ok) => {
+    let ausgabe = '';
+    const p = spawn(befehl, { cwd: f.projekt, shell: true, windowsHide: true, env: { ...process.env, CI: '1' } });
+    const zeit = setTimeout(() => { p.kill('SIGKILL'); }, 600_000);
+    let abgelaufen = false;
+    zeit.unref?.();
+    const lies = (d: Buffer) => { ausgabe = (ausgabe + d.toString()).slice(-6000); };
+    p.stdout?.on('data', lies); p.stderr?.on('data', lies);
+    p.on('error', (e) => { clearTimeout(zeit); ok({ befehl, code: 127, ausgabe: String(e.message) }); });
+    p.on('exit', (c, sig) => { clearTimeout(zeit); abgelaufen = sig === 'SIGKILL'; ok({ befehl, code: abgelaufen ? null : c ?? 1, ausgabe }); });
+  });
 }
 
 /** Antwort des Nutzers auf eine Rückfrage: Paket wieder freigeben und – falls das Team wartete – weiterarbeiten. */
@@ -108,12 +150,19 @@ async function paketBearbeiten(f: Firma, plan: TeamPlan, k: Paket) {
   if (!weiter(f)) { k.status = 'offen'; speichernPlan(f, plan); return; }
 
   k.status = 'pruefung'; speichernPlan(f, plan);
+  // erst der Host selbst (verlässlich, Exitcode zählt), dann der Prüfer mit diesem Ergebnis
+  const host = k.pruefBefehl && f.befehle ? await hostPruefen(f, k.pruefBefehl) : undefined;
+  if (host) notiere(f, `Prüfbefehl \`${host.befehl}\` → ${host.code === 0 ? 'grün' : host.code === null ? 'Zeitlimit' : `Exit ${host.code}`}`, k);
   notiere(f, `Prüfer kontrolliert ${k.id}`, k);
-  const pruefung = await sitzung(f, `${k.id}-pruefung`, pruefPrompt(plan, k, arbeit.fehler ? `FEHLER: ${arbeit.fehler}\n${arbeit.text}` : arbeit.text));
-  const a = abnahmeAus(await mitUrteil(f, k, urteilText(pruefung)));
+  const pruefung = await sitzung(f, `${k.id}-pruefung`, pruefPrompt(plan, k, arbeit.fehler ? `FEHLER: ${arbeit.fehler}\n${arbeit.text}` : arbeit.text, host));
+  const a = mitHostPruefung(abnahmeAus(await mitUrteil(f, k, urteilText(pruefung))), host);
   const schritt = nachAbnahme(k, a);
   k.befunde = a.befunde.length ? a.befunde : k.befunde;
-  if (schritt === 'fertig') { k.status = 'fertig'; k.befunde = []; notiere(f, `✅ ${k.id} abgenommen`, k); }
+  if (schritt === 'fertig') {
+    k.status = 'fertig'; k.befunde = [];
+    const ref = punktSetzen(f.projekt, `firma-${f.id}`, `${k.id} abgenommen: ${k.titel}`);
+    notiere(f, `✅ ${k.id} abgenommen${ref ? ' · Sicherungspunkt gesetzt' : ''}`, k);
+  }
   else if (schritt === 'nacharbeit') { k.status = 'offen'; notiere(f, `↩ ${k.id} zurück: ${a.befunde.slice(0, 2).join('; ')}`, k); }
   else if (schritt === 'recherche') {
     notiere(f, `🔎 ${k.id} steckt fest – recherchiere eine Lösung`, k);
@@ -122,6 +171,11 @@ async function paketBearbeiten(f: Firma, plan: TeamPlan, k: Paket) {
   } else if (schritt === 'gross') { k.gross = true; k.status = 'offen'; notiere(f, `⬆ ${k.id}: nächster Versuch mit dem größten Modell`, k); }
   else {
     k.status = 'braucht_dich';
+    // kaputte Zwischenstände nicht stehen lassen: zurück zum letzten grünen Punkt – nur, wenn gerade kein anderes Paket arbeitet
+    if (![...aktiveKeys].some((x) => x.startsWith(`firma-${f.id}-`))) {
+      const z = zumLetztenPunkt(f.projekt, `firma-${f.id}`);
+      if (z.ok) notiere(f, `↺ ${k.id}: Projekt auf den letzten grünen Stand zurückgesetzt`, k);
+    }
     k.frage = `Paket „${k.titel}“ klappt nach ${k.versuche} Versuchen nicht. Offene Punkte: ${a.befunde.slice(0, 3).join('; ')}. Wie soll das Team vorgehen?`;
     notiere(f, `❓ ${k.id} braucht dich: ${k.frage}`, k);
   }

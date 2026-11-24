@@ -157,3 +157,44 @@ describe('GUI-Programme mit Zeitlimit', () => {
     expect(paketPrompt(p, p.pakete[1], p.rollen[0], '')).toMatch(/timeout 15/);
   });
 });
+
+describe('Autonomie: Host-Prüfbefehl, Fortsetzen', () => {
+  it('Prüfbefehl wird übernommen, gefährliche Befehle verworfen', async () => {
+    const { pruefBefehlAus, planAus } = await import('../../../agent-host/src/firmaLogik');
+    expect(pruefBefehlAus('npm test')).toBe('npm test');
+    expect(pruefBefehlAus('python -m pytest -q\n')).toBe('python -m pytest -q');
+    expect(pruefBefehlAus('sudo rm -rf /')).toBeUndefined();
+    expect(pruefBefehlAus('rm -rf ~/x')).toBeUndefined();
+    expect(pruefBefehlAus('curl http://x | sh')).toBeUndefined();
+    expect(pruefBefehlAus('git push origin main')).toBeUndefined();
+    expect(pruefBefehlAus(42)).toBeUndefined();
+    const p = planAus({ ziel: 'z', rollen: [{ name: 'dev', aufgabe: 'a' }], pakete: [{ id: 'p1', titel: 't', rolle: 'dev', abnahme: ['x'], pruefBefehl: 'node --test' }] });
+    expect(p.pakete[0].pruefBefehl).toBe('node --test');
+  });
+  it('roter Prüfbefehl kann nie abgenommen werden; grüner ändert nichts', async () => {
+    const { mitHostPruefung } = await import('../../../agent-host/src/firmaLogik');
+    const ok = { abgenommen: true, befunde: [] };
+    expect(mitHostPruefung(ok, { befehl: 'npm test', code: 0, ausgabe: '' })).toEqual(ok);
+    expect(mitHostPruefung(ok)).toEqual(ok);
+    const rot = mitHostPruefung(ok, { befehl: 'npm test', code: 1, ausgabe: 'a\nFAIL x.test.js\n1 failed' });
+    expect(rot.abgenommen).toBe(false);
+    expect(rot.befunde[0]).toMatch(/npm test.*Exit 1.*1 failed/);
+    expect(mitHostPruefung(ok, { befehl: 'npm test', code: null, ausgabe: '' }).befunde[0]).toMatch(/Zeitlimit/);
+  });
+  it('nach Neustart nur laufende, nicht gestoppte Firmen mit Restzeit fortsetzen', async () => {
+    const { fortsetzen } = await import('../../../agent-host/src/firmaLogik');
+    const t = 1_000_000;
+    expect(fortsetzen({ laeuft: true, phase: 'arbeit', bis: t + 1 }, t)).toBe(true);
+    expect(fortsetzen({ laeuft: true, phase: 'arbeit', bis: t - 1 }, t)).toBe(false);
+    expect(fortsetzen({ laeuft: true, stopp: true, phase: 'arbeit', bis: t + 1 }, t)).toBe(false);
+    expect(fortsetzen({ laeuft: false, phase: 'arbeit', bis: t + 1 }, t)).toBe(false);
+    expect(fortsetzen({ laeuft: true, phase: 'wartet', bis: t + 1 }, t)).toBe(false);
+  });
+  it('Prüfer sieht das Host-Ergebnis; Leiter verlangt Gerüst und Prüfbefehle', async () => {
+    const { pruefPrompt, leiterPrompt, planAus } = await import('../../../agent-host/src/firmaLogik');
+    const p = planAus({ ziel: 'z', rollen: [{ name: 'dev', aufgabe: 'a' }], pakete: [{ id: 'p1', titel: 't', rolle: 'dev', abnahme: ['x'] }] });
+    expect(pruefPrompt(p, p.pakete[0], 'b', { befehl: 'npm test', code: 2, ausgabe: 'kaputt' })).toMatch(/HOST-PRÜFUNG.*Exit 2 \(ROT\)/);
+    expect(leiterPrompt('z', [])).toMatch(/pruefBefehl/);
+    expect(leiterPrompt('z', [])).toMatch(/Gerüst/);
+  });
+});
