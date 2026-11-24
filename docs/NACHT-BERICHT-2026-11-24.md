@@ -53,9 +53,15 @@ Alles ist auf `main` committet und **nicht gepusht**. Es gibt kein Release.
 ## Ende-zu-Ende-Probe: Firma baut autonom eine Web-App
 - **Auftrag:** Aufgabenlisten-Web-App (HTML/CSS/JS, Logik in `logik.js` mit `node --test`, `npm test` grün, dunkles Design).
 - **Projekt:** `/home/airis/AIRIS/Projekte/nachttest`, Protokoll in `/var/tmp/firma-nachttest.log`.
-- **Ergebnis:** siehe Abschnitt „Stand am Morgen“ unten.
+- **Ergebnis: nicht geschafft.**
+  - Der Projektleiter (Qwen3.6 35B über Ollama) brauchte von 05:10 bis 07:11 für den ersten Planentwurf, und der war ungültig (1 Punkt).
+  - Danach war die Zeit um. Um 07:59 habe ich die Probe abgebrochen und das Test-Backend beendet.
+  - **Bestätigt hat die Probe:** `git init` mit `.gitignore` im neuen Projekt, das Laden des aktuellen Stands unter Linux (Starttest) und die Firma-Steuerung über den WebSocket.
+  - **Ursache, sehr wahrscheinlich:** derselbe hängende erste GPU-Lauf nach dem Hochfahren (Karte bei 100 % Last, aber kaum Leistung), diesmal im Sprachmodell. Für den Vergleich vorher lief Qwen3-Coder mit 17,8 Tokens/s, nachdem der Ollama-Prozess schon einmal gelaufen war.
+  - **Wichtigster nächster Schritt:** ein Wächter für Ollama bzw. AIRIS-LLM, wie `cppWaechter` bei trellis. Er misst die Tokens/s der ersten Antwort und startet den Dienst einmal neu, wenn sie unter etwa 2 Tokens/s liegt.
 
 ## Offen / nächste Schritte
+- **Zuerst:** einen Wächter für das Sprachmodell nach dem Hochfahren bauen (siehe Probe oben), dann die Firma-Probe wiederholen.
 - Die Ursache des hängenden ersten GPU-Laufs nach dem Hochfahren ist unbekannt. Der Wächter umgeht sie für trellis.
   - Bei llama.cpp/Ollama zeigte sich Ähnliches (eine Karte bei 100 % und 60 W). Ein Neustart des Prozesses hilft.
   - Für AIRIS-LLM wäre ein ähnlicher Wächter sinnvoll.
