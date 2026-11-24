@@ -31,4 +31,9 @@ describe('schlanke Auswahl', () => {
     const a = schlankeAuswahl({ text: 'Mach das Haus größer', dateien: ['haus.blend'], passend: ['blender'], vorhanden, skillWerkzeuge: sw });
     expect([...a.airis]).toContain('mcp__airis__blender_ausfuehren');
   });
+  it('Musik-Wünsche geben musik_erzeugen frei', async () => {
+    const { textWerkzeuge } = await import('../../../agent-host/src/codeProfilLogik');
+    expect(textWerkzeuge('Komponiere einen Soundtrack für das Spiel')).toContain('musik_erzeugen');
+    expect(textWerkzeuge('Fix den Login-Bug')).not.toContain('musik_erzeugen');
+  });
 });

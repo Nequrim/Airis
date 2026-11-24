@@ -175,12 +175,14 @@ async function aceStarten(fortschritt?: (t: string) => void) {
 export function musikStoppen() { if (aceServer) { aceServer.kill(); aceServer = null; } }
 
 /** Instrumentalstück erzeugen (Stimmung → Beschreibung). Gibt den WAV-Pfad zurück. */
-export async function musikErzeugen(o: { beschreibung: string; sekunden: number; ziel: string; seed?: number }, fortschritt?: (t: string) => void): Promise<string> {
+export async function musikErzeugen(o: { beschreibung: string; sekunden: number; ziel: string; seed?: number; liedtext?: string; frei?: boolean }, fortschritt?: (t: string) => void): Promise<string> {
   await aceStarten(fortschritt);
+  // frei = eigenes Stück (Werkzeug musik_erzeugen): Beschreibung wie gegeben, optional mit Gesang; sonst Anime-Hintergrundmusik
+  const prompt = o.frei ? `${o.beschreibung}${o.liedtext ? '' : ', instrumental'}` : `${o.beschreibung}, instrumental, anime soundtrack, no vocals`;
   const r = await fetch(`${ACE}/release_task`, {
     method: 'POST', headers: { 'content-type': 'application/json' },
     body: JSON.stringify({
-      prompt: `${o.beschreibung}, instrumental, anime soundtrack, no vocals`, lyrics: '[Instrumental]', audio_duration: Math.max(10, Math.min(600, Math.round(o.sekunden))),
+      prompt, lyrics: o.frei && o.liedtext ? o.liedtext.slice(0, 4000) : '[Instrumental]', audio_duration: Math.max(10, Math.min(600, Math.round(o.sekunden))),
       inference_steps: 8, batch_size: 1, audio_format: 'wav', thinking: false, use_random_seed: o.seed == null, seed: o.seed ?? -1,
     }),
   });

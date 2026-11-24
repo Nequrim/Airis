@@ -25,6 +25,7 @@ import { programmeText, programmAusfuehren, unityAusfuehren, godotAusfuehren, un
 import { modell3dErzeugen, trellis2Bereit, trellis2Verfuegbar } from './trellis2.js';
 import { spielBereit } from './spieleExport.js';
 import { SPIEL_ZIELE } from './spieleExportLogik.js';
+import { musikBereit, musikErzeugen } from './anime/ton.js';
 import { druckVorbereiten, modellDatei, slicen, sliceText } from './druck3d.js';
 import { berichtText, materialAus } from './druck3dLogik.js';
 import { cadErzeugen } from './cad.js';
@@ -131,6 +132,23 @@ function skillWerkzeuge(cwd: () => string) {
             extra = `\nKopiert nach ${ziel2}`;
           }
           return text(`${e.text}${extra}\n(Pfad: ${e.hauptdatei})`);
+        } catch (err) { return text(String((err as Error).message), true); }
+      }),
+    tool('musik_erzeugen', 'Komponiert ein eigenes Musikstück lokal mit ACE-Step 1.5 (MIT-Lizenz, Ergebnis frei nutzbar): Stil/Stimmung/Instrumente/Tempo beschreiben (Englisch klappt am besten, z. B. "epic orchestral battle theme, 140 bpm, choir, taiko drums"), optional Liedtext mit [verse]/[chorus]. WAV im Projekt. Braucht eine NVIDIA-Karte (Windows-PC); 1–5 Minuten.',
+      {
+        beschreibung: z.string().describe('Stil, Stimmung, Instrumente, Tempo'),
+        sekunden: z.number().optional().describe('Länge 10–240 s, Standard 60'),
+        datei: z.string().optional().describe('Zieldatei im Projekt, Standard musik/<name>.wav'),
+        liedtext: z.string().optional().describe('Optional: Liedtext mit [verse]/[chorus]; ohne = instrumental'),
+      },
+      async (a) => {
+        if (!musikBereit()) return text('Musik-KI (ACE-Step 1.5) ist hier nicht eingerichtet: Einstellungen → Modelle & Downloads → „Musik (ACE-Step)“. Sie braucht eine NVIDIA-Grafikkarte (z. B. den Windows-PC mit RTX 4070 Ti); auf AMD/RX 580 läuft sie nicht.', true);
+        const name = a.beschreibung.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'musik';
+        const ziel = resolve(cwd(), a.datei ?? join('musik', `${name}.wav`));
+        if (!ziel.startsWith(resolve(cwd()))) return text('Die Zieldatei muss im Projektordner liegen.', true);
+        try {
+          const d = await musikErzeugen({ beschreibung: a.beschreibung, sekunden: a.sekunden ?? 60, ziel, liedtext: a.liedtext, frei: true });
+          return text(`Musik fertig: ${d} (${Math.round(a.sekunden ?? 60)} s${a.liedtext ? ', mit Gesang' : ', instrumental'}).\n(Pfad: ${d})`);
         } catch (err) { return text(String((err as Error).message), true); }
       }),
     tool('video_info', 'Zeigt Dauer, Auflösung, fps und Audio eines Videos (ffprobe).', { datei: z.string() },

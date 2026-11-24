@@ -32,6 +32,7 @@ export function textWerkzeuge(text: string): string[] {
   if (/dauerlauf|über nacht|stundenlang|bis (es )?fertig/i.test(text)) r.push('dauerlauf_starten');
   if (/firma|team|ganzes projekt|komplett(es)? projekt/i.test(text)) r.push('firma_starten');
   if (/\bbild(er)?\b|logo|icon|grafik|illustration/i.test(text)) r.push('bild_erzeugen');
+  if (/musik|soundtrack|\bsong|melodie|komponier|hintergrundmusik|\bbeat\b|\blied\b/i.test(text)) r.push('musik_erzeugen');
   return r;
 }
 
