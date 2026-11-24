@@ -58,6 +58,7 @@ Der Pop-PC hat jetzt:
   - `ollama.service` ist gestoppt und abgeschaltet, als Rückfall aber installiert. `airis-llm.service` ist aktiv, `/opt/llama.cpp/current` zeigt auf b12668, b12590 bleibt als Rückfall.
   - Geprüft wurden: Chat mit Werkzeug-Aufruf (`/api/chat`), Code-Agent-Werkzeug-Aufruf (`/v1/messages`, `tool_use`), Embeddings (qwen3-embedding, 1024 Dim.) und Entladen (VRAM 4,6 GB → 7 MB je Karte, für 3D). BauBot läuft.
   - **Firma-Probe 3 über AIRIS-LLM** (Python-Rechenmodul): Nach der Korrektur der System-Nachrichten lief sie durch Plan und Pakete. Beim Zeitlimit (1,5 h) waren 3/7 Pakete abgenommen. Das Ergebnis funktioniert trotzdem: `pytest` 6/6 grün, `python rechner.py 3 + 4` → 7.0, Division durch 0 → klare Fehlermeldung.
+  - **Firma-Probe 4** (gleicher Auftrag, PCIe Gen2): Plan nach 7 min (8 Pakete, Projektleiter-Plan diesmal im ersten Anlauf gültig), p1 „Projektstruktur und pytest-Rahmen“ im 2. Versuch – nach 18 min auf Wunsch des Nutzers abgebrochen (Unity-Test hatte Vorrang). Kein Vergleichswert.
   - **Pop-PC-System:**
     - Der Speichertakt-Wächter ist jetzt ein Dienst (`gpu-speichertakt.service`, alle 2 s). Rechnet eine Karte, bekommt sie sofort den höchsten Speichertakt; nach 180 s Leerlauf geht sie zurück auf Automatik (≈ 15 W weniger je Karte).
     - `system76-scheduler` nimmt `llama-server`, `trellis-cli`, `airis-llm` und `ollama` aus (`/etc/system76-scheduler/process-scheduler/airis.kdl`: nice 0 statt 12, Plattenzugriff best-effort statt idle).
@@ -105,6 +106,24 @@ Der Pop-PC hat jetzt:
 - **Neues Werkzeug** für den Code-Agenten und die Firma. Es erscheint bei Musik-Wünschen.
 - Eigene Stücke mit dem vorhandenen ACE-Step 1.5 (MIT): Stil, Stimmung, Instrumente, Tempo, 10–240 s, optional Liedtext mit [verse]/[chorus]. Das Ergebnis ist eine WAV im Projekt.
 - Das Werkzeug braucht NVIDIA (Windows-PC). Auf den RX 580 meldet es das klar.
+
+## Spiele-Engines per MCP + Live-Ansicht des Editors (24.11.2026)
+AIRIS baut Spielwelten jetzt **im offenen Editor** – sichtbar, wie ein Mensch – statt nur über Batch-Skripte.
+- **Engine-Anbindung** (`engineMcpLogik.ts`, `engineMcp.ts`): Liegt im Projektordner ein Engine-Projekt (`ProjectSettings/ProjectVersion.txt`, `project.godot`, `*.uproject`, `*.rbxl(x)`), bindet die Code-Sitzung den passenden MCP-Server automatisch an (`session.ts → codeOptionen`, Feld `engine`):
+
+  | Engine | Server | Start |
+  |---|---|---|
+  | Unity | CoplayDev „MCP for Unity“ 10.3.0 (MIT) | `uv tool run --from mcpforunityserver==10.3.0 mcp-for-unity --transport stdio`; Editor-Paket `com.coplaydev.unity-mcp` (git-URL mit Tag `v10.3.0`) trägt AIRIS in `Packages/manifest.json` ein |
+  | Roblox | in Roblox Studio eingebaut (stdio) | Windows `%LOCALAPPDATA%\Roblox\mcp.bat`, macOS `RobloxStudio.app/…/StudioMCP`; unter Linux klare Meldung (kein Studio) |
+  | Godot | `@coding-solo/godot-mcp` 0.1.1 (MIT) | npx, `GODOT_PATH` = AIRIS-Godot |
+  | Unreal | im Editor eingebauter „Unreal MCP“ (experimentell) | HTTP `127.0.0.1:8000/mcp` |
+- **Werkzeug-Regeln:** knappe Erlaubnisliste je Engine; gesperrt sind Cloud-Generatoren (`generate_*`), Paket-Installation, freie Code-Ausführung (`execute_code`) und `batch_execute`. Automatisch erlaubt sind nur **lesende** Werkzeuge (Konsole, Suche, Status); alles, was Szene oder Code ändert, läuft durch dieselbe Freigabe wie Write/Bash (Chat: Nachfrage, Firma-Dauerlauf: im Projekt erlaubt). Unreal: nichts automatisch.
+- **Firma:** Nennt der Auftrag Unity, öffnet AIRIS vor der Planung den **Editor sichtbar** (`unityEditorOeffnen`: Projekt im Batchmodus anlegen, MCP-Paket eintragen, Editor mit Fenster starten; unter COSMIC über XWayland `:1`). Der Planer bekommt Engine-Regeln (`engineZeilen`: sichtbar bauen, p1 = Szene + Ordner + Konsole fehlerfrei, kein `pruefBefehl` für Engine-Pakete); der Prüfer prüft über Konsole, Play-Test und Screenshot.
+- **Skills:** neu `skills/roblox` (Karte mit `execute_luau`: Terrain `FillBlock/FillBall`, Models, SpawnLocation, Lighting, Playtest, `save_place`); `skills/unity` mit Weg A „Editor offen“ (Szene → Objekte → `scene_view_frame` → Skripte → `refresh_unity`/`read_console` → Play-Test → Screenshot → Build) und Weg B Batchmodus. `unity_ausfuehren` kann jetzt auch `build: linux`.
+- **Live-Ansicht** (`editorLive.ts`, `editorLiveLogik.ts`, UI `code/EditorLive.tsx` in der Firma-Leiste): das **echte Programmfenster** mit 3D-Szenenansicht, ≈ 4 Bilder/s, daneben die Arbeitsschritte („erstellt Insel (Plane)“, „schreibt PlayerController.cs“, „startet den Play-Test“). Aufnahme nur, solange jemand zuschaut; Bilder nur an Zuschauer, unveränderte Bilder werden nicht gesendet.
+  - Pop-PC (COSMIC/Wayland): `ffmpeg -f kmsgrab` scheitert am 10-Bit-Bildspeicher (`XB30`, „not a known supported format“ in ffmpeg 6.1) → Aufnahme über `cosmic-screenshot` (≈ 100 ms) + JPEG (≈ 125 ms). Echtes 30-fps-Video (PipeWire-Portal) ist offen.
+  - Offen: Reiter „3D-Modell“ (Szene als GLB in den 3D-Viewer).
+- **Unity auf dem Pop-PC:** Unity Hub 4.0.1 aus dem offiziellen apt-Repo (Schlüssel `A08C A7CD 4D00 6A41 28EC 2850 BE3E 6EA5 34E8 243F`), Login und Personal-Lizenz durch den Nutzer, Editor 6000.6.10f1 + Linux- und WebGL-Modul über den Hub.
 
 ## Spielfertig: KI-3D-Modelle für Roblox, Godot, Unity, Unreal und Web
 
