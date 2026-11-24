@@ -68,7 +68,7 @@ async function bereit(name: string, wunschKontext?: number): Promise<{ p: Prozes
   const kv = kvVon(def.gewichte);
   const embedding = faehigkeiten(kv, def).includes('embedding');
   const kontext = kontextFuer(def, e, wunschKontext);
-  const parallel = embedding ? 1 : e.parallel;
+  const parallel = embedding || e.instanzenAuto ? 1 : e.parallel;
   let bedarf = 0;
   try {
     const gew = statSync(blob(def.gewichte)).size;
@@ -250,7 +250,7 @@ function show(name: string) {
   const kv = kvVon(def.gewichte);
   const m = ablage.manifest(name)!;
   return {
-    license: def.lizenz ?? '', modelfile: modelfileText(name, def, blob), parameters: parameterText(def.parameter),
+    license: def.lizenz ?? '', modelfile: modelfileText(name, def, blob), parameters: parameterText(e.instanzenAuto && e.instanzKontext > 0 && Number(def.parameter.num_ctx) > e.instanzKontext ? { ...def.parameter, num_ctx: e.instanzKontext } : def.parameter),
     template: def.vorlage ?? String(kv['tokenizer.chat_template'] ?? ''), ...(def.system ? { system: def.system } : {}),
     details: details(kv, ablage.config(m.m), def), model_info: modellInfo(kv), capabilities: faehigkeiten(kv, def),
     ...(def.nachrichten.length ? { messages: def.nachrichten } : {}), modified_at: m.zeit.toISOString(),

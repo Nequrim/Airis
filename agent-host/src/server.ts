@@ -204,7 +204,7 @@ const sessions = new SessionManager(broadcast);
 // Live-Ansicht des Engine-Editors: Bilder nur an Zuschauer, Schritte an alle
 const liveZuschauer = new Set<import('ws').WebSocket>();
 editorLiveEvents.on('bild', (e: { bild: string; zeit: number }) => { const t = JSON.stringify({ type: 'editorLiveBild', ...e }); for (const c of liveZuschauer) if (c.readyState === 1) c.send(t); });
-editorLiveEvents.on('schritte', (schritte: { zeit: number; text: string }[]) => broadcast({ type: 'editorLiveSchritte', schritte }));
+editorLiveEvents.on('schritte', (schritte: { zeit: number; text: string; wer?: string }[]) => broadcast({ type: 'editorLiveSchritte', schritte }));
 editorLiveEvents.on('fehler', (text: string) => broadcast({ type: 'editorLiveFehler', text }));
 
 async function sitzungen(cwd: string): Promise<ServerMsg> {

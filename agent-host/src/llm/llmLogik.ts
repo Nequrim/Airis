@@ -150,6 +150,15 @@ export interface DienstEinstellung {
   standardKontext: number;      // num_ctx, wenn das Modell keinen hat
   ladeZeitMs: number;
   zusatz: string[];             // weitere Argumente für llama-server
+  /**
+   * Instanzen nach Bedarf (replikLogik.ts): jede Instanz bekommt nur so viele FREIE Karten, wie sie braucht, und einen
+   * Platz (-np 1); arbeiten mehr Agenten gleichzeitig, startet eine weitere Instanz auf anderen freien Karten.
+   * Aus (Standard): ein Prozess auf `karten` mit `parallel` Plätzen wie bisher.
+   */
+  instanzenAuto: boolean;
+  maxInstanzen: number;         // höchstens so viele Instanzen desselben Modells
+  leerlaufS: number;            // Zusatz-Instanz nach so vielen Sekunden ohne Anfrage beenden
+  instanzKontext: number;       // höchster Kontext je Instanz (0 = wie das Modell) – kleiner = passt auf weniger Karten
 }
 
 export const STANDARD_EINSTELLUNG: DienstEinstellung = {
@@ -158,6 +167,7 @@ export const STANDARD_EINSTELLUNG: DienstEinstellung = {
   host: '127.0.0.1', port: 11434,
   kvTyp: 'q8_0', parallel: 1, maxGeladen: 2, karten: '', keepAlive: -1,
   cacheRamMiB: 512, fitZielMiB: 256, flashAttention: 'on', standardKontext: 8192, ladeZeitMs: 600_000, zusatz: [],
+  instanzenAuto: false, maxInstanzen: 2, leerlaufS: 300, instanzKontext: 0,
 };
 
 export function bereinigeEinstellung(e: Partial<DienstEinstellung> | null | undefined): DienstEinstellung {
@@ -177,19 +187,28 @@ export function bereinigeEinstellung(e: Partial<DienstEinstellung> | null | unde
     standardKontext: zahl(x.standardKontext, 512, 1_048_576, 8192),
     ladeZeitMs: zahl(x.ladeZeitMs, 10_000, 3_600_000, 600_000),
     zusatz: Array.isArray(x.zusatz) ? x.zusatz.map(String) : [],
+    instanzenAuto: x.instanzenAuto === true,
+    maxInstanzen: zahl(x.maxInstanzen, 1, 8, 2),
+    leerlaufS: zahl(x.leerlaufS, 30, 86400, 300),
+    instanzKontext: zahl(x.instanzKontext, 0, 1_048_576, 0),
   };
 }
 
-export interface ProzessWunsch { def: ModellDef; kontext: number; parallel: number; embedding: boolean }
+export interface ProzessWunsch {
+  def: ModellDef; kontext: number; parallel: number; embedding: boolean;
+  /** Instanzen nach Bedarf: eigene Karten (Vulkan-Indizes „1,2,3“) und Nummer (0 = erste) */
+  karten?: string; replik?: number;
+}
 
 /** Ein llama-server je Gewicht+Projektor+Adapter(+Kontext): alle airis-* auf derselben Basis teilen sich einen Prozess. */
 export const prozessSchluessel = (w: ProzessWunsch) =>
-  [w.def.gewichte, w.def.projektor ?? '-', ...w.def.adapter, `c${w.kontext}`, `p${w.parallel}`, w.embedding ? 'emb' : 'llm'].join('|');
+  [w.def.gewichte, w.def.projektor ?? '-', ...w.def.adapter, `c${w.kontext}`, `p${w.parallel}`, w.embedding ? 'emb' : 'llm', ...(w.replik !== undefined ? [`r${w.replik}`] : [])].join('|');
 
 /** Kontext je Anfrage: Wunsch der Anfrage, sonst num_ctx des Modells, sonst Standard – nie unter 512. */
 export function kontextFuer(def: ModellDef, e: DienstEinstellung, wunsch?: number): number {
   const n = Number(wunsch) || Number(def.parameter.num_ctx) || e.standardKontext;
-  return Math.max(512, Math.round(n));
+  const grenze = e.instanzenAuto && e.instanzKontext > 0 ? e.instanzKontext : Infinity;
+  return Math.max(512, Math.round(Math.min(n, grenze)));
 }
 
 export function startArgumente(w: ProzessWunsch, e: DienstEinstellung, port: number, blob: (digest: string) => string): string[] {
@@ -212,9 +231,9 @@ export function startArgumente(w: ProzessWunsch, e: DienstEinstellung, port: num
 }
 
 /** Umgebung für llama-server: Karten auswählen, Bibliotheken neben der Programmdatei finden. */
-export function startUmgebung(e: DienstEinstellung, ordner: string): Record<string, string> {
+export function startUmgebung(e: DienstEinstellung, ordner: string, karten?: string): Record<string, string> {
   const env: Record<string, string> = { LD_LIBRARY_PATH: ordner };
-  if (e.karten) env.GGML_VK_VISIBLE_DEVICES = e.karten;
+  if (karten || e.karten) env.GGML_VK_VISIBLE_DEVICES = karten || e.karten;
   return env;
 }
 

@@ -282,7 +282,7 @@ export class SessionManager {
         if (msg.type === 'result') { ergebnisText = String((msg as any).result ?? ''); }
         if (msg.type === 'assistant') for (const b of ((msg as any).message?.content ?? [])) {
           if (b?.type === 'text' && b.text) verlauf.push(String(b.text));
-          if (b?.type === 'tool_use' && engine) editorLiveWerkzeug(String(b.name), (b.input ?? {}) as Record<string, unknown>);
+          if (b?.type === 'tool_use' && engine) editorLiveWerkzeug(String(b.name), (b.input ?? {}) as Record<string, unknown>, key);
         }
         if (msg.type === 'user') for (const b of ((msg as any).message?.content ?? [])) if (b?.type === 'tool_result' && b.is_error) { werkzeugFehler++; verlauf.push(`[Werkzeugfehler] ${JSON.stringify(b.content).slice(0, 300)}`); }
         if (msg.type !== 'assistant' && msg.type !== 'stream_event' && /vor dem Abschluss geprüft[\s\S]*FEHLGESCHLAGEN/.test(JSON.stringify(msg))) pruefFehler++;

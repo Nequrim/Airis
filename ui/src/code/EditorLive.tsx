@@ -5,12 +5,15 @@ import { useEffect, useRef, useState } from 'react';
 import { socket } from '../lib/socket';
 import type { ServerMsg } from '../../../agent-host/src/protocol';
 
+// ruhige, unterscheidbare Farbe je Rolle (gleiche Rolle → gleiche Farbe)
+const FARBEN = ['#5eead4', '#93c5fd', '#fcd34d', '#f9a8d4', '#c4b5fd', '#86efac', '#fdba74'];
+const farbe = (wer: string) => FARBEN[[...wer].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7) % FARBEN.length];
 const uhr = (t: number) => new Date(t).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
 
 export function EditorLive({ titel = 'Editor live', start = false }: { titel?: string; start?: boolean }) {
   const [an, setAn] = useState(start);
   const [bild, setBild] = useState<{ bild: string; zeit: number } | null>(null);
-  const [schritte, setSchritte] = useState<{ zeit: number; text: string }[]>([]);
+  const [schritte, setSchritte] = useState<{ zeit: number; text: string; wer?: string }[]>([]);
   const [fehler, setFehler] = useState('');
   const rahmen = useRef<HTMLDivElement>(null);
 
@@ -32,6 +35,8 @@ export function EditorLive({ titel = 'Editor live', start = false }: { titel?: s
         <span className={`w-2 h-2 rounded-full ${an && !alt ? 'bg-accent puls' : 'bg-line'}`} />
         <span className="font-semibold">{titel}</span>
         <span className="text-muted">{an ? (bild ? `zuletzt ${uhr(bild.zeit)}` : 'verbindet …') : 'aus'}</span>
+        {(() => { const jetzt = [...new Set(schritte.filter((x) => Date.now() - x.zeit < 120_000).map((x) => x.wer).filter(Boolean))] as string[];
+          return jetzt.length > 0 && <span className="flex gap-1">{jetzt.map((w) => <span key={w} className="rounded-full px-1.5 border" style={{ borderColor: farbe(w), color: farbe(w) }}>{w}</span>)}</span>; })()}
         <span className="flex-1" />
         {an && <button className="hover:text-accent" onClick={() => rahmen.current?.requestFullscreen?.()}>Vollbild</button>}
         <button className="btn !py-0.5 !px-2" onClick={() => setAn((x) => !x)}>{an ? 'Ansicht schließen' : 'Live ansehen'}</button>
@@ -49,7 +54,8 @@ export function EditorLive({ titel = 'Editor live', start = false }: { titel?: s
             {schritte.length === 0 && <div className="text-muted">Noch nichts – sobald AIRIS im Editor arbeitet, erscheinen hier die Schritte.</div>}
             {[...schritte].reverse().map((s, i) => (
               <div key={`${s.zeit}-${i}`} className={`flex gap-2 ${i === 0 ? 'text-fg tab-rein' : 'text-muted'}`}>
-                <span className="tabular-nums shrink-0">{uhr(s.zeit)}</span><span>{s.text}</span>
+                <span className="tabular-nums shrink-0">{uhr(s.zeit)}</span>
+                <span>{s.wer && <b style={{ color: farbe(s.wer) }} className="font-medium">{s.wer}: </b>}{s.text}</span>
               </div>
             ))}
             <div className="pt-2 text-[11px] text-muted">Zeigt den Bildschirm des Rechners, auf dem AIRIS arbeitet – nur lokal, nur solange diese Ansicht offen ist.</div>

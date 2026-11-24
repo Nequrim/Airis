@@ -146,9 +146,10 @@ export function firmaStoppen(id: string) {
 }
 export function firmaEntfernen(id: string) { liste = liste.filter((x) => x.id !== id || x.laeuft); speichern(); }
 
-async function sitzung(f: Firma, name: string, text: string, gross = false) {
+async function sitzung(f: Firma, name: string, text: string, gross = false, wer = '') {
   if (!runner) throw new Error('Agent nicht verbunden.');
-  const key = `firma-${f.id}-${name}-${Date.now()}`;
+  // Rolle im Schlüssel (nach „~“) – die Live-Ansicht zeigt damit, wer gerade im Editor arbeitet
+  const key = `firma-${f.id}-${name}${wer ? `~${wer.replace(/[^\p{L}\p{N}-]/gu, '')}` : ''}-${Date.now()}`;
   aktiveKeys.add(key);
   // Prüfer, Urteil und Endabnahme dürfen nichts ändern (Recherche: Prüfer, die selbst „reparieren“, verdecken Fehler)
   const pruefer = /(-pruefung|-urteil|endabnahme)$/.test(name);
@@ -175,7 +176,7 @@ async function paketBearbeiten(f: Firma, plan: TeamPlan, k: Paket) {
   k.status = 'laeuft'; k.versuche += 1; speichernPlan(f, plan);
   notiere(f, `${k.rolle} arbeitet an ${k.id} „${k.titel}“ (Versuch ${k.versuche}${k.gross ? ', großes Modell' : ''})`, k);
   const fortschritt = existsSync(join(f.projekt, FORTSCHRITT_DATEI)) ? readFileSync(join(f.projekt, FORTSCHRITT_DATEI), 'utf8') : '';
-  const arbeit = await sitzung(f, k.id, paketPrompt(plan, k, rolle, fortschritt), !!k.gross);
+  const arbeit = await sitzung(f, k.id, paketPrompt(plan, k, rolle, fortschritt), !!k.gross, k.rolle);
   if (!weiter(f)) { k.status = 'offen'; speichernPlan(f, plan); return; }
 
   k.status = 'pruefung'; speichernPlan(f, plan);
@@ -187,7 +188,7 @@ async function paketBearbeiten(f: Firma, plan: TeamPlan, k: Paket) {
   if (web.length) notiere(f, `Web-Prüfung: ${web.length} Mangel/Mängel – ${web[0].slice(0, 160)}`, k);
   notiere(f, `Prüfer kontrolliert ${k.id}`, k);
   const bericht = [arbeit.fehler ? `FEHLER: ${arbeit.fehler}\n${arbeit.text}` : arbeit.text, ...(web.length ? ['', 'WEB-PRÜFUNG DURCH AIRIS (verlässlich, ohne Browser): ', ...web.map((x) => `- ${x}`)] : [])].join('\n');
-  const pruefung = await sitzung(f, `${k.id}-pruefung`, pruefPrompt(plan, k, bericht, host));
+  const pruefung = await sitzung(f, `${k.id}-pruefung`, pruefPrompt(plan, k, bericht, host), false, 'prüfer');
   const a = mitWebPruefung(mitHostPruefung(abnahmeAus(await mitUrteil(f, k, urteilText(pruefung))), host), web);
   const schritt = nachAbnahme(k, a);
   k.befunde = a.befunde.length ? a.befunde : k.befunde;

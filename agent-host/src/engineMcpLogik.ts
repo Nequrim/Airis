@@ -159,5 +159,5 @@ export function engineHinweis(engine: Engine): string {
     godot: 'create_scene/add_node/save_scene (Szene) → GDScript-Dateien schreiben → run_project + get_debug_output (Testlauf, keine Fehler) → stop_project.',
     unreal: 'Werkzeuge des Unreal-MCP für Actors, Blueprints, Materialien; danach Konsole prüfen und Szene speichern.',
   };
-  return `[${name}-Editor ist über mcp__${engine}__* angebunden. Arbeite SICHTBAR im Editor (der Nutzer schaut live zu): ${ablauf[engine]} Lies die Konsole nach jedem Skript; erst fertig melden, wenn sie fehlerfrei ist und der Play-Test läuft.]`;
+  return `[${name}-Editor ist über mcp__${engine}__* angebunden. Arbeite SICHTBAR im Editor (der Nutzer schaut live zu): ${ablauf[engine]} Lies die Konsole nach jedem Skript; erst fertig melden, wenn sie fehlerfrei ist und der Play-Test läuft. Andere Agenten arbeiten GLEICHZEITIG im selben Editor: keine andere Szene laden oder neu anlegen (außer die Szene existiert noch nicht), fremde Objekte nicht löschen oder umbenennen, eigene Objekte unter einem eigenen Elternobjekt (z. B. „Insel“, „Spieler“, „UI“) anlegen; Play-Test nur kurz.]`;
 }

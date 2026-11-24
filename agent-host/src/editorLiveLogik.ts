@@ -79,11 +79,12 @@ export function schrittText(tool: string, input: Record<string, unknown> = {}): 
   }
 }
 
-export interface Schritt { zeit: number; text: string }
+export interface Schritt { zeit: number; text: string; wer?: string }
 
 /** Neuen Schritt anhängen (gleiche Texte direkt hintereinander zusammenfassen, Liste begrenzen) */
 export function schrittAnhaengen(liste: Schritt[], neu: Schritt): Schritt[] {
-  if (liste.length && liste[liste.length - 1]!.text === neu.text) return [...liste.slice(0, -1), neu];
+  const letzter = liste[liste.length - 1];
+  if (letzter && letzter.text === neu.text && letzter.wer === neu.wer) return [...liste.slice(0, -1), neu];
   return [...liste, neu].slice(-LIVE_MAX_SCHRITTE);
 }
 
@@ -91,4 +92,10 @@ export function schrittAnhaengen(liste: Schritt[], neu: Schritt): Schritt[] {
 export function naechsteWartezeit(dauerMs: number, fehlerInFolge: number): number {
   if (fehlerInFolge > 0) return Math.min(5000, 500 * 2 ** (fehlerInFolge - 1));
   return Math.max(0, LIVE_ABSTAND_MS - dauerMs);
+}
+
+/** Rolle aus dem Sitzungsschlüssel der Firma („firma-<id>-<paket>~<rolle>-<zeit>“) – sonst „AIRIS“ */
+export function werAusSchluessel(key: string): string {
+  const m = /~([^~]+)-\d{10,}$/.exec(key);
+  return m ? m[1]! : 'AIRIS';
 }

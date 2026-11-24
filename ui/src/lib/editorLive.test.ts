@@ -30,3 +30,12 @@ describe('Schritt-Texte der Live-Ansicht', () => {
     expect(naechsteWartezeit(0, 10)).toBe(5000);
   });
 });
+
+describe('Wer arbeitet gerade', () => {
+  it('Rolle aus dem Firma-Schlüssel', async () => {
+    const { werAusSchluessel } = await import('../../../agent-host/src/editorLiveLogik');
+    expect(werAusSchluessel('firma-ab12cd34-p2~level-designer-1764000000000')).toBe('level-designer');
+    expect(werAusSchluessel('firma-ab12cd34-p2-pruefung~prüfer-1764000000000')).toBe('prüfer');
+    expect(werAusSchluessel('chat-1')).toBe('AIRIS');
+  });
+});

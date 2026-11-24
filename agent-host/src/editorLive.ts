@@ -12,7 +12,7 @@ import { join } from 'node:path';
 import { LINUX } from './plattform.js';
 import { ffmpegExe } from './werkzeuge.js';
 import { anzeigeUmgebung } from './engineMcp.js';
-import { LIVE_BREITE, LIVE_MAX_FEHLER, naechsteWartezeit, schrittAnhaengen, schrittText, type Schritt } from './editorLiveLogik.js';
+import { LIVE_BREITE, LIVE_MAX_FEHLER, naechsteWartezeit, schrittAnhaengen, schrittText, werAusSchluessel, type Schritt } from './editorLiveLogik.js';
 
 export const editorLiveEvents = new EventEmitter();
 let zuschauer = 0;
@@ -74,9 +74,9 @@ export function editorLiveZuschauen(an: boolean) {
 }
 
 /** Werkzeugaufruf eines Agenten melden → lesbarer Schritt in der Live-Ansicht */
-export function editorLiveWerkzeug(tool: string, input: Record<string, unknown>) {
+export function editorLiveWerkzeug(tool: string, input: Record<string, unknown>, key = '') {
   const text = schrittText(tool, input);
   if (!text) return;
-  schritte = schrittAnhaengen(schritte, { zeit: Date.now(), text });
+  schritte = schrittAnhaengen(schritte, { zeit: Date.now(), text, wer: werAusSchluessel(key) });
   editorLiveEvents.emit('schritte', schritte);
 }

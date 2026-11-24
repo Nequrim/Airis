@@ -380,7 +380,7 @@ export type ServerMsg =
   | { type: 'hfTokenAntwort'; fehler?: string }
   | { type: 'druckStand'; stand: import('./druck3dLogik.js').DruckStand }
   | { type: 'editorLiveBild'; bild: string; zeit: number }
-  | { type: 'editorLiveSchritte'; schritte: { zeit: number; text: string }[] }
+  | { type: 'editorLiveSchritte'; schritte: { zeit: number; text: string; wer?: string }[] }
   | { type: 'editorLiveFehler'; text: string }
   | { type: 'spielExportStand'; quelle: string; ziel: string; laeuft: boolean; anteil: number; text: string; datei?: string; ordner?: string; fehler?: string }
   | { type: 'druckProfile'; profile: import('./druck3dLogik.js').DruckProfile }
