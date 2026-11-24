@@ -73,22 +73,27 @@ export async function unityBauen(datei: string, cwd: string): Promise<{ ok: bool
   let letzte = '';
   while (Date.now() < ende) {
     await new Promise((r) => setTimeout(r, 3000));
+    // „success“ heißt bei execute_menu_item nur „versucht“ – ob der Eintrag existierte, steht erst in der Konsole
+    await unityBefehl('read_console', { action: 'clear' });
     const r = await unityBefehl('execute_menu_item', { menuPath: menue });
     letzte = JSON.stringify(r.antwort ?? r.fehler ?? '');
-    if (r.ok && /success"?\s*:\s*true|"status"\s*:\s*"success"/i.test(letzte)) {
-      const k = await unityBefehl('read_console', { action: 'get', types: ['error'], count: 20, format: 'plain' });
-      const fehler = konsolenFehler(k.antwort);
-      const h = await unityBefehl('manage_scene', { action: 'get_hierarchy', pageSize: 40 });
-      const wurzeln = (JSON.stringify(h.antwort ?? '').match(/"name"\s*:\s*"([^"]+)"/g) ?? []).map((x) => x.split('"')[3]).slice(0, 40);
-      return {
-        ok: !fehler.length,
-        text: `${menue} ausgeführt.${fehler.length ? `\nKONSOLE – ${fehler.length} Fehler:\n${fehler.join('\n')}` : '\nKonsole: keine Fehler.'}\nSzene: ${wurzeln.join(', ') || '(leer)'}`,
-      };
-    }
-    // Kompilierfehler? Dann gibt es den Menüeintrag nie – Fehler zurückgeben statt warten
+    if (!r.ok) continue;   // Editor lädt gerade neu (Verbindung weg)
+    await new Promise((x) => setTimeout(x, 1500));
     const k = await unityBefehl('read_console', { action: 'get', types: ['error'], count: 20, format: 'plain' });
-    const fehler = konsolenFehler(k.antwort).filter((f) => /error CS\d+/.test(f));
-    if (fehler.length) return { ok: false, text: `Kompilierfehler – Skript korrigieren:\n${fehler.join('\n')}` };
+    const alle = konsolenFehler(k.antwort);
+    if (alle.some((f) => /no menu named|Failed to execute menu item/i.test(f))) {
+      const cs = alle.filter((f) => /error CS\d+/.test(f));
+      if (cs.length) return { ok: false, text: `Kompilierfehler – Skript korrigieren:\n${cs.join('\n')}` };
+      continue;   // noch nicht kompiliert
+    }
+    const h = await unityBefehl('manage_scene', { action: 'get_hierarchy', pageSize: 40 });
+    const wurzeln = (JSON.stringify(h.antwort ?? '').match(/"name"\s*:\s*"([^"]+)"/g) ?? []).map((x) => x.split('"')[3]).slice(0, 40);
+    const cs = alle.filter((f) => /error CS\d+/.test(f));
+    if (cs.length) return { ok: false, text: `Kompilierfehler – Unity hat NOCH DIE ALTE Version ausgeführt. Skript korrigieren und erneut aufrufen:\n${cs.join('\n')}` };
+    return {
+      ok: !alle.length,
+      text: `${menue} ausgeführt.${alle.length ? `\nKONSOLE – ${alle.length} Fehler:\n${alle.join('\n')}` : '\nKonsole: keine Fehler.'}\nSzene: ${wurzeln.join(', ') || '(leer)'}`,
+    };
   }
   return { ok: false, text: `Menüeintrag ${menue} nach 3 min nicht erreichbar (kompiliert Unity noch? Konsole lesen). Letzte Antwort: ${letzte.slice(0, 300)}` };
 }
