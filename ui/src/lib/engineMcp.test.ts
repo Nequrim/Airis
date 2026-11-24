@@ -55,9 +55,12 @@ describe('Werkzeug-Erlaubnisliste', () => {
     expect(engineWerkzeugErlaubt('mcp__unreal__irgendwas')).toBe(true);
     expect(engineWerkzeugErlaubt('Bash')).toBeNull();
   });
-  it('Namen fürs automatische Erlauben', () => {
+  it('automatisch erlaubt sind nur lesende Werkzeuge', () => {
     expect(engineErlaubteNamen('unity')).toContain('mcp__unity__read_console');
-    expect(engineErlaubteNamen('unreal')).toEqual(['mcp__unreal']);
+    for (const w of ['create_script', 'script_apply_edits', 'manage_tools', 'refresh_unity', 'manage_gameobject']) expect(engineErlaubteNamen('unity')).not.toContain(`mcp__unity__${w}`);
+    expect(engineErlaubteNamen('roblox')).not.toContain('mcp__roblox__execute_luau');
+    expect(engineErlaubteNamen('unreal')).toEqual([]);
+    expect(engineWerkzeugErlaubt('mcp__unity__batch_execute')).toBe(false);
   });
   it('Hinweis und Planer-Zeilen nennen die Engine-Werkzeuge', () => {
     expect(engineHinweis('unity')).toMatch(/mcp__unity__\*.*scene_view_frame/);

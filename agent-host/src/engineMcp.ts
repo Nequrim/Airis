@@ -85,7 +85,7 @@ export function anzeigeUmgebung(): NodeJS.ProcessEnv {
   const uid = typeof process.getuid === 'function' ? process.getuid() : 1000;
   const run = process.env.XDG_RUNTIME_DIR ?? `/run/user/${uid}`;
   const wayland = process.env.WAYLAND_DISPLAY ?? (existsSync(join(run, 'wayland-1')) ? 'wayland-1' : existsSync(join(run, 'wayland-0')) ? 'wayland-0' : undefined);
-  return { ...process.env, XDG_RUNTIME_DIR: run, DISPLAY: process.env.DISPLAY ?? ':0', ...(wayland ? { WAYLAND_DISPLAY: wayland } : {}), DBUS_SESSION_BUS_ADDRESS: process.env.DBUS_SESSION_BUS_ADDRESS ?? `unix:path=${run}/bus` };
+  return { ...process.env, XDG_RUNTIME_DIR: run, DISPLAY: process.env.DISPLAY ?? (existsSync('/tmp/.X11-unix/X1') ? ':1' : ':0'), ...(wayland ? { WAYLAND_DISPLAY: wayland } : {}), DBUS_SESSION_BUS_ADDRESS: process.env.DBUS_SESSION_BUS_ADDRESS ?? `unix:path=${run}/bus` };
 }
 
 /**

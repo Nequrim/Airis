@@ -80,15 +80,17 @@ export function engineMcpKonfig(engine: Engine, os: Betriebssystem, p: EnginePfa
 /**
  * Knappe Erlaubnisliste je Engine: das lokale Modell soll nicht 50 Werkzeuge durchprobieren.
  * Bewusst NICHT dabei: Cloud-Generatoren (Unity „generate_*“, Roblox „generate_*“), Paket-Installation,
- * freie C#-Ausführung außerhalb von Skripten (execute_code), Telemetrie.
- * `null` = alle Werkzeuge des Servers (Unreal: Namen noch nicht stabil, Server ist ohnehin lokal).
+ * freie C#-Ausführung außerhalb von Skripten (execute_code), Stapelaufrufe (batch_execute – deren Inhalt liefe
+ * an dieser Liste vorbei), Telemetrie.
+ * `null` = Werkzeugnamen noch nicht stabil (Unreal-MCP, experimentell): nichts gesperrt, aber auch NICHTS
+ * automatisch erlaubt – jeder Aufruf geht durch die normale Freigabe (wie Bash/Write).
  */
 export const ENGINE_WERKZEUGE: Record<Engine, string[] | null> = {
   unity: [
     'manage_scene', 'manage_gameobject', 'find_gameobjects', 'manage_components', 'manage_material', 'manage_asset',
     'manage_prefabs', 'manage_physics', 'manage_camera', 'manage_editor', 'read_console', 'refresh_unity',
     'manage_script', 'create_script', 'apply_text_edits', 'script_apply_edits', 'validate_script', 'delete_script',
-    'find_in_file', 'run_tests', 'get_test_job', 'manage_build', 'batch_execute', 'manage_ui', 'manage_probuilder', 'manage_tools',
+    'find_in_file', 'run_tests', 'get_test_job', 'manage_build', 'manage_ui', 'manage_probuilder', 'manage_tools',
   ],
   roblox: [
     'execute_luau', 'script_read', 'script_grep', 'multi_edit', 'search_game_tree', 'inspect_instance',
@@ -110,10 +112,19 @@ export function engineWerkzeugErlaubt(toolName: string): boolean | null {
   return liste === null || liste.includes(m[2]!);
 }
 
-/** Werkzeugnamen fürs automatische Erlauben (allowedTools) */
+/**
+ * Nur LESENDE Engine-Werkzeuge werden automatisch erlaubt (allowedTools). Alles, was Code schreibt/ausführt oder
+ * die Szene ändert, läuft durch canUseTool – mit derselben Regel wie Write/Bash (Chat: Nachfrage; Firma-Dauerlauf:
+ * im Projekt erlaubt).
+ */
+export const ENGINE_LESEND: Record<Engine, string[]> = {
+  unity: ['read_console', 'find_gameobjects', 'find_in_file', 'validate_script', 'get_test_job'],
+  roblox: ['script_read', 'script_grep', 'search_game_tree', 'inspect_instance', 'get_studio_state', 'get_console_output'],
+  godot: ['get_debug_output', 'get_project_info', 'get_godot_version', 'get_uid'],
+  unreal: [],
+};
 export function engineErlaubteNamen(engine: Engine): string[] {
-  const liste = ENGINE_WERKZEUGE[engine];
-  return liste === null ? [`mcp__${engine}`] : liste.map((w) => `mcp__${engine}__${w}`);
+  return ENGINE_LESEND[engine].map((w) => `mcp__${engine}__${w}`);
 }
 
 /** Hinweis an den Agenten: Editor ist offen, arbeite sichtbar über die Engine-Werkzeuge. */
