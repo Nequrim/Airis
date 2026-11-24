@@ -13,8 +13,8 @@ describe('GPU-Planer', () => {
     expect(z).toHaveLength(3);
   });
   it('8 GB RAM begrenzt: nur so viele, wie in den Arbeitsspeicher passen', () => {
-    expect(verteile([auf('a'), auf('b'), auf('c')], karten(3), 6000)).toHaveLength(2);
-    expect(parallelMoeglich(BEDARF['3d'], karten(3), 6000)).toBe(2);
+    expect(verteile([auf('a'), auf('b'), auf('c')], karten(3), 4000)).toHaveLength(2);
+    expect(parallelMoeglich(BEDARF['3d'], karten(3), 4000)).toBe(2);
   });
   it('belegte Karten (z. B. Sprachmodell) bleiben frei; 5 Karten → mehr parallel', () => {
     const k = karten(3); k[0].belegt = true;
@@ -22,11 +22,11 @@ describe('GPU-Planer', () => {
     expect(parallelMoeglich(BEDARF['3d'], karten(5), 24000)).toBe(5);
     // Pop-PC neu: 6× RX 580, 32 GB RAM (~28 GB frei) → alle 6 Karten gleichzeitig
     expect(parallelMoeglich(BEDARF['3d'], karten(6), 28000)).toBe(6);
-    // derselbe PC mit nur 8 GB RAM (~5 GB frei) → RAM begrenzt
-    expect(parallelMoeglich(BEDARF['3d'], karten(6), 5000)).toBe(1);
+    // derselbe PC mit nur 8 GB RAM (~5 GB frei) → RAM begrenzt (trellis.cpp 512 braucht ≈ 1 GB RAM je Lauf)
+    expect(parallelMoeglich(BEDARF['3d'], karten(6), 5000)).toBe(3);
   });
   it('zu wenig Grafikspeicher → wartet; Varianten 2–8', () => {
-    expect(verteile([auf('a')], karten(2, 4000), 16000)).toEqual([]);
+    expect(verteile([auf('a')], karten(2, 3000), 16000)).toEqual([]);
     expect(variantenZahl(1)).toBe(2);
     expect(variantenZahl(6)).toBe(6);  // 6 Karten → 6 Varianten gleichzeitig
     expect(variantenZahl(12)).toBe(8);

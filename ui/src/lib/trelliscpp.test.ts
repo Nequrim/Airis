@@ -1,6 +1,6 @@
 // trellis.cpp: TRELLIS.2 ohne Python auf AMD/Vulkan (RX 580) – Motorwahl, Kommandozeile, Karte, Fortschritt, F16-Gewichte.
 import { describe, expect, it } from 'vitest';
-import { CPP_STUFEN, TRELLIS_CPP, cppArgumente, cppKarteWaehlen, cppPaket, cppPhase, motorWahl } from '../../../agent-host/src/trellis2Logik';
+import { CPP_STUFEN, TRELLIS_CPP, cppArgumente, cppKarteWaehlen, cppPaket, cppPhase, cppUmgebung, motorWahl } from '../../../agent-host/src/trellis2Logik';
 
 describe('Motor', () => {
   const rx = { hersteller: 'amd', vramMiB: 8192 }, rtx = { hersteller: 'nvidia', vramMiB: 12288 };
@@ -25,6 +25,15 @@ describe('Lauf', () => {
     expect(a.slice(0, 2)).toEqual(['a.png', 'a.glb']);
     expect(a.join(' ')).toMatch(/--res 1024 --atlas 2048 --seed 7 --require-gpu/);
     expect(CPP_STUFEN.schnell.res).toBe(512);
+    expect(a).not.toContain('--bg-removal');
+    // AMD/Vulkan: BiRefNet bremst die RX 580 aus → Schwellwert-Freistellung
+    expect(cppArgumente({ bild: 'a.png', ziel: 'a.glb', modelle: '/m', stufe: 'normal', seed: 1, ohneBirefnet: true }).join(' ')).toMatch(/--bg-removal threshold/);
+  });
+  it('genau eine Karte je Lauf: Linux/Mesa über PCI-Adresse, NVIDIA über CUDA, sonst Vulkan-Index', () => {
+    expect(cppUmgebung({ nvidia: false, karte: 3, bdf: '0000:04:00.0', linux: true })).toEqual({ DRI_PRIME: 'pci-0000_04_00_0', MESA_VK_DEVICE_SELECT_FORCE_DEFAULT_DEVICE: '1' });
+    expect(cppUmgebung({ nvidia: true, karte: 1, bdf: '0000:01:00.0', linux: true })).toEqual({ CUDA_VISIBLE_DEVICES: '1' });
+    expect(cppUmgebung({ nvidia: false, karte: 2, linux: false })).toEqual({ GGML_VK_VISIBLE_DEVICES: '2' });
+    expect(cppUmgebung({ nvidia: false, karte: 2, bdf: 'kaputt', linux: true })).toEqual({ GGML_VK_VISIBLE_DEVICES: '2' });
   });
   it('Karte mit dem meisten freien Speicher; zu wenig → kleinere Stufe oder keine', () => {
     expect(cppKarteWaehlen([{ index: 0, freiMiB: 2000 }, { index: 2, freiMiB: 8000 }], 'fein')).toEqual({ karte: 2, stufe: 'fein' });

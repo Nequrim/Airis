@@ -18,7 +18,7 @@ import { blenderAusfuehren, blenderExport } from './blender.js';
 import {
   TRELLIS2, STUFEN, bildPromptFuer3D, dateiName, ergebnisText, fehlerText, fortschritt, hfTokenGueltig, installPlan, istGeschuetzterOrdner,
   laeuferUmgebung, nvidiaSpeicher, ordner3D, phaseAusSampler, planen, stufeWaehlen, verfuegbarkeit, wheelAnforderungen, zeileLesen,
-  TRELLIS_CPP, cppArgumente, cppKarteWaehlen, cppPaket, cppPhase, cppUrl, gewichtUrl, motorWahl,
+  TRELLIS_CPP, cppArgumente, cppKarteWaehlen, cppUmgebung, cppPaket, cppPhase, cppUrl, gewichtUrl, motorWahl,
   type Auftrag3D, type Schritt3D, type Stufe3D,
 } from './trellis2Logik.js';
 import type { Aufwand, Trellis2Stand } from './protocol.js';
@@ -110,10 +110,16 @@ export async function cppInstallieren() {
 }
 
 /** Freier Grafikspeicher je Karte (MiB) – AMD über sysfs, NVIDIA über nvidia-smi (gpuStatus). */
-async function kartenFrei(): Promise<{ index: number; freiMiB: number }[]> {
+async function kartenFrei(): Promise<{ index: number; freiMiB: number; bdf?: string }[]> {
   const { gpuStatus } = await import('./system.js');
   const { gpus } = await gpuStatus();
-  return gpus.filter((g) => g.totalMiB).map((g) => ({ index: g.index, freiMiB: (g.totalMiB ?? 0) - (g.usedMiB ?? 0) }));
+  return gpus.filter((g) => g.totalMiB).map((g) => ({ index: g.index, freiMiB: (g.totalMiB ?? 0) - (g.usedMiB ?? 0), bdf: g.bdf }));
+}
+/** Umgebung + Argument-Zusatz für einen trellis.cpp-Lauf auf genau dieser Karte (siehe cppUmgebung). */
+async function cppKarte(karte: number): Promise<{ env: Record<string, string>; ohneBirefnet: boolean }> {
+  const nvidia = gpusKurz().some((g) => g.hersteller === 'nvidia');
+  const bdf = (await kartenFrei().catch(() => [])).find((k) => k.index === karte)?.bdf;
+  return { env: cppUmgebung({ nvidia, karte, bdf, linux: process.platform === 'linux' }), ohneBirefnet: !nvidia };
 }
 
 export const trellisEvents = new EventEmitter();
@@ -328,13 +334,13 @@ export async function modell3dErzeugen(a: Auftrag3D & { aufwand?: Aufwand; erwac
       if (k.hinweis) melde({ hinweis: k.hinweis });
       cppStufe = k.stufe;
       zeige('laden', `TRELLIS.2 (trellis.cpp) wird geladen – Karte ${k.karte} …`);
-      const nv = gpusKurz().some((g) => g.hersteller === 'nvidia');
-      await lauf(cppCli()!, cppArgumente({ bild, ziel, modelle: CPP_MODELLE, stufe: k.stufe, seed: Math.floor(Math.random() * 2 ** 31) }), (z) => {
+      const kk = await cppKarte(k.karte);
+      await lauf(cppCli()!, cppArgumente({ bild, ziel, modelle: CPP_MODELLE, stufe: k.stufe, seed: Math.floor(Math.random() * 2 ** 31), ohneBirefnet: kk.ohneBirefnet }), (z) => {
         const p = cppPhase(z);
         if (p) zeige(p.phase, `${plan.schritte.find((s) => s.id === p.phase)?.text ?? p.phase}${p.teil !== undefined ? ` (${Math.round(p.teil * 100)} %)` : ''}`, p.teil ?? 0);
         const d = /(\d[\d,.]*)\s*(faces|triangles)/i.exec(z);
         if (d) info.dreiecke = Number(d[1].replace(/[,.]/g, ''));
-      }, nv ? { CUDA_VISIBLE_DEVICES: String(k.karte) } : { GGML_VK_VISIBLE_DEVICES: String(k.karte) });
+      }, kk.env);
     } else {
       zeige('laden', 'TRELLIS.2 wird geladen …');
       let eigenePhasen = false, sampler = 0;
@@ -381,10 +387,9 @@ export function cppAbbrechenAlle() { for (const p of cppProzesse) p.kill(); }
 export function cppLauf(o: { bild: string; ziel: string; stufe: Stufe3D; karte: number; seed: number; fortschritt?: (phase: Schritt3D['id'], teil: number) => void }): Promise<{ dreiecke?: number }> {
   const cli = cppCli();
   if (!cli) return Promise.reject(new Error('trellis.cpp ist nicht eingerichtet.'));
-  const nv = gpusKurz().some((g) => g.hersteller === 'nvidia');
-  return new Promise((ok, fehler) => {
-    const p = spawn(cli, cppArgumente({ bild: o.bild, ziel: o.ziel, modelle: CPP_MODELLE, stufe: o.stufe, seed: o.seed }), {
-      cwd: homedir(), windowsHide: true, env: { ...process.env, ...(nv ? { CUDA_VISIBLE_DEVICES: String(o.karte) } : { GGML_VK_VISIBLE_DEVICES: String(o.karte) }) },
+  return cppKarte(o.karte).then((kk) => new Promise((ok, fehler) => {
+    const p = spawn(cli, cppArgumente({ bild: o.bild, ziel: o.ziel, modelle: CPP_MODELLE, stufe: o.stufe, seed: o.seed, ohneBirefnet: kk.ohneBirefnet }), {
+      cwd: homedir(), windowsHide: true, env: { ...process.env, ...kk.env },
     });
     cppProzesse.add(p);
     let rest = '', dreiecke: number | undefined;
@@ -398,6 +403,6 @@ export function cppLauf(o: { bild: string; ziel: string; stufe: Stufe3D; karte: 
     p.stdout?.on('data', lies); p.stderr?.on('data', lies);
     p.on('error', (e) => { cppProzesse.delete(p); fehler(e); });
     p.on('exit', (c) => { cppProzesse.delete(p); c === 0 && existsSync(o.ziel) ? ok({ dreiecke }) : fehler(new Error(`trellis.cpp beendet (Code ${c}): ${rest.split('\n').slice(-4).join(' ')}`)); });
-  });
+  }));
 }
 export { kartenFrei as kartenFreiMiB };

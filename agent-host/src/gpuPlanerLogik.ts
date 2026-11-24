@@ -48,7 +48,7 @@ export const variantenZahl = (parallel: number) => Math.max(2, Math.min(VARIANTE
 /** Bedarf je Teilaufgabe (Schätzwerte, durch Messungen ersetzt, sobald vorhanden). */
 export const BEDARF: Record<TeilArt, { vramMiB: number; ramMiB: number }> = {
   bild: { vramMiB: 6000, ramMiB: 1800 },      // Z-Image 768² auf einer RX 580
-  '3d': { vramMiB: 6500, ramMiB: 2000 },      // trellis.cpp 512 (Messung folgt)
+  '3d': { vramMiB: 3500, ramMiB: 1000 },      // trellis.cpp 512, gemessen auf RX 580: 2,7 GB Grafikspeicher, 0,5 GB RAM
   video: { vramMiB: 7500, ramMiB: 3000 },
   render: { vramMiB: 0, ramMiB: 1200 },       // Blender-Vorschau auf der CPU
   reparatur: { vramMiB: 0, ramMiB: 800 },

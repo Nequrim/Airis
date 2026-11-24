@@ -252,8 +252,9 @@ export const cppPaket = (plattform: string, nvidia: boolean) => TRELLIS_CPP.pake
 
 /** Stufen für trellis.cpp: 512 = leichter Weg, 1024 = Kaskade (schärfere Form). Atlas = Texturgröße. */
 export const CPP_STUFEN: Record<Stufe3D, { res: 512 | 1024; atlas: number; abMiB: number }> = {
-  schnell: { res: 512, atlas: 1024, abMiB: 6000 },
-  normal: { res: 512, atlas: 2048, abMiB: 6000 },
+  // 512: gemessen 24.11.2026 auf einer RX 580 (Vulkan, F16): ≈ 2,7 GB Grafikspeicher, 0,5 GB RAM, 11 min inkl. Textur
+  schnell: { res: 512, atlas: 1024, abMiB: 3500 },
+  normal: { res: 512, atlas: 2048, abMiB: 3500 },
   fein: { res: 1024, atlas: 2048, abMiB: 7500 },
 };
 
@@ -268,10 +269,29 @@ export function motorWahl(plattform: string, gpus: GpuKurz[], pythonBereit: bool
   return 'keiner';
 }
 
-/** Kommandozeile für trellis-cli. */
-export function cppArgumente(o: { bild: string; ziel: string; modelle: string; stufe: Stufe3D; seed: number; ohneTextur?: boolean }): string[] {
+/**
+ * Kommandozeile für trellis-cli. `ohneBirefnet`: Freistellen per Schwellwert statt BiRefNet – auf AMD/Vulkan (RX 580,
+ * gemessen 24.11.2026) bremst BiRefNet alle folgenden Schritte um das Hundertfache aus und lässt die Karte hängen. Die
+ * Eingangsbilder erzeugt AIRIS ohnehin auf schlichtem Hintergrund (bildPromptFuer3D); Bilder mit Alpha bleiben unverändert.
+ */
+export function cppArgumente(o: { bild: string; ziel: string; modelle: string; stufe: Stufe3D; seed: number; ohneTextur?: boolean; ohneBirefnet?: boolean }): string[] {
   const s = CPP_STUFEN[o.stufe];
-  return [o.bild, o.ziel, '--models', o.modelle, '--res', String(s.res), '--atlas', String(s.atlas), '--seed', String(o.seed), '--require-gpu', ...(o.ohneTextur ? ['--no-texture'] : [])];
+  return [o.bild, o.ziel, '--models', o.modelle, '--res', String(s.res), '--atlas', String(s.atlas), '--seed', String(o.seed), '--require-gpu',
+    ...(o.ohneBirefnet ? ['--bg-removal', 'threshold'] : []), ...(o.ohneTextur ? ['--no-texture'] : [])];
+}
+
+/**
+ * Umgebung, damit ein trellis.cpp-Lauf GENAU eine Karte nutzt. NVIDIA: CUDA_VISIBLE_DEVICES. Linux/Mesa: nur die Karte
+ * mit dieser PCI-Adresse sichtbar machen (DRI_PRIME + FORCE_DEFAULT_DEVICE) – GGML_VK_VISIBLE_DEVICES allein reicht nicht:
+ * trellis-cli öffnet dann trotzdem alle Karten und schickt Arbeit an die letzte; hängt die, reißt die Treiber-Erholung die
+ * rechnende Karte mit (gemessen mit 6× RX 580). Sonst (Windows/Vulkan): Vulkan-Index.
+ */
+export function cppUmgebung(o: { nvidia: boolean; karte: number; bdf?: string; linux: boolean }): Record<string, string> {
+  if (o.nvidia) return { CUDA_VISIBLE_DEVICES: String(o.karte) };
+  if (o.linux && o.bdf && /^[0-9a-f]{4}:[0-9a-f]{2}:[0-9a-f]{2}\.[0-7]$/i.test(o.bdf)) {
+    return { DRI_PRIME: `pci-${o.bdf.replace(/[:.]/g, '_')}`, MESA_VK_DEVICE_SELECT_FORCE_DEFAULT_DEVICE: '1' };
+  }
+  return { GGML_VK_VISIBLE_DEVICES: String(o.karte) };
 }
 
 /** Karte für einen Lauf: die mit dem meisten freien Grafikspeicher, die die Stufe trägt (sonst eine Stufe kleiner). */
