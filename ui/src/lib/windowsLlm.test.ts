@@ -35,8 +35,7 @@ describe('Einstellungen', () => {
 
 describe('Windows-Teile', () => {
   it('Live-Bild: JPEGs aus dem ffmpeg-Strom', () => {
-    const jpg = (n: number) => Buffer.from([0xff, 0xd8, n, n, 0xff, 0xd9]);
-    const r = jpegsAusStrom(Buffer.concat([jpg(1), jpg(2), Buffer.from([0xff, 0xd8, 3])]));
+    const r = jpegsAusStrom(new Uint8Array([0xff, 0xd8, 1, 1, 0xff, 0xd9, 0xff, 0xd8, 2, 2, 0xff, 0xd9, 0xff, 0xd8, 3]));
     expect(r.bilder.map((b) => b[2])).toEqual([1, 2]);
     expect([...r.rest]).toEqual([0xff, 0xd8, 3]);
     expect(gdigrabArgumente()).toEqual(expect.arrayContaining(['gdigrab', 'desktop', 'mjpeg']));

@@ -5,10 +5,11 @@ import { bauMenue, konsolenFehler, unityAbnahme, betrifftAssets, rahmen, rahmenL
 describe('Rahmenformat', () => {
   it('8 Byte Länge (Big-Endian) + JSON, hin und zurück', () => {
     const b = rahmen({ type: 'refresh_unity', params: { mode: 'if_dirty', scope: 'all' } });
-    expect(Number(b.readBigUInt64BE(0))).toBe(b.length - 8);
-    const r = rahmenLesen(Buffer.concat([b, Buffer.from('xy')]));
+    expect(Number(new DataView(b.buffer).getBigUint64(0))).toBe(b.length - 8);
+    const mit = new Uint8Array(b.length + 2); mit.set(b); mit.set([120, 121], b.length);
+    const r = rahmenLesen(mit);
     expect(JSON.parse(r![0])).toEqual({ type: 'refresh_unity', params: { mode: 'if_dirty', scope: 'all' } });
-    expect(r![1].toString()).toBe('xy');
+    expect(new TextDecoder().decode(r![1])).toBe('xy');
     expect(rahmenLesen(b.subarray(0, 10))).toBeNull();
   });
   it('erkennt den Gruß der Brücke', () => {

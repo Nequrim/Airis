@@ -10,19 +10,20 @@ export const UNITY_GRUSS = /^WELCOME UNITY-MCP \d+ FRAMING=1/;
 /** Höchstens ein Refresh je so viele ms (mehrere Schreibvorgänge hintereinander → ein Refresh) */
 export const REFRESH_ABSTAND_MS = 3000;
 
-export function rahmen(befehl: { type: string; params: Record<string, unknown> }): Buffer {
-  const nutz = Buffer.from(JSON.stringify(befehl), 'utf8');
-  const kopf = Buffer.alloc(8);
-  kopf.writeBigUInt64BE(BigInt(nutz.length));
-  return Buffer.concat([kopf, nutz]);
+export function rahmen(befehl: { type: string; params: Record<string, unknown> }): Uint8Array {
+  const nutz = new TextEncoder().encode(JSON.stringify(befehl));
+  const aus = new Uint8Array(8 + nutz.length);
+  new DataView(aus.buffer).setBigUint64(0, BigInt(nutz.length));   // Big-Endian
+  aus.set(nutz, 8);
+  return aus;
 }
 
 /** Vollständigen Rahmen aus einem Puffer lesen → [Text, Rest] oder null, wenn noch nicht alles da ist */
-export function rahmenLesen(puffer: Buffer): [string, Buffer] | null {
+export function rahmenLesen(puffer: Uint8Array): [string, Uint8Array] | null {
   if (puffer.length < 8) return null;
-  const laenge = Number(puffer.readBigUInt64BE(0));
+  const laenge = Number(new DataView(puffer.buffer, puffer.byteOffset, 8).getBigUint64(0));
   if (puffer.length < 8 + laenge) return null;
-  return [puffer.subarray(8, 8 + laenge).toString('utf8'), puffer.subarray(8 + laenge)];
+  return [new TextDecoder().decode(puffer.subarray(8, 8 + laenge)), puffer.subarray(8 + laenge)];
 }
 
 /**

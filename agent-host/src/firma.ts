@@ -156,7 +156,11 @@ async function sitzung(f: Firma, name: string, text: string, gross = false, wer 
   const pruefer = /(-pruefung|-urteil|endabnahme)$/.test(name);
   // Projektleiter plant nur: keine Engine-Werkzeuge (deren Beschreibungen füllen sonst das Kontextfenster – gemessen: Unity ≈ 35k Tokens)
   const ohneEngine = name === 'leiter';
-  try { return await runner({ key, cwd: f.projekt, text, effort: f.effort, befehle: f.befehle, gross, pruefer, ohneEngine }); } finally { aktiveKeys.delete(key); }
+  // Sicherung: kommt die Sitzung nach 90 min nicht zurück (hängt vor der ersten Anfrage), abbrechen und weitermachen
+  let grenze: ReturnType<typeof setTimeout> | undefined;
+  const haengt = new Promise<{ text: string; fehler: string }>((ok) => { grenze = setTimeout(() => { stopper?.(key); ok({ text: '', fehler: 'Sitzung kam nach 90 min nicht zurück – abgebrochen' }); }, 90 * 60_000); });
+  try { return await Promise.race([runner({ key, cwd: f.projekt, text, effort: f.effort, befehle: f.befehle, gross, pruefer, ohneEngine }), haengt]); }
+  finally { clearTimeout(grenze); aktiveKeys.delete(key); }
 }
 const weiter = (f: Firma) => !f.stopp && Date.now() < f.bis;
 

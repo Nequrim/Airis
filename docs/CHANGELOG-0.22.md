@@ -1,6 +1,46 @@
-# AIRIS 0.22 – 3D-Varianten auf allen Grafikkarten (in Arbeit)
+# AIRIS 0.22.0 – 3D auf allen Karten, Spiele-Engines live, mehrere Agenten, llama.cpp auch unter Windows
 
-Noch nicht veröffentlicht. Commits seit 0.21: GPU-Planer, Varianten-Runden, trellis.cpp als 3D-Motor und der Betrieb auf 6× RX 580.
+Veröffentlicht am 24.11.2026 (Release v0.22.0, Windows-Setup + Linux .deb/AppImage über die Workflows).
+Kurz: 3D-Varianten auf 6× RX 580 (trellis.cpp), Spiele-Engines per MCP mit Live-Ansicht (Unity, Roblox, Godot, Unreal),
+mehrere Agenten gleichzeitig (Instanzen nach Bedarf), schnellere lokale Agenten, **Windows: AIRIS-LLM (llama.cpp CUDA) statt Ollama**.
+
+## Windows: AIRIS-LLM statt Ollama (24.11.2026)
+- **Einrichtung → „llama.cpp statt Ollama“** (`llmWin.ts`, Konstanten `LLAMA_CPP_WIN` in `einrichtungLogik.ts`):
+  - lädt llama.cpp **b12681** (enthält v1.0.0) mit CUDA 12.4: `llama-b12681-bin-win-cuda-12.4-x64.zip` + `cudart-…zip`, mit geprüfter SHA-256, nach `~/.airis/werkzeuge/llama.cpp/b12681`
+  - schreibt `~/.airis/airis-llm/einstellungen.json` und startet das gebündelte `airis-llm.mjs` als Kindprozess auf Port 11434 (kein Dienst, keine Administratorrechte)
+  - beendet Ollama und schaltet dessen Autostart aus (die Verknüpfung wird nur umbenannt, nichts gelöscht)
+  - Modelle bleiben in `%USERPROFILE%\.ollama\models` (bzw. `OLLAMA_MODELS`) und werden weiter genutzt; das Programm Ollama selbst deinstalliert AIRIS nicht
+- **Einpassen statt „alles auf die GPU“** (`einpassen` in AIRIS-LLM): Für große MoE-Modelle wie Qwen3-Coder-30B (17 GB) auf 12 GB übergeht AIRIS `num_gpu 999`; llama.cpp passt selbst ein und lagert Experten in den Arbeitsspeicher aus. Berichte: ≈ 30 statt ≈ 12 Tokens/s gegenüber Ollama. Dazu Prompt-Cache (`--cache-reuse 256`, `--cache-ram 2048`).
+- **Start:** AIRIS startet AIRIS-LLM beim Hochfahren selbst (`server.ts`), auch wenn ein Chat oder eine Sprach-Instanz es braucht (`ollamaSicherstellen`, `sprachInstanz`). Bei unerwartetem Ende wird es bis zu 3× neu gestartet. Protokoll: `~/.airis/airis-llm/airis-llm.log`.
+- **Rückfall:** „Zurück zu Ollama“ schaltet AIRIS-LLM aus und den Ollama-Autostart wieder an.
+- **Weitere Windows-Fehler behoben:**
+  - Unity wurde beim Fortsetzen der Firma doppelt gestartet. AIRIS erkennt jetzt die gesperrte `Temp/UnityLockfile`.
+  - Der eigene Installationsort des Unity Hub (`secondaryInstallPath.json`) wird gelesen.
+  - Godot-MCP startet über `cmd /c` (`npx.cmd`).
+  - Live-Ansicht über einen dauerhaften `ffmpeg -f gdigrab`-Prozess. Das ist schneller, legt keine Bilddateien mehr ab und kommt mit Bildschirm-Skalierung zurecht. ffmpeg wird bei Bedarf geladen.
+  - Registry-Pfad `HKCU\Environment` beim Lesen der Ollama-Variablen (fehlender Backslash seit 0.8).
+- **Windows-Checkliste nach dem Update:**
+  1. Einstellungen → Einrichtung → „llama.cpp statt Ollama“ → Einrichten (≈ 750 MB).
+  2. Ein Chat antwortet. Tokens/s im Chat-Fuß ansehen (erwartet: Qwen3-Coder-30B ≈ 25–35 t/s).
+  3. Code-Agent in einem Unity-Projekt: Der Editor öffnet genau einmal, `unity_bauen` baut, und die Live-Ansicht zeigt Bilder.
+  4. Falls etwas nicht geht: „Zurück zu Ollama“ und das Protokoll `~/.airis/airis-llm/airis-llm.log` schicken.
+
+## Schneller: schlanker, gleichbleibender Prompt (Recherche 24.11.2026)
+Das Einlesen des Prompts ist auf langsamen Karten der Engpass. Jede Anfrage beginnt deshalb gleich (der Cache greift) und ist kürzer (`LOKALE_SCHLANK` in `modellWaechterLogik.ts`):
+- Abgeschaltet: Auto-Memory (der Agent schrieb sonst MEMORY.md mitten im Paket), Git-Anweisungen, mitgelieferte Claude-Skills (AIRIS bringt eigene mit), Explore/Plan-Agenten.
+- MCP-Beschreibungen werden auf 800 Zeichen gekürzt; kein Netzverkehr zu Anthropic.
+- `excludeDynamicSections`: Git-Status und Datum stehen nicht mehr im gemeinsamen Prompt-Anfang.
+- **llama.cpp b12681** auch auf dem Pop-PC (Einrichtung lädt es, Prüfsumme). Nach einem Update startet `postinst` den Dienst `airis-llm` neu.
+- „Einrichten“ schreibt jetzt die Instanz-Einstellungen mit (`instanzenAuto` ab 3 Karten, `instanzKontext 65536`, `--cache-reuse 256`), sonst gingen sie verloren.
+- **Wächter:**
+  - Eine Code-Sitzung ohne jedes Lebenszeichen wird nach 20 min abgebrochen.
+  - Ein Firma-Paket, dessen Sitzung nach 90 min nicht zurückkommt, wird abgebrochen und neu angesetzt. (Im Unity-Test 3 blieb p2 vor der ersten Anfrage stehen.)
+- **Unity-Test 3** (Grundgerüst durch AIRIS, Bau-Skripte, Host-Prüfung):
+  - Grundgerüst in < 1 min
+  - p1 Insel (Gelände + Wasser) ≈ 5 min
+  - p3 Spieler + Kamera + Steuerung ≈ 5 min, beide von AIRIS abgenommen
+  - Plan 8 min (6 Pakete)
+  - Zum Vergleich Lauf 1: nach 80 min nur das Grundgerüst, mit Fehlern.
 
 ## 3D auf 6× RX 580 (Pop-PC, gemessen 23./24.11.2026)
 

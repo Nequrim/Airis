@@ -104,13 +104,14 @@ export function werAusSchluessel(key: string): string {
  * JPEG-Bilder aus einem MJPEG-Strom (ffmpeg image2pipe) herauslösen: Start FF D8, Ende FF D9.
  * Gibt die fertigen Bilder und den unvollständigen Rest zurück.
  */
-export function jpegsAusStrom(puffer: Buffer): { bilder: Buffer[]; rest: Buffer } {
-  const bilder: Buffer[] = [];
+export function jpegsAusStrom(puffer: Uint8Array): { bilder: Uint8Array[]; rest: Uint8Array } {
+  const bilder: Uint8Array[] = [];
+  const suche = (a: number, b: number, ab: number) => { for (let i = ab; i < puffer.length - 1; i++) if (puffer[i] === a && puffer[i + 1] === b) return i; return -1; };
   let pos = 0;
   for (;;) {
-    const anfang = puffer.indexOf(Buffer.from([0xff, 0xd8]), pos);
-    if (anfang < 0) return { bilder, rest: Buffer.alloc(0) };
-    const ende = puffer.indexOf(Buffer.from([0xff, 0xd9]), anfang + 2);
+    const anfang = suche(0xff, 0xd8, pos);
+    if (anfang < 0) return { bilder, rest: new Uint8Array(0) };
+    const ende = suche(0xff, 0xd9, anfang + 2);
     if (ende < 0) return { bilder, rest: puffer.subarray(anfang) };
     bilder.push(puffer.subarray(anfang, ende + 2));
     pos = ende + 2;

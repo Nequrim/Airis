@@ -11,7 +11,7 @@ import { betrifftAssets, rahmen, rahmenLesen, rahmenZiel, refreshFaellig, UNITY_
 export function unityBefehl(type: string, params: Record<string, unknown>, port = UNITY_BRUECKE_PORT): Promise<{ ok: boolean; antwort?: unknown; fehler?: string }> {
   return new Promise((fertig) => {
     const s = connect({ host: '127.0.0.1', port });
-    let puffer = Buffer.alloc(0);
+    let puffer: Uint8Array = new Uint8Array(0);
     let gegruesst = false;
     const ende = (x: { ok: boolean; antwort?: unknown; fehler?: string }) => { s.destroy(); fertig(x); };
     s.setTimeout(20_000, () => ende({ ok: false, fehler: 'Zeitlimit' }));
@@ -21,7 +21,7 @@ export function unityBefehl(type: string, params: Record<string, unknown>, port 
       if (!gegruesst) {
         const z = puffer.indexOf(0x0a);
         if (z < 0) return;
-        if (!UNITY_GRUSS.test(puffer.subarray(0, z).toString('ascii'))) return ende({ ok: false, fehler: 'unbekannter Gruß' });
+        if (!UNITY_GRUSS.test(Buffer.from(puffer.subarray(0, z)).toString('ascii'))) return ende({ ok: false, fehler: 'unbekannter Gruß' });
         gegruesst = true; puffer = puffer.subarray(z + 1);
         s.write(rahmen({ type, params }));
       }

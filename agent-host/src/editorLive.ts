@@ -73,9 +73,9 @@ async function windowsStrom() {
   strom.on('exit', () => { strom = null; });
   strom.stdout?.on('data', (d: Buffer) => {
     const r = jpegsAusStrom(Buffer.concat([puffer, d]));
-    puffer = r.rest.length > 8 * 1024 * 1024 ? Buffer.alloc(0) : r.rest;
+    puffer = r.rest.length > 8 * 1024 * 1024 ? Buffer.alloc(0) : Buffer.from(r.rest);
     const letztes = r.bilder[r.bilder.length - 1];
-    if (letztes) bildMelden(letztes);
+    if (letztes) bildMelden(Buffer.from(letztes));
   });
 }
 

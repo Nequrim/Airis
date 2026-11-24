@@ -210,6 +210,8 @@ type Send = (m: ServerMsg) => void;
 interface Pending { resolve: (r: PermissionResult) => void; key: string; toolName: string; input: Record<string, unknown> }
 
 const READ_ONLY = new Set(['Read', 'Glob', 'Grep', 'TodoWrite']);
+/** Sitzung ohne jede Nachricht so lange → abbrechen (lange Prompts senden über includePartialMessages laufend Teilnachrichten) */
+const SITZUNG_STILL_MS = 20 * 60_000;
 const EDIT_TOOLS = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit']);
 
 export class SessionManager {
@@ -288,12 +290,20 @@ export class SessionManager {
     });
     const q = query({ prompt, options });
     this.running.set(key, { q, abort });
+    // Wächter: 20 min ohne jede Nachricht (kein Token, kein Werkzeug) → Sitzung abbrechen, statt ewig zu hängen
+    // (gemessen 24.11.2026: ein Firma-Paket blieb vor der ersten Anfrage stehen und blockierte das Team 40 min)
+    let zuletzt = Date.now();
+    const waechter = setInterval(() => {
+      if (Date.now() - zuletzt > SITZUNG_STILL_MS) { console.log(`[sitzung ${key}] ${SITZUNG_STILL_MS / 60000} min ohne Lebenszeichen – abgebrochen`); abort.abort(); }
+    }, 60_000);
+    waechter.unref?.();
     let error: string | undefined;
     let ergebnisText = '';
     const verlauf: string[] = [];   // alle Texte des Assistenten – das Urteil steht manchmal nicht in der letzten Nachricht
     let werkzeugFehler = 0, pruefFehler = 0;
     try {
       for await (const msg of q) {
+        zuletzt = Date.now();
         merkeArtefakte(opts.cwd, msg);
         if (msg.type === 'result') { ergebnisText = String((msg as any).result ?? ''); }
         if (msg.type === 'assistant') for (const b of ((msg as any).message?.content ?? [])) {
@@ -307,6 +317,7 @@ export class SessionManager {
     } catch (e) {
       error = abort.signal.aborted ? undefined : String((e as Error)?.message ?? e);
     } finally {
+      clearInterval(waechter);
       this.running.delete(key);
       for (const [id, p] of this.pending) if (p.key === key) { this.pending.delete(id); this.send({ type: 'permissionCancelled', id }); }
       this.send({ type: 'turnEnd', key, error });
