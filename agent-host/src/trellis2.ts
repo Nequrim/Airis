@@ -137,6 +137,8 @@ export function trellis2Stand(): Trellis2Stand {
   return { ...stand, bereit: trellis2Bereit(), verfuegbar: v.ok, grund: v.grund, tokenDa: m === 'cpp' || !!token(), motor: m, modelle: modelle() };
 }
 const melde = (s: Partial<typeof stand>) => { stand = { ...stand, ...s }; trellisEvents.emit('stand'); };
+/** Für den 3D-Rechner im Netz (netz3d.ts): Fortschritt eines Auftrags auf einem anderen PC in der gewohnten 3D-Anzeige zeigen. */
+export const trellis2Anzeigen = (s: Partial<Pick<Trellis2Stand, 'laeuft' | 'phase' | 'text' | 'anteil' | 'titel' | 'bild' | 'hinweis' | 'fehler' | 'ergebnis'>>) => melde(s);
 
 let proz: ChildProcess | null = null;
 let abbruch = false;

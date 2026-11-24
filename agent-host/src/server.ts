@@ -77,6 +77,7 @@ import { firmaVerbinden, firmaStarten, firmaStoppen, firmaEntfernen, firmaAntwor
 import { teamStufe } from './firmaLogik.js';
 import { variantenEvents, variantenStand, varianten3dStarten, varianten3dWahl, varianten3dAbbrechen } from './varianten3d.js';
 import { zumLetztenPunkt } from './sicherung.js';
+import { netz3dEvents, netz3dStand, netz3dSetzen, netz3dPinOeffnen, geraetEntfernen as netz3dGeraetEntfernen, netz3dKoppeln, gegenstelleEntfernen, netz3dPruefen, netz3dAutostart, netz3dStoppen, netz3dAbbrechen, fuehre3dAus } from './netz3d.js';
 import { fernEvents, fernStand, fernSetzen, fernKopplung, fernTrennen, fernAntwort, fernGeraet, fernAnfragenOffen, fernAutostart, fernStoppen, fernExtrasPruefen, fernInstallieren } from './fern.js';
 
 const PORT = Number(process.env.AIRIS_PORT ?? 4317);
@@ -264,6 +265,7 @@ einstellungsEvents.on('begleiter', (aktion: BegleiterAktion, text?: string) => b
 einstellungsEvents.on('pull', () => broadcast({ type: 'einstellungen', einstellungen: einstellungen(), modelle18: {}, pulls: pullStaende(), alles18: alles18Stand() }));
 einstellungsEvents.on('modelle', () => { variantenPruefen(); einstellungenMelden(); void listModels().then((models) => broadcast({ type: 'models', models })); });
 fernEvents.on('stand', (stand) => broadcast({ type: 'fern', stand }));
+netz3dEvents.on('stand', (stand) => broadcast({ type: 'netz3d', stand }));
 fernEvents.on('anfrage', (a: { id: string; geraet: string; ip: string }) => broadcast({ type: 'fernAnfrage', ...a }));
 fernEvents.on('anfrageEnde', (id: string) => broadcast({ type: 'fernAnfrageEnde', id }));
 const baumNachricht = (): ServerMsg => ({ type: 'skillBaum', ...skillBaum(), werkzeuge: werkzeugStaende() });
@@ -291,7 +293,8 @@ einrichtungEvents.on('aenderung', () => broadcast({ type: 'einrichtung', stand: 
 hardwareStarten();
 erinnerungenStarten();
 if (!IST_KLON) fernAutostart(); // Fernzugriff nie in der Prüfstand-Kopie
-process.on('exit', () => fernStoppen());
+if (!IST_KLON) netz3dAutostart(); // 3D-Rechner im Netz ebenso nie in der Kopie
+process.on('exit', () => { fernStoppen(); netz3dStoppen(false); });
 const EINGEBAUTE_AGENTEN = ['erkunder', 'tester', 'pruefer', 'planer', 'rechercheur'];
 const mitgelieferteSkills = () => new Set(skillBaum().skills.map((x) => x.id));
 function erweiterungenNachricht(meldung?: string): ServerMsg {
@@ -427,8 +430,17 @@ wss.on('connection', (ws) => {
         case 'varianten3dWahl': void varianten3dWahl(m.wahl, m.wunsch); return;
         case 'varianten3dAbbrechen': varianten3dAbbrechen(); return;
         // Fehler landen im Stand (fehler) – die UI zeigt sie dort an
-        case 'modell3dStarten': void modell3dErzeugen({ bild: m.bild, prompt: m.prompt, stufe: m.stufe, blender: m.blender, erwachsen: einstellungen().erwachsen }).catch(() => {}); return;
-        case 'modell3dAbbrechen': trellis2Abbrechen(); return;
+        // Mit Bild über den 3D-Rechner im Netz (ohne gekoppelten Rechner genau wie modell3dErzeugen)
+        case 'modell3dStarten': void (m.bild ? fuehre3dAus(m.bild, { prompt: m.prompt, stufe: m.stufe, blender: m.blender, erwachsen: einstellungen().erwachsen })
+          : modell3dErzeugen({ bild: m.bild, prompt: m.prompt, stufe: m.stufe, blender: m.blender, erwachsen: einstellungen().erwachsen })).catch(() => {}); return;
+        case 'modell3dAbbrechen': netz3dAbbrechen(); trellis2Abbrechen(); return;
+        case 'netz3dStand': return reply({ type: 'netz3d', stand: netz3dStand() });
+        case 'netz3dSetzen': await netz3dSetzen(m.einstellung); return;
+        case 'netz3dPin': netz3dPinOeffnen(); return;
+        case 'netz3dGeraetEntfernen': netz3dGeraetEntfernen(m.id); return;
+        case 'netz3dKoppeln': return reply({ type: 'netz3dKoppelAntwort', ...(await netz3dKoppeln(m.adresse, m.pin)) });
+        case 'netz3dGegenstelleEntfernen': await gegenstelleEntfernen(m.id); return;
+        case 'netz3dPruefen': await netz3dPruefen(); return;
         case 'hfTokenSetzen': { const f = hfTokenSetzen(m.token); return reply({ type: 'hfTokenAntwort', ...(f ? { fehler: f } : {}) }); }
         case 'figurTrainieren': void figurTrainieren(m.id, m.figur).catch((e) => reply({ type: 'error', message: String((e as Error).message) })); return;
         case 'trainingAbbrechen': trainingAbbrechen(); return;

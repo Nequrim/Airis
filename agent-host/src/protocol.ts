@@ -267,6 +267,14 @@ export type ClientMsg =
   | { type: 'varianten3dStand' }
   | { type: 'modell3dStarten'; bild?: string; prompt?: string; stufe?: 'schnell' | 'normal' | 'fein'; blender?: boolean }
   | { type: 'modell3dAbbrechen' }
+  // 3D-Rechner im Netz (0.22)
+  | { type: 'netz3dStand' }
+  | { type: 'netz3dSetzen'; einstellung: Partial<import('./netz3dLogik.js').Netz3dEinstellung> }
+  | { type: 'netz3dPin' }
+  | { type: 'netz3dGeraetEntfernen'; id: string }
+  | { type: 'netz3dKoppeln'; adresse: string; pin: string }
+  | { type: 'netz3dGegenstelleEntfernen'; id: string }
+  | { type: 'netz3dPruefen' }
   | { type: 'hfTokenSetzen'; token: string }
   | { type: 'trainingInstallieren' }
   | { type: 'figurTrainieren'; id: string; figur: string }
@@ -359,6 +367,8 @@ export type ServerMsg =
   | { type: 'feintuningDaten'; uebersicht: DatenUebersicht }
   | { type: 'feintuningMeldung'; text: string; fehler?: boolean; datei?: string }
   | { type: 'trellis2Stand'; stand: Trellis2Stand }
+  | { type: 'netz3d'; stand: Netz3dStand }
+  | { type: 'netz3dKoppelAntwort'; fehler?: string; name?: string }
   | { type: 'hfTokenAntwort'; fehler?: string }
   | { type: 'dauerlaeufe'; liste: Dauerlauf[] }
   | { type: 'firmen'; liste: Firma[] }
@@ -410,6 +420,19 @@ export interface Pruefstand {
 // ---------- Anime-Studio ----------
 export interface TrainingStand { laeuft: boolean; phase: string; text: string; schritt: number; schritte: number; fehler?: string; ergebnis?: string; bereit: boolean; installiertLaeuft?: boolean }
 /** Bild → 3D mit TRELLIS.2 4B (nur Windows + NVIDIA) */
+/** 3D-Rechner im Netz: anbieten (dieser PC rechnet für andere) und nutzen (andere PCs rechnen für diesen). */
+export interface Netz3dStand {
+  einstellung: import('./netz3dLogik.js').Netz3dEinstellung;
+  anbieten: {
+    laeuft: boolean; adressen: string[]; fehler?: string; pin: { pin: string; bis: number } | null;
+    geraete: { id: string; name: string; erstellt: number; zuletzt?: number; auftraege?: number }[];
+    auftraege: { id: string; geraet: string; status: string; anteil: number; text: string }[];
+  };
+  gegenstellen: { id: string; name: string; adresse: string; port: number; erstellt: number; info?: import('./netz3dLogik.js').FernInfo & { gpu?: string; fehler?: string } }[];
+  /** Letzter/aktueller Lauf über fuehre3dAus */
+  lauf?: Netz3dFortschritt;
+}
+export interface Netz3dFortschritt { ziel: 'lokal' | 'fern'; ort: string; text: string; anteil: number; grund?: string; laeuft: boolean; fehler?: string; datei?: string }
 export interface Trellis2Stand {
   bereit: boolean; verfuegbar: boolean; grund?: string; tokenDa: boolean;
   /** python = TRELLIS.2 (Windows+NVIDIA), cpp = trellis.cpp (Vulkan/CUDA, auch RX 580) */ motor?: 'python' | 'cpp' | 'keiner';
