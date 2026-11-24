@@ -42,6 +42,52 @@ Der Pop-PC hat jetzt:
 - Die Stufe 1024 muss noch gemessen werden.
 - Eine echte Variantenrunde über das AIRIS-Backend muss noch auf dem Pop-PC laufen.
 
+## Sprachmodelle auf 6× RX 580 (gemessen 24.11.2026)
+
+| Modell | Weg | Prompt t/s | Antwort t/s | Laden | Ergebnis |
+|---|---|---|---|---|---|
+| Qwen3-Coder 30B-A3B (`lc-qwen3-coder-30b`) | Ollama, 6 Karten | 48,8 | **17,8** | 274 s | bleibt Code-Modell |
+| Inkling 2 Mini 26,4B (IQ4_NL, Apache 2.0) | llama.cpp b12668, 5 Karten | 8,5 | 3,6 | ≈ 12 min | **nicht eingesetzt** |
+
+- **Inkling 2 Mini:** llama.cpp unterstützt Inkling 2 Mini erst ab b12600 (Architektur `inkling2_loop`); auf dem Pop-PC liegt b12668 unter `/opt/llama.cpp/b12668`, `current` zeigt weiter auf b12590.
+  - Die mittleren Schichten laufen dreimal. Dadurch laufen genau die Karten mit diesen Schichten über (8 GB voll, 1–9 GB im Arbeitsspeicher), auch mit `-ts 1,1,1,1,1`, 8k Kontext und KV-Cache in q8.
+  - Über die x1-Riser (2,5 GT/s) ist das sehr langsam, auch das Laden.
+  - Auf dem Windows-PC oder mit Karten mit mehr Speicher wäre es ein Kandidat: SWE-bench Verified 79 %.
+- **Ladezeit:** Große Modelle über x1-Riser laden mit nur ≈ 250 MB/s. Deshalb `keepAlive: -1` lassen und das Modell nicht unnötig wechseln. Planer (35B) ↔ Arbeiter (30B) kostet je ≈ 4–5 min.
+
+## Ruhiges, übersichtliches Panel
+
+- **Gemeinsame Bausteine** in `ui/src/ui/Fortschritt.tsx`: `Fortschritt` (bekannter Anteil oder ruhig gleitend), `Lader` und `Leer`. Sie ersetzen 12 handgebaute, gestreifte Balken (3D, Bilder, Downloads, KID, LoRAs, Feintuning, 18+, Chat-Karten).
+- **Bewegung:**
+  - Tabs blenden beim Wechsel weich ein (200 ms).
+  - Toasts gleiten herein.
+  - Dialoge skalieren weich ein, mit Weichzeichner im Hintergrund, und **Esc** schließt sie.
+  - Karten heben sich beim Überfahren leicht an.
+  - Laute Effekte sind beruhigt: langsamerer Verlauf, schwächere Leuchtkante, ruhigerer Puls.
+  - „Bewegung reduzieren“ schaltet jetzt **alle** Animationen ab.
+- **Einstellungen:** 7 Gruppen (Allgemein, KI & Modelle, Hardware & GPUs, Bild/3D & Medien, PC & Fernzugriff, Prüfen, Erweitert), Linien-Symbole statt Emojis und eine Suche.
+- **3D-Tab:** zeigt den 3D-Rechner im Netz, das Druck-Panel und „Spielfertig“ (Engine-Wahl und Skelett, Fortschritt live über `spielExportStand`).
+
+## AIRIS-Firma: autonomer bis zum fertigen Projekt
+
+- **Prüfbefehl durch den Host:**
+  - Jedes Paket kann `pruefBefehl` haben. AIRIS führt ihn selbst aus, bevor der Prüfer urteilt.
+  - Ist der Befehl rot, gilt das Paket **nie** als abgenommen (`mitHostPruefung`). Der Prüfer sieht das Ergebnis.
+  - **Sicherheit:** Nur eine strikte Erlaubnisliste bekannter Testläufe ist erlaubt (`PRUEF_ERLAUBT`: npm/pnpm/yarn test, npx vitest/jest/tsc/playwright, node --test, pytest, cargo, go, dotnet, make test, godot --headless).
+  - Der Befehl läuft **ohne Shell** als argv, ohne Metazeichen, Pfade nach draußen und Umgebungsvariablen, die nach Schlüsseln aussehen.
+- **Planer:** Bei Code und Spielen ist p1 immer das Gerüst mit Test-Rahmen und erstem grünen Test. Code-Pakete bekommen Prüfbefehle, Web/GUI-Pakete eine Sichtprüfung.
+- **Sicherungspunkte:**
+  - Neue Projekte bekommen `git init`. Nach jeder Abnahme setzt AIRIS einen Punkt.
+  - Scheitert ein Paket endgültig (Rückfrage), setzt AIRIS auf den letzten grünen Stand zurück, falls gerade kein anderes Paket arbeitet.
+- **Fortsetzen nach Neustart:** Firmen, die beim Beenden liefen, arbeiten 20 s nach dem Start weiter (`firmenFortsetzen`).
+- **Starttest:** `npm run starttest` fängt Import-Zyklen ab. Einer war beim Zusammenführen entstanden, der Server startete nicht.
+
+## Musik: `musik_erzeugen`
+
+- **Neues Werkzeug** für den Code-Agenten und die Firma. Es erscheint bei Musik-Wünschen.
+- Eigene Stücke mit dem vorhandenen ACE-Step 1.5 (MIT): Stil, Stimmung, Instrumente, Tempo, 10–240 s, optional Liedtext mit [verse]/[chorus]. Das Ergebnis ist eine WAV im Projekt.
+- Das Werkzeug braucht NVIDIA (Windows-PC). Auf den RX 580 meldet es das klar.
+
 ## Spielfertig: KI-3D-Modelle für Roblox, Godot, Unity, Unreal und Web
 
 KI-Modelle von TRELLIS.2/trellis.cpp sind texturierte GLBs mit 150 000–500 000 Dreiecken und ohne echten Maßstab.
