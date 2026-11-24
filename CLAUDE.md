@@ -30,7 +30,7 @@ cd agent-host && npm ci && npx tsc --noEmit -p . && npm run starttest
 cd ui && npm ci && npx tsc --noEmit -p . && npx vitest run
 ```
 - `npm run starttest` (seit 0.22) lädt den Server mit allen Modulen und beendet ihn sofort – fängt Import-Zyklen ab, die die Typprüfung nicht sieht („Cannot access … before initialization“). **Neue Importe in `server.ts` ans Ende der Importliste**, nie an den Anfang.
-Stand 24.11.2026 (0.22 in Arbeit, Mac): beide Typprüfungen grün, Starttest grün (Mac + Pop-PC), 849/849 vitest grün.
+Stand 24.11.2026 (0.22.0, Mac): beide Typprüfungen grün, Starttest grün (Mac + Pop-PC), 895/895 vitest grün. Reine Logik (`*Logik.ts`) ohne `Buffer`/Node-Typen – die UI-Typprüfung prüft sie mit.
 Stand 21.11.2026 (0.21.0, Mac): beide Typprüfungen grün, 722/722 vitest grün. Davor 20.11.2026 (0.18.2 + 0.19 Paket 1–7 + 3D-Modell + Linux-Rückfall, Windows-PC): beide Typprüfungen grün, 552/552 vitest grün, `cargo check` grün. Davor 19.11.2026 (0.18.1, Mac): beide Typprüfungen grün, 469/469 vitest grün; davor (0.17.0 + Nachtrag Figur-Netz, Windows-PC): 435/435 vitest grün, stream: 38/38 cargo test grün.
 - Agent-Benchmark mit/ohne Harness: `cd agent-host && npx tsx ../bench/harness.mts --models=qwen3.5 --runs=3 [--tasks=h]` (braucht `AIRIS_CLAUDE_EXE` mit kurzem Pfad, z. B. `~/airis-target/claude-dev/claude.exe`).
 - Updates: `update.ts` + `updateLogik.ts` wählen das neueste Release MIT Paket + `.sig` für das System (laufende Builds blockieren nicht).
