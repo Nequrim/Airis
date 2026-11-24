@@ -21,7 +21,7 @@ import {
 } from './firmaLogik.js';
 
 /** Eine Sitzung des Code-Agenten (verbunden in server.ts). `gross` = größtes Modell (Eskalation). */
-type Runner = (o: { key: string; cwd: string; text: string; effort: Aufwand; befehle: boolean; gross?: boolean; pruefer?: boolean }) => Promise<{ text: string; fehler?: string; verlauf?: string }>;
+type Runner = (o: { key: string; cwd: string; text: string; effort: Aufwand; befehle: boolean; gross?: boolean; pruefer?: boolean; ohneEngine?: boolean }) => Promise<{ text: string; fehler?: string; verlauf?: string }>;
 type Stopper = (key: string) => void;
 
 const DATEI = join(DATA_DIR, 'firmen.json');
@@ -152,7 +152,9 @@ async function sitzung(f: Firma, name: string, text: string, gross = false) {
   aktiveKeys.add(key);
   // Prüfer, Urteil und Endabnahme dürfen nichts ändern (Recherche: Prüfer, die selbst „reparieren“, verdecken Fehler)
   const pruefer = /(-pruefung|-urteil|endabnahme)$/.test(name);
-  try { return await runner({ key, cwd: f.projekt, text, effort: f.effort, befehle: f.befehle, gross, pruefer }); } finally { aktiveKeys.delete(key); }
+  // Projektleiter plant nur: keine Engine-Werkzeuge (deren Beschreibungen füllen sonst das Kontextfenster – gemessen: Unity ≈ 35k Tokens)
+  const ohneEngine = name === 'leiter';
+  try { return await runner({ key, cwd: f.projekt, text, effort: f.effort, befehle: f.befehle, gross, pruefer, ohneEngine }); } finally { aktiveKeys.delete(key); }
 }
 const weiter = (f: Firma) => !f.stopp && Date.now() < f.bis;
 

@@ -86,11 +86,10 @@ export function engineMcpKonfig(engine: Engine, os: Betriebssystem, p: EnginePfa
  * automatisch erlaubt – jeder Aufruf geht durch die normale Freigabe (wie Bash/Write).
  */
 export const ENGINE_WERKZEUGE: Record<Engine, string[] | null> = {
+  // Kern (≈ 10k Tokens Beschreibung statt ≈ 35k für alle 48): Szene, Objekte, Material, Skripte, Konsole, Play, Kamera, Build, Tests
   unity: [
-    'manage_scene', 'manage_gameobject', 'find_gameobjects', 'manage_components', 'manage_material', 'manage_asset',
-    'manage_prefabs', 'manage_physics', 'manage_camera', 'manage_editor', 'read_console', 'refresh_unity',
-    'manage_script', 'create_script', 'apply_text_edits', 'script_apply_edits', 'validate_script', 'delete_script',
-    'find_in_file', 'run_tests', 'get_test_job', 'manage_build', 'manage_ui', 'manage_probuilder', 'manage_tools',
+    'manage_scene', 'manage_gameobject', 'find_gameobjects', 'manage_components', 'manage_material', 'manage_camera',
+    'manage_editor', 'read_console', 'refresh_unity', 'create_script', 'script_apply_edits', 'run_tests', 'get_test_job', 'manage_build',
   ],
   roblox: [
     'execute_luau', 'script_read', 'script_grep', 'multi_edit', 'search_game_tree', 'inspect_instance',
@@ -104,15 +103,22 @@ export const ENGINE_WERKZEUGE: Record<Engine, string[] | null> = {
   unreal: null,
 };
 
+/** Alle Werkzeuge von MCP for Unity 10.3.0 (tools/list gegen den offenen Editor, 24.11.2026) */
+export const UNITY_ALLE = ['apply_text_edits', 'batch_execute', 'blender_bridge', 'create_script', 'debug_request_context', 'delete_script',
+  'execute_code', 'execute_custom_tool', 'execute_menu_item', 'find_gameobjects', 'find_in_file', 'generate_audio', 'generate_image', 'generate_model',
+  'get_sha', 'get_test_job', 'import_model', 'import_model_file', 'manage_animation', 'manage_asset', 'manage_build', 'manage_camera',
+  'manage_components', 'manage_editor', 'manage_gameobject', 'manage_graphics', 'manage_material', 'manage_packages', 'manage_physics',
+  'manage_prefabs', 'manage_probuilder', 'manage_profiler', 'manage_scene', 'manage_script', 'manage_script_capabilities',
+  'manage_scriptable_object', 'manage_shader', 'manage_texture', 'manage_tools', 'manage_ui', 'manage_vfx', 'read_console', 'refresh_unity',
+  'run_tests', 'script_apply_edits', 'set_active_instance', 'unity_docs', 'unity_reflect', 'validate_script'];
+
 /**
  * Bekannte gesperrte Werkzeuge je Engine – werden dem Modell gar nicht erst gezeigt (disallowedTools),
  * damit das lokale Modell nicht zwischen 48 Werkzeugen sucht. Unity: Liste aus MCP for Unity 10.3.0.
  */
 export const ENGINE_AUSGEBLENDET: Record<Engine, string[]> = {
-  unity: ['batch_execute', 'blender_bridge', 'debug_request_context', 'execute_code', 'execute_menu_item', 'execute_custom_tool',
-    'generate_audio', 'generate_image', 'generate_model', 'import_model', 'import_model_file', 'manage_animation', 'manage_graphics',
-    'manage_packages', 'manage_profiler', 'manage_script_capabilities', 'get_sha', 'manage_scriptable_object', 'manage_shader',
-    'manage_texture', 'manage_vfx', 'set_active_instance', 'unity_docs', 'unity_reflect'],
+  unity: UNITY_ALLE.filter((w) => !['manage_scene', 'manage_gameobject', 'find_gameobjects', 'manage_components', 'manage_material', 'manage_camera',
+    'manage_editor', 'read_console', 'refresh_unity', 'create_script', 'script_apply_edits', 'run_tests', 'get_test_job', 'manage_build'].includes(w)),
   roblox: ['generate_mesh', 'generate_material', 'insert_asset'],
   godot: [],
   unreal: [],
@@ -135,7 +141,7 @@ export function engineWerkzeugErlaubt(toolName: string): boolean | null {
  * im Projekt erlaubt).
  */
 export const ENGINE_LESEND: Record<Engine, string[]> = {
-  unity: ['read_console', 'find_gameobjects', 'find_in_file', 'validate_script', 'get_test_job'],
+  unity: ['read_console', 'find_gameobjects', 'get_test_job'],
   roblox: ['script_read', 'script_grep', 'search_game_tree', 'inspect_instance', 'get_studio_state', 'get_console_output'],
   godot: ['get_debug_output', 'get_project_info', 'get_godot_version', 'get_uid'],
   unreal: [],

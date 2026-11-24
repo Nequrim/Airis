@@ -329,7 +329,7 @@ dauerlaufVerbinden(async (o) => {
 firmaVerbinden(async (o) => {
   const stufe = teamStufe(!!o.gross, o.effort, katalogVram() >= GROSS_AB_GB);
   const model = await katalogModell('code', stufe);
-  return sessions.run({ key: o.key, cwd: o.cwd, text: o.text, model, mode: 'acceptEdits', effort: stufe, pruefer: o.pruefer, erwachsen: einstellungen().erwachsen, unbeaufsichtigt: o.befehle ? 'befehle' : true });
+  return sessions.run({ key: o.key, cwd: o.cwd, text: o.text, model, mode: 'acceptEdits', effort: stufe, pruefer: o.pruefer, ohneEngine: o.ohneEngine, erwachsen: einstellungen().erwachsen, unbeaufsichtigt: o.befehle ? 'befehle' : true });
 }, (key) => { void sessions.interrupt(key); }, () => verbundEinstellung().parallel);
 // Firmen fortsetzen, die beim letzten Beenden noch arbeiteten – kurz warten, bis Modelle/Dienste bereit sind
 setTimeout(() => { try { firmenFortsetzen(); } catch (e) { console.error('[firma] Fortsetzen:', e); } }, 20_000).unref?.();

@@ -13,9 +13,9 @@ Der Nutzer schaut live zu. Arbeite wie ein Mensch im Editor, Schritt für Schrit
 4. Logik: `create_script` (Pfad `Assets/Scripts/Name.cs`, vollständiger C#-Inhalt), Änderungen mit `script_apply_edits`. Danach `refresh_unity` und `read_console` (types: error) – Fehler sofort beheben.
 5. Skripte an Objekte hängen: `manage_gameobject` action=modify mit components_to_add ["PlayerController"].
 6. Play-Test: `manage_editor` action=play, kurz warten, `read_console`, `manage_camera` action=screenshot ansehen, dann action=stop.
-7. Tests: Gruppe „testing“ mit `manage_tools` einschalten, EditMode-Tests unter `Assets/Tests/EditMode` (mit .asmdef), `run_tests` + `get_test_job`.
+7. Tests: EditMode-Tests unter `Assets/Tests/EditMode` (mit .asmdef), `run_tests` + `get_test_job`.
 8. Build: `manage_build` (Linux64 bzw. StandaloneWindows64 / WebGL) nach `Build/`.
-Nie Cloud-Generatoren (generate_*) oder Paket-Installationen – sie sind gesperrt.
+Verfügbar sind nur die Kernwerkzeuge (manage_scene, manage_gameobject, find_gameobjects, manage_components, manage_material, manage_camera, manage_editor, read_console, refresh_unity, create_script, script_apply_edits, run_tests, get_test_job, manage_build). UI (Canvas, Text) baust du mit manage_gameobject/manage_components oder per C#-Skript.
 
 ## B) Ohne Editor (Batchmodus)
 

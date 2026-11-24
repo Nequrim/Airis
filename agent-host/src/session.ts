@@ -210,7 +210,7 @@ export class SessionManager {
 
   isRunning(key: string) { return this.running.has(key); }
 
-  async run(opts: { key: string; cwd: string; text: string; model: string; mode: PermissionMode; resume?: string; effort?: Aufwand; erwachsen?: boolean; nurAeste?: string[]; unbeaufsichtigt?: boolean | 'befehle' | 'pruefstand' | 'aufgabe'; mcp?: Record<string, ReturnType<typeof airisTools>>; pruefer?: boolean }): Promise<{ text: string; fehler?: string; verlauf?: string }> {
+  async run(opts: { key: string; cwd: string; text: string; model: string; mode: PermissionMode; resume?: string; effort?: Aufwand; erwachsen?: boolean; nurAeste?: string[]; unbeaufsichtigt?: boolean | 'befehle' | 'pruefstand' | 'aufgabe'; mcp?: Record<string, ReturnType<typeof airisTools>>; pruefer?: boolean; ohneEngine?: boolean }): Promise<{ text: string; fehler?: string; verlauf?: string }> {
     const { key } = opts;
     // echte Fenstergröße für Claude Code + Grafikspeicher fürs aktive Modell freiräumen (vor der Laufprüfung: keine await-Lücke danach)
     const ctx = await kontextVon(opts.model);
@@ -245,7 +245,7 @@ export class SessionManager {
         })],
     });
     // Spiele-Engine im Projekt: MCP-Server des offenen Editors anbinden (nicht im Prüfstand, nicht bei „Hey AIRIS“)
-    const eng = offen && !aufgabe ? await engineFuerSitzung(opts.cwd, (t) => console.log(`[sitzung ${key}] ${t}`)).catch(() => null) : null;
+    const eng = offen && !aufgabe && !opts.ohneEngine ? await engineFuerSitzung(opts.cwd, (t) => console.log(`[sitzung ${key}] ${t}`)).catch(() => null) : null;
     if (eng && 'meldung' in eng) console.log(`[sitzung ${key}] ${eng.meldung}`);
     const engine = eng && 'mcp' in eng ? eng : undefined;
     const { prompt, options } = codeOptionen({
