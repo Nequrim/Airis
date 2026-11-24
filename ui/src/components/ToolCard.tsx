@@ -44,7 +44,7 @@ function bildPfad(t: Tool): string | null {
 
 const ANZEIGE: Record<string, string> = {
   mcp__airis__vorschau_starten: '🚀 Vorschau', mcp__airis__vorschau_stoppen: '⏹ Vorschau stoppen', mcp__airis__prozesse: '📋 Prozesse',
-  mcp__airis__exe_bauen: '🔨 Exe bauen', mcp__airis__bild_erzeugen: '🖼️ Bild erzeugen', mcp__airis__modell_3d_erzeugen: '🧊 3D erzeugen (TRELLIS.2)',
+  mcp__airis__exe_bauen: '🔨 Exe bauen', mcp__airis__bild_erzeugen: '🖼️ Bild erzeugen', mcp__airis__modell_3d_erzeugen: '🧊 3D erzeugen (TRELLIS.2)', mcp__airis__druck_vorbereiten: '🖨️ Druck vorbereiten', mcp__airis__slicen: '🧵 Slicen (OrcaSlicer)', mcp__airis__cad_erzeugen: '📐 CAD (OpenSCAD)',
 };
 
 export function ToolCard({ t }: { t: Tool }) {

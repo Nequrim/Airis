@@ -24,6 +24,9 @@ import { dokumentErstellen, dokumentOrdner } from './dokumente.js';
 import { blenderAusfuehren } from './blender.js';
 import { modell3dErzeugen, trellis2Bereit } from './trellis2.js';
 import { stufeAusAufwand } from './trellis2Logik.js';
+import { druckVorbereiten, modellDatei, slicen, sliceText } from './druck3d.js';
+import { berichtText, druckWeg, materialAus } from './druck3dLogik.js';
+import { cadErzeugen } from './cad.js';
 import { dreiDHinweis, HELFER_KURZ } from './blenderHelfer.js';
 import { spielBereit } from './spieleExport.js';
 import { quelleWaehlen, zielAus, SPIEL_ZIELE } from './spieleExportLogik.js';
@@ -217,6 +220,31 @@ const ERWEITERN_WERKZEUGE = [
 ];
 const WILL_ERWEITERN = /\bagent(en)?\b|\bskill|fähigkeit|faehigkeit|merk dir,? wie|lern(e|st)? (das|dir)|spezialist/i;
 
+/** 3D-Druck: vorbereiten (reparieren, mm, Ausrichtung, Prüfung, 3MF/STL), slicen (OrcaSlicer), CAD (OpenSCAD). */
+const DRUCK_WERKZEUGE = [
+  fn('cad_erzeugen', 'Technisches Teil mit genauen Maßen (Halter, Box, Adapter, Distanzstück, Gehäuse, Ersatzteil) als OpenSCAD-CAD: das lokale Code-Modell schreibt den Code, AIRIS rendert, misst nach und korrigiert selbst. Für „druck mir …“ mit Maßen IMMER dieses Werkzeug, nicht TRELLIS. Ergebnis: STL + .scad in AIRIS/3D/CAD.', {
+    wunsch: { type: 'string', description: 'Vollständige Beschreibung mit ALLEN Maßen in mm (z. B. "Wandhalter für Rohr Ø 32 mm, Grundplatte 60 x 40 x 4 mm, zwei Schraublöcher Ø 4,5 mm")' },
+    name: { type: 'string', description: 'Kurzer Dateiname (optional)' },
+    material: { type: 'string', description: 'PLA, PETG, ABS, ASA, TPU, PA, PC oder Harz (Standard PLA)' },
+  }, ['wunsch']),
+  fn('druck_vorbereiten', 'Macht ein 3D-Modell druckfertig: schließt Löcher, entfernt lose Teile, skaliert auf die Zielgröße in mm, legt es mit möglichst wenig Überhang flach aufs Bett, prüft Wandstärke und Überhänge, höhlt Harz-Modelle optional aus und speichert 3MF + STL. Für organische Modelle (TRELLIS/Blender) und fremde STL/OBJ/GLB.', {
+    datei: { type: 'string', description: 'Pfad (~/…) oder Dateiname in AIRIS/3D; leer oder "letztes" = zuletzt erzeugtes Modell' },
+    groesse_mm: { type: 'number', description: 'Zielgröße in mm (längste Seite, oder die gewählte Achse)' },
+    achse: { type: 'string', description: 'Welche Seite groesse_mm misst', enum: ['max', 'x', 'y', 'z'] },
+    material: { type: 'string', description: 'PLA, PETG, ABS, ASA, TPU, PA, PC oder Harz' },
+    duese: { type: 'number', description: 'Düsendurchmesser in mm (Standard 0,4)' },
+    aushoehlen: { type: 'string', description: 'ja = innen hohl mit Ablauflöchern (nur sinnvoll für Harz)', enum: ['ja', 'nein'] },
+  }, []),
+  fn('slicen', 'Erzeugt mit OrcaSlicer G-Code für einen bestimmten Drucker (alle gängigen Marken: Bambu, Prusa, Creality, Voron, Anycubic, Elegoo, Qidi …) inkl. Druckzeit und Filamentmenge. Vorher druck_vorbereiten. AIRIS sendet NIE an den Drucker.', {
+    datei: { type: 'string', description: 'STL/3MF (meist *_druck.3mf aus druck_vorbereiten); leer = zuletzt vorbereitetes' },
+    drucker: { type: 'string', description: 'Druckermodell, z. B. "Prusa MK4", "Bambu Lab P1S", "Creality Ender-3 V3", "Voron 2.4 350"' },
+    qualitaet: { type: 'string', description: 'fein, standard, schnell oder stabil', enum: ['fein', 'standard', 'schnell', 'stabil'] },
+    material: { type: 'string', description: 'PLA, PETG, ABS, ASA, TPU, PA, PC' },
+    duese: { type: 'number', description: 'Düse in mm (Standard 0,4)' },
+  }, ['drucker']),
+];
+const WILL_DRUCK = /3d-?druck|druck(e|en)? (mir|das|ein|es|ihn|sie)|druckbar|drucker|ausdrucken in 3d|\bstl\b|3mf|slic|g-?code|filament|openscad|\bcad\b|harz|resin|bambu|prusa|ender|voron|anycubic|elegoo|qidi|creality/i;
+
 const UNTERAGENT = fn('unteragent', 'Startet einen Unteragenten (gleiches Modell, eigene Unterhaltung) für eine abgegrenzte Teilaufgabe, z. B. Recherche zu einem Teilthema, Dateien durchsehen, Gegenprüfen. Liefert nur dessen Zusammenfassung. Mehrere Unteragenten in derselben Runde laufen auf mehreren Grafikkarten gleichzeitig.', {
   rolle: { type: 'string', description: 'Kurzer Rollenname, z. B. "Rechercheur", "Prüfer", "Datei-Leser"' },
   aufgabe: { type: 'string', description: 'Genaue Aufgabe mit allen nötigen Infos (der Unteragent sieht den Chat nicht)' },
@@ -249,7 +277,11 @@ export function werkzeugeFuer(ctx: Pick<WerkzeugKontext, 'aufwand' | 'tiefe'>, g
   const mitErinnern = WILL_ERINNERN.test(gespraech) ? [...mitMusik, ERINNERUNG_WERKZEUG] : mitMusik;
   const mitFigur = WILL_FIGUR.test(gespraech) ? [...mitErinnern, FIGUR_WERKZEUG] : mitErinnern;
   const mitErweitern = WILL_ERWEITERN.test(gespraech) ? [...mitFigur, ...ERWEITERN_WERKZEUGE] : mitFigur;
-  const mitPruef = WILL_PRUEF.test(gespraech) ? [...mitErweitern, ...PRUEF_WERKZEUGE] : mitErweitern;
+  const mitDruck = WILL_DRUCK.test(gespraech)
+    // Druck braucht für organische Formen auch den 3D-Weg (Blender, TRELLIS.2)
+    ? [...mitErweitern, ...DRUCK_WERKZEUGE, ...CHAT_WERKZEUGE.filter((w) => !mitErweitern.includes(w) && (DREI_D.has(w.function.name) || (w.function.name === 'modell_3d_erzeugen' && trellis2Bereit())))]
+    : mitErweitern;
+  const mitPruef = WILL_PRUEF.test(gespraech) ? [...mitDruck, ...PRUEF_WERKZEUGE] : mitDruck;
   return KATALOG.chat[ctx.aufwand].unteragenten > 0 ? [...mitPruef, UNTERAGENT] : mitPruef;
 }
 
@@ -536,6 +568,41 @@ Der Nutzer sieht das Ergebnis als drehbare 3D-Ansicht. Fasse kurz zusammen (Drei
           ctx.karte?.({ id, art: 'modell3d', titel, fehler: f.slice(0, 400) });
           return { ok: false, info: 'Spielfertig fehlgeschlagen', text: `Spielfertig machen ist fehlgeschlagen: ${f}\nErkläre dem Nutzer kurz den Grund.` };
         }
+      }
+      case 'cad_erzeugen': {
+        const wunsch = String(args.wunsch ?? '').trim();
+        if (!wunsch) return { ok: false, info: 'Wunsch fehlt', text: 'Beschreibe das Teil mit allen Maßen in mm.' };
+        if (druckWeg(wunsch) === 'netz') return { ok: false, info: 'Eher organisch', text: 'Das klingt nach einer organischen Form (Figur, Tier …) – dafür modell_3d_erzeugen (oder modell_3d) und danach druck_vorbereiten nehmen. CAD nur für technische Teile mit Maßen.' };
+        const id = `cad-${randomUUID().slice(0, 8)}`;
+        ctx.karte?.({ id, art: 'modell3d', titel: wunsch.slice(0, 80), laeuft: true, anteil: 0, text: 'CAD startet …' });
+        try {
+          const e = await cadErzeugen({ wunsch, name: args.name ? String(args.name) : undefined, material: materialAus(args.material), aufwand: ctx.aufwand },
+            (t) => ctx.karte?.({ id, art: 'modell3d', titel: wunsch.slice(0, 80), laeuft: true, anteil: 0.5, text: t }));
+          ctx.karte?.({ id, art: 'datei', titel: e.stl ? e.stl.split(/[\\/]/).pop()! : 'CAD', datei: e.stl ?? e.scad });
+          return { ok: e.ok, info: e.ok ? '📐 CAD-Teil erzeugt' : 'CAD mit Mängeln', text: `${e.text}${e.bericht ? `\n${berichtText(e.bericht)}` : ''}\nNächster Schritt: druck_vorbereiten (datei = STL) und, wenn der Drucker bekannt ist, slicen.` };
+        } catch (err) {
+          const f = String((err as Error).message);
+          ctx.karte?.({ id, art: 'modell3d', titel: wunsch.slice(0, 80), fehler: f });
+          return { ok: false, info: 'CAD-Fehler', text: `CAD fehlgeschlagen: ${f}` };
+        }
+      }
+      case 'druck_vorbereiten': {
+        let datei: string;
+        try { datei = modellDatei(args.datei ? String(args.datei) : undefined); } catch (e) { return { ok: false, info: 'Kein Modell', text: String((e as Error).message) }; }
+        const material = materialAus(args.material);
+        const b = await druckVorbereiten({ datei, zielMm: Number(args.groesse_mm) || undefined, achse: args.achse, material, duese: Number(args.duese) || undefined, aushoehlen: args.aushoehlen === 'ja' });
+        const ziel = b.dateien?.['3mf'] ?? b.dateien?.stl;
+        const karte: ChatKarte | undefined = ziel ? { id: `druck-${randomUUID().slice(0, 8)}`, art: 'datei', titel: ziel.split(/[\\/]/).pop()!, datei: ziel } : undefined;
+        return { ok: b.ampel !== 'rot', info: b.ampel === 'gruen' ? '🖨️ Druckbereit' : b.ampel === 'gelb' ? '🖨️ Druckbar mit Hinweisen' : '🖨️ Nicht druckbereit', karte,
+          text: `${berichtText(b)}\nErkläre dem Nutzer kurz das Ergebnis auf Deutsch. Bei Problemen: Lösung vorschlagen (z. B. größer skalieren). Zum Slicen nach dem Drucker fragen, falls unbekannt.` };
+      }
+      case 'slicen': {
+        let datei: string;
+        try { datei = modellDatei(args.datei ? String(args.datei) : undefined, undefined, /_druck\.(3mf|stl)$|\.(stl|3mf|obj)$/i); } catch (e) { return { ok: false, info: 'Kein Modell', text: String((e as Error).message) }; }
+        if (!args.drucker) return { ok: false, info: 'Drucker fehlt', text: 'Frag den Nutzer, welchen Drucker (Marke + Modell) er hat.' };
+        const e = await slicen({ datei, drucker: String(args.drucker), qualitaet: args.qualitaet, material: args.material, duese: Number(args.duese) || undefined });
+        return { ok: true, info: '🧵 Geslict', karte: { id: `gcode-${randomUUID().slice(0, 8)}`, art: 'datei', titel: (e.gcode3mf ?? e.gcode).split(/[\\/]/).pop()!, datei: e.gcode3mf ?? e.gcode },
+          text: `${sliceText(e)}\nNenne Druckzeit und Filament; erkläre, wie die Datei auf den Drucker kommt.` };
       }
       case 'dauerlauf_starten': {
         const ordner = pfadVon(String(args.ordner ?? ''));

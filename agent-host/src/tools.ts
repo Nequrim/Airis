@@ -25,6 +25,9 @@ import { programmeText, programmAusfuehren, unityAusfuehren, godotAusfuehren, un
 import { modell3dErzeugen, trellis2Bereit, trellis2Verfuegbar } from './trellis2.js';
 import { spielBereit } from './spieleExport.js';
 import { SPIEL_ZIELE } from './spieleExportLogik.js';
+import { druckVorbereiten, modellDatei, slicen, sliceText } from './druck3d.js';
+import { berichtText, materialAus } from './druck3dLogik.js';
+import { cadErzeugen } from './cad.js';
 
 const text = (t: string, fehler = false) => ({ content: [{ type: 'text' as const, text: t }], isError: fehler });
 
@@ -236,6 +239,30 @@ export function airisTools(cwd: () => string, erlaubt?: Set<string>, basis?: Set
               kopie = `\nKopie im Projekt: ${ziel}`;
             }
             return text(`✅ ${e.text}${kopie}\nVorlagebild: ${e.bild}\n(Pfad: ${e.blender ?? e.datei})`);
+          } catch (err) { return text(String((err as Error).message), true); }
+        }),
+      tool('cad_erzeugen', 'Technisches 3D-Druck-Teil mit genauen Maßen (Halter, Box, Adapter, Gehäuse, Ersatzteil) per OpenSCAD: das lokale Code-Modell schreibt die .scad, AIRIS rendert headless (Manifold), misst Außenmaße/Volumen/Wandstärke nach und korrigiert bis zu 2 Runden mit konkreten Zahlen. Ergebnis: .scad + .stl (Standard ~/AIRIS/3D/CAD, mit ordner im Projekt). Für organische Formen stattdessen modell_3d_erzeugen + druck_vorbereiten.',
+        { wunsch: z.string().describe('Beschreibung mit ALLEN Maßen in mm'), name: z.string().optional(), material: z.string().optional().describe('PLA (Standard), PETG, ABS, ASA, TPU, PA, PC, Harz'), ordner: z.string().optional().describe('Zielordner relativ zum Projekt (optional)') },
+        async (a) => {
+          try {
+            const e = await cadErzeugen({ wunsch: a.wunsch, name: a.name, material: materialAus(a.material), ordner: a.ordner ? resolve(cwd(), a.ordner) : undefined });
+            return text(`${e.text}${e.bericht ? `\n${berichtText(e.bericht)}` : ''}`, !e.ok);
+          } catch (err) { return text(String((err as Error).message), true); }
+        }),
+      tool('druck_vorbereiten', 'Macht ein 3D-Modell (GLB/STL/OBJ/3MF) druckfertig: Löcher schließen, lose Teile weg, manifold, auf Zielgröße in mm skalieren, Lage mit wenig Überhang + flacher Boden, Wandstärke (Strahlen) und Überhänge > 45° prüfen, optional aushöhlen (Harz, Ablauflöcher). Schreibt <name>_druck.3mf + .stl und einen Bericht (JSON) nach ~/AIRIS/3D/Druck.',
+        { datei: z.string().optional().describe('Modell relativ zum Projekt; leer = neuestes in ~/AIRIS/3D'), groesse_mm: z.number().optional(), achse: z.enum(['max', 'x', 'y', 'z']).optional(), einheit: z.enum(['auto', 'mm', 'cm', 'm', 'zoll']).optional().describe('auto: GLB = Meter, sonst mm'), material: z.string().optional(), duese: z.number().optional(), aushoehlen: z.boolean().optional() },
+        async (a) => {
+          try {
+            const b = await druckVorbereiten({ datei: modellDatei(a.datei, cwd()), zielMm: a.groesse_mm, achse: a.achse, einheit: a.einheit, material: materialAus(a.material), duese: a.duese, aushoehlen: a.aushoehlen });
+            return text(berichtText(b), b.ampel === 'rot');
+          } catch (err) { return text(String((err as Error).message), true); }
+        }),
+      tool('slicen', 'Slict eine STL/3MF mit OrcaSlicer 2.5.1 (wird bei Bedarf installiert) für einen Drucker aus den mitgelieferten Profilen (Bambu, Prusa, Creality, Voron, Anycubic, Elegoo, Qidi …) → G-Code + .gcode.3mf, Druckzeit und Filament. Sendet NIE an einen Drucker.',
+        { datei: z.string().optional().describe('STL/3MF relativ zum Projekt; leer = zuletzt vorbereitet'), drucker: z.string().describe('z. B. "Prusa MK4", "Bambu Lab P1S 0.4 nozzle"'), hersteller: z.string().optional().describe('Profil-Hersteller wie BBL, Prusa, Creality (sonst geraten)'), qualitaet: z.string().optional(), prozess: z.string().optional().describe('genauer Prozess-Profilname (optional)'), filament: z.string().optional().describe('genauer Filament-Profilname (optional)'), material: z.string().optional(), duese: z.number().optional() },
+        async (a) => {
+          try {
+            const e = await slicen({ ...a, datei: modellDatei(a.datei, cwd(), /\.(stl|3mf|obj)$/i) });
+            return text(sliceText(e));
           } catch (err) { return text(String((err as Error).message), true); }
         }),
       tool('airis_pc', 'Arbeitet auf AIRIS\' EIGENEM PC (Windows Sandbox = Wegwerf-PC, oder Hyper-V-VM „AIRIS-PC“) statt auf dem PC des Nutzers. Dort ist alles erlaubt: installieren, ausprobieren, löschen. Aktionen: befehl (PowerShell-Code im Gast, Ausgabe zurück), bildschirm (PNG, danach mit Read ansehen), hallo (läuft er?). Nimm ihn für riskante oder unbekannte Experimente und wenn der Nutzer „auf deinem PC“ sagt.',

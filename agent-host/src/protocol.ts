@@ -276,6 +276,12 @@ export type ClientMsg =
   | { type: 'netz3dGegenstelleEntfernen'; id: string }
   | { type: 'netz3dPruefen' }
   | { type: 'hfTokenSetzen'; token: string }
+  // 3D-Druck (0.22): vorbereiten, Profile, slicen – AIRIS sendet nie an einen Drucker
+  | { type: 'druckStand' }
+  | { type: 'druckEinrichten'; teil: 'dienst' | 'slicer' }
+  | { type: 'druckVorbereiten'; datei: string; zielMm?: number; achse?: 'max' | 'x' | 'y' | 'z'; material?: import('./druck3dLogik.js').Material; duese?: number; aushoehlen?: boolean }
+  | { type: 'druckProfile'; hersteller?: string }
+  | { type: 'druckSlicen'; datei: string; drucker: string; hersteller?: string; prozess?: string; filament?: string; material?: string; duese?: number }
   | { type: 'trainingInstallieren' }
   | { type: 'figurTrainieren'; id: string; figur: string }
   | { type: 'trainingAbbrechen' }
@@ -370,6 +376,8 @@ export type ServerMsg =
   | { type: 'netz3d'; stand: Netz3dStand }
   | { type: 'netz3dKoppelAntwort'; fehler?: string; name?: string }
   | { type: 'hfTokenAntwort'; fehler?: string }
+  | { type: 'druckStand'; stand: import('./druck3dLogik.js').DruckStand }
+  | { type: 'druckProfile'; profile: import('./druck3dLogik.js').DruckProfile }
   | { type: 'dauerlaeufe'; liste: Dauerlauf[] }
   | { type: 'firmen'; liste: Firma[] }
   | { type: 'pruefstaende'; liste: Pruefstand[]; klon: boolean }
