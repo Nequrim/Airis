@@ -4,6 +4,7 @@ import { useUi } from '../lib/ui';
 import { socket } from '../lib/socket';
 import { MODELLE_18 } from '../../../agent-host/src/modelle18';
 import { IDownload, IHaken } from '../ui/icons';
+import { Fortschritt } from '../ui/Fortschritt';
 
 const gb = (b: number) => `${(b / 1e9).toFixed(1)} GB`;
 
@@ -65,7 +66,7 @@ export function ErwachsenBereich() {
                   <div>{m.name} <span className="klein">· {k === 'klein' ? 'Aufwand Niedrig' : k === 'mittel' ? 'Aufwand Mittel' : 'Aufwand Hoch/Max'} · ~{m.gb} GB</span></div>
                   {pull?.laeuft && <>
                     <div className="klein">{pull.text}{pull.gesamt ? ` – ${gb(pull.geladen)} / ${gb(pull.gesamt)}` : ''}</div>
-                    <div className="h-1 bg-line rounded overflow-hidden mt-1"><div className="h-full bg-err anim-streifen transition-[width] duration-500" style={{ width: pull.gesamt ? `${(pull.geladen / pull.gesamt) * 100}%` : '3%' }} /></div>
+                    <Fortschritt className="mt-1 !h-1" farbe="fehler" anteil={pull.gesamt ? pull.geladen / pull.gesamt : undefined} />
                   </>}
                   {pull?.fehler && <div className="text-err text-xs">⚠ {pull.fehler}</div>}
                 </div>
@@ -120,7 +121,7 @@ function PaketZeile({ titel, da, paket }: { titel: string; da: boolean; paket: '
         <div>{titel}</div>
         {laeuft && <>
           <div className="klein">{inst!.datei} – {gb(inst!.geladen)}{inst!.gesamt ? ` / ${gb(inst!.gesamt)}` : ''}</div>
-          <div className="h-1 bg-line rounded overflow-hidden mt-1"><div className="h-full bg-err anim-streifen transition-[width] duration-500" style={{ width: inst!.gesamt ? `${(inst!.geladen / inst!.gesamt) * 100}%` : '3%' }} /></div>
+          <Fortschritt className="mt-1 !h-1" farbe="fehler" anteil={inst!.gesamt ? inst!.geladen / inst!.gesamt : undefined} />
         </>}
         {!inst?.laeuft && inst?.fehler && st?.paket === undefined && <div className="text-err text-xs">⚠ {inst.fehler}</div>}
       </div>

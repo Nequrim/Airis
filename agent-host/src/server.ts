@@ -1,5 +1,4 @@
 // HTTP (liefert die gebaute UI aus) + WebSocket (Agent-Protokoll) auf 127.0.0.1.
-import { spielBereit } from './spieleExport.js';
 import { gueltigeStufe } from './kontextLogik.js';
 import { erinnerungenStarten } from './erinnerungen.js';
 import { medienStand, medienSteuern } from './medien.js';
@@ -82,6 +81,7 @@ import { variantenEvents, variantenStand, varianten3dStarten, varianten3dWahl, v
 import { zumLetztenPunkt } from './sicherung.js';
 import { netz3dEvents, netz3dStand, netz3dSetzen, netz3dPinOeffnen, geraetEntfernen as netz3dGeraetEntfernen, netz3dKoppeln, gegenstelleEntfernen, netz3dPruefen, netz3dAutostart, netz3dStoppen, netz3dAbbrechen, fuehre3dAus } from './netz3d.js';
 import { fernEvents, fernStand, fernSetzen, fernKopplung, fernTrennen, fernAntwort, fernGeraet, fernAnfragenOffen, fernAutostart, fernStoppen, fernExtrasPruefen, fernInstallieren } from './fern.js';
+import { spielBereit } from './spieleExport.js';
 
 const PORT = Number(process.env.AIRIS_PORT ?? 4317);
 /** Dauerhafter Schlüssel (überlebt Neustarts → OBS-Link bleibt gültig). */

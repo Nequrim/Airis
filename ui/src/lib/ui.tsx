@@ -1,5 +1,5 @@
 // Kleine gemeinsame Bausteine: Toast-Meldungen und Bestätigungsdialoge (Promise-basiert).
-import { createContext, useCallback, useContext, useRef, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 
 type Knopf = { text: string; wert: unknown; art?: 'primary' | 'gefahr' };
 interface DialogDaten { titel: string; inhalt: ReactNode; knoepfe: Knopf[]; res: (v: unknown) => void }
@@ -20,18 +20,27 @@ export function UiProvider({ children }: { children: ReactNode }) {
   }, []);
   const dialog = useCallback(<T,>(titel: string, inhalt: ReactNode, knoepfe: Knopf[]) =>
     new Promise<T>((res) => setD({ titel, inhalt, knoepfe, res: res as (v: unknown) => void })), []);
+  // Esc schließt den Dialog (wie ein Klick daneben)
+  useEffect(() => {
+    if (!d) return;
+    const taste = (e: KeyboardEvent) => { if (e.key === 'Escape') { d.res(undefined); setD(null); } };
+    window.addEventListener('keydown', taste);
+    return () => window.removeEventListener('keydown', taste);
+  }, [d]);
 
   return (
     <Ctx.Provider value={{ toast, dialog }}>
       {children}
       {t && (
-        <div className={`fixed bottom-12 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-xl text-sm fell bg-panel border ${t.fehler ? 'border-err text-err' : 'border-accent/50'}`}>
-          {t.text}
+        <div className="fixed bottom-12 inset-x-0 z-50 flex justify-center pointer-events-none" role="status" aria-live="polite">
+          <div key={t.text} className={`toast-rein pointer-events-auto px-4 py-2 rounded-xl text-sm bg-panel border shadow-lg shadow-black/30 ${t.fehler ? 'border-err/70 text-err' : 'border-line'}`}>
+            {t.text}
+          </div>
         </div>
       )}
       {d && (
-        <div className="fixed inset-0 z-50 bg-black/50 grid place-items-center p-4" onClick={() => { d.res(undefined); setD(null); }}>
-          <div className="bg-panel border border-line rounded-2xl p-5 max-w-lg w-full fell" onClick={(e) => e.stopPropagation()}>
+        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-[2px] grid place-items-center p-4 hintergrund-rein" onClick={() => { d.res(undefined); setD(null); }}>
+          <div role="dialog" aria-modal="true" aria-label={d.titel} className="dialog-rein bg-panel border border-line rounded-2xl p-5 max-w-lg w-full shadow-2xl shadow-black/40" onClick={(e) => e.stopPropagation()}>
             <h2 className="text-lg font-semibold mb-3">{d.titel}</h2>
             <div className="text-sm space-y-2 mb-4">{d.inhalt}</div>
             <div className="flex justify-end gap-2">

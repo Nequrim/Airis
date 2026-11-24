@@ -97,13 +97,13 @@ function Huelle() {
       <div className="flex-1 flex min-h-0">
         {app.seitenleiste && <Seitenleiste onSuche={() => setSuche(true)} />}
         <main className="flex-1 min-w-0 relative">
-          <div className={`absolute inset-0 ${sichtbar('chat') ? '' : 'hidden'}`}><ChatTab /></div>
-          <div className={`absolute inset-0 ${sichtbar('code') ? '' : 'hidden'}`}><CodeTab /></div>
-          <div className={`absolute inset-0 ${sichtbar('bilder') ? '' : 'hidden'}`}><BilderTab /></div>
-          <div className={`absolute inset-0 ${bereich === 'kid' ? '' : 'hidden'}`}><KidTab sichtbar={bereich === 'kid'} /></div>
-          <div className={`absolute inset-0 ${bereich === 'vorschau' ? '' : 'hidden'}`}><VorschauTab sichtbar={bereich === 'vorschau'} /></div>
-          <div className={`absolute inset-0 ${bereich === 'einstellungen' ? '' : 'hidden'}`}><EinstellungenTab /></div>
-          {bereich === 'artefakte' && <div className="absolute inset-0"><Artefakte /></div>}
+          <div className={`absolute inset-0 ${sichtbar('chat') ? 'tab-rein' : 'hidden'}`}><ChatTab /></div>
+          <div className={`absolute inset-0 ${sichtbar('code') ? 'tab-rein' : 'hidden'}`}><CodeTab /></div>
+          <div className={`absolute inset-0 ${sichtbar('bilder') ? 'tab-rein' : 'hidden'}`}><BilderTab /></div>
+          <div className={`absolute inset-0 ${bereich === 'kid' ? 'tab-rein' : 'hidden'}`}><KidTab sichtbar={bereich === 'kid'} /></div>
+          <div className={`absolute inset-0 ${bereich === 'vorschau' ? 'tab-rein' : 'hidden'}`}><VorschauTab sichtbar={bereich === 'vorschau'} /></div>
+          <div className={`absolute inset-0 ${bereich === 'einstellungen' ? 'tab-rein' : 'hidden'}`}><EinstellungenTab /></div>
+          {bereich === 'artefakte' && <div className="absolute inset-0 tab-rein"><Artefakte /></div>}
         </main>
       </div>
       <Einrichtung />

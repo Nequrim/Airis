@@ -5,13 +5,14 @@ import { socket } from '../lib/socket';
 import { useSprachBestaetigung } from '../lib/sprachsteuerung';
 import { dateiUrl } from '../shell/app';
 import { Modell3D } from '../ui/Modell3D';
+import { Fortschritt, Lader } from '../ui/Fortschritt';
 
 function VideoKarte({ k }: { k: Extract<ChatKarte, { art: 'video' }> }) {
   return (
     <div className="rounded-2xl border border-line overflow-hidden bg-panel max-w-xl">
       {k.datei ? <video src={dateiUrl(k.datei)} controls className="w-full max-h-96 bg-black" />
         : k.fehler ? <div className="p-3 text-sm text-warn">⚠ {k.fehler}</div>
-        : <div className="aspect-video bg-bg anim-streifen flex items-center justify-center text-sm text-accent"><span className="w-2 h-2 rounded-full bg-accent animate-pulse mr-2" />Video entsteht …</div>}
+        : <div className="aspect-video bg-bg flex flex-col items-center justify-center gap-3 text-sm text-muted"><Lader text="Video entsteht …" /><Fortschritt className="max-w-48" /></div>}
       <div className="px-3 py-2 flex items-center gap-2 text-xs text-muted">
         <span className="truncate flex-1">🎬 {k.titel}</span>
         {k.datei && <button className="chip" onClick={() => socket.send({ type: 'imOrdnerZeigen', pfad: k.datei! })}>Im Ordner zeigen</button>}
@@ -118,7 +119,7 @@ function Modell3DKarte({ k }: { k: Extract<ChatKarte, { art: 'modell3d' }> }) {
           <button className="chip" onClick={() => socket.send({ type: 'imOrdnerZeigen', pfad: k.datei! })}>Im Ordner zeigen</button>
         </>}
       </div>
-      {k.laeuft && <div className="h-1 bg-bg"><div className="h-full bg-accent anim-streifen transition-[width] duration-500" style={{ width: `${Math.max(3, (k.anteil ?? 0) * 100)}%` }} /></div>}
+      {k.laeuft && <Fortschritt className="!h-1 !rounded-none" anteil={k.anteil} />}
       {k.datei && <Modell3D url={dateiUrl(k.datei)} endung="glb" hoehe={320} />}
     </div>
   );

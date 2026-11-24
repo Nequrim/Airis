@@ -3,13 +3,14 @@
 import type { ReactNode } from 'react';
 
 /** Fortschrittsbalken. Ohne `anteil` (oder < 0): unbestimmter, ruhig gleitender Balken. */
-export function Fortschritt({ anteil, className = '', titel }: { anteil?: number; className?: string; titel?: string }) {
+export function Fortschritt({ anteil, className = '', titel, farbe = 'akzent' }: { anteil?: number; className?: string; titel?: string; farbe?: 'akzent' | 'fehler' }) {
   const bekannt = anteil !== undefined && anteil >= 0;
   const prozent = bekannt ? Math.min(100, Math.max(2, anteil * 100)) : 0;
   return (
     <div className={`fortschritt ${className}`} role="progressbar" aria-label={titel} aria-valuemin={0} aria-valuemax={100}
       aria-valuenow={bekannt ? Math.round(prozent) : undefined} title={titel}>
-      {bekannt ? <div className="fortschritt-wert" style={{ width: `${prozent}%` }} /> : <div className="fortschritt-gleiten" />}
+      {bekannt ? <div className="fortschritt-wert" style={{ width: `${prozent}%`, ...(farbe === 'fehler' ? { background: 'var(--color-err)' } : {}) }} />
+        : <div className="fortschritt-gleiten" style={farbe === 'fehler' ? { background: 'linear-gradient(90deg, transparent, var(--color-err), transparent)' } : undefined} />}
     </div>
   );
 }

@@ -2,6 +2,7 @@
 import { useEffect, useState } from 'react';
 import type { BildStatus } from '../../../agent-host/src/protocol';
 import { socket } from '../lib/socket';
+import { Fortschritt } from '../ui/Fortschritt';
 
 const mb = (b: number) => `${(b / 1e6).toFixed(0)} MB`;
 
@@ -32,7 +33,7 @@ export function BildKiBereich() {
           {inst.laeuft ? (
             <div className="space-y-1">
               <div>⬇️ {inst.datei} – {mb(inst.geladen)}{inst.gesamt ? ` / ${mb(inst.gesamt)}` : ''}</div>
-              <div className="h-1.5 bg-bg rounded"><div className="h-full bg-accent rounded anim-streifen transition-[width] duration-500" style={{ width: inst.gesamt ? `${(inst.geladen / inst.gesamt) * 100}%` : '3%' }} /></div>
+              <Fortschritt anteil={inst.gesamt ? inst.geladen / inst.gesamt : undefined} />
               <button className="btn-gefahr !py-0.5" onClick={() => socket.send({ type: 'bildAbbrechen' })}>Abbrechen</button>
             </div>
           ) : <button className="btn-primary" onClick={() => socket.send({ type: 'bildInstallieren' })}>⬇️ Bild-KI installieren (~{s.groesseGB} GB)</button>}

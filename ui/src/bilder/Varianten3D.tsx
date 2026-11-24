@@ -5,6 +5,7 @@ import type { VariantenStand } from '../../../agent-host/src/protocol';
 import { socket } from '../lib/socket';
 import { dateiUrl } from '../shell/app';
 import { IStopp } from '../ui/icons';
+import { Fortschritt } from '../ui/Fortschritt';
 
 const PHASE: Record<VariantenStand['phase'], string> = {
   bilder: '🎨 Eingangsbilder', '3d': '🧊 3D auf allen Grafikkarten', vorschau: '📷 Vorschau', jury: '⚖️ Jury bewertet', auswahl: '👉 Deine Wahl', fertig: '✅ Fertig', fehler: '⚠️ Fehler',
@@ -27,7 +28,7 @@ export function Varianten3D({ zeige }: { zeige: (datei: string) => void }) {
         <span className="text-muted truncate flex-1">„{st.wunsch}“ · Runde {st.runden.length || 1} · {st.text}</span>
         {st.laeuft && <button className="btn-gefahr !py-0.5" onClick={() => socket.send({ type: 'varianten3dAbbrechen' })}><IStopp groesse={13} />Stopp</button>}
       </div>
-      {st.laeuft && <div className="h-1.5 bg-bg rounded overflow-hidden"><div className="h-full w-1/3 bg-accent anim-streifen" /></div>}
+      {st.laeuft && <Fortschritt titel="Varianten" />}
       {st.karten && st.laeuft && st.phase === '3d' && <div className="klein">Karten: {Object.entries(st.karten).map(([v, k]) => `${v} → GPU ${k}`).join(' · ')}</div>}
       {st.fehler && <div className="text-err text-sm">⚠ {st.fehler}</div>}
       {runde && (

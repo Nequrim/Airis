@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import type { BasisId, DatenUebersicht, FeintuningQuellen, FeintuningStand } from '../../../agent-host/src/protocol';
 import { BASIS_MODELLE, adapterName, ausExportDateiname, dauerMinuten } from '../../../agent-host/src/feintuningLogik';
 import { socket } from '../lib/socket';
+import { Fortschritt } from '../ui/Fortschritt';
 
 const dateiName = (p?: string) => p?.split(/[\\/]/).pop() ?? '';
 const PHASEN: Record<string, string> = {
@@ -174,7 +175,7 @@ export function FeintuningBereich() {
           </div>
           {stand.text && <div className="klein truncate" title={stand.text}>{stand.text}</div>}
           {laeuft && stand.schritte > 0 && (
-            <div className="h-1.5 bg-line rounded overflow-hidden"><div className="h-full bg-accent anim-streifen transition-[width] duration-500" style={{ width: `${Math.max(2, (stand.schritt / stand.schritte) * 100)}%` }} /></div>
+            <Fortschritt anteil={stand.schritte ? stand.schritt / stand.schritte : undefined} />
           )}
           {stand.fehler && <div className="text-err text-xs">⚠ {stand.fehler}</div>}
         </div>

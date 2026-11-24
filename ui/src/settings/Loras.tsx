@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { useApp } from '../shell/app';
 import { socket } from '../lib/socket';
 import { IDownload, IMuell, IPlus } from '../ui/icons';
+import { Fortschritt } from '../ui/Fortschritt';
 
 const mb = (b?: number) => (b ? `${(b / 1e6).toFixed(0)} MB` : '');
 
@@ -47,7 +48,7 @@ export function LorasBereich() {
               <div className="truncate">{l.name} <span className="klein">· {l.ziel === 'bild' ? 'Bilder' : 'Videos'}{l.erwachsen ? ' · 18+' : ''}{l.groesse ? ` · ${mb(l.groesse)}` : ''}</span></div>
               {l.laedt && <>
                 <div className="klein flex items-center gap-1"><IDownload groesse={12} />{mb(l.geladen)}{l.gesamt ? ` / ${mb(l.gesamt)}` : ''}</div>
-                <div className="h-1 bg-line rounded overflow-hidden mt-1"><div className="h-full bg-accent anim-streifen transition-[width] duration-500" style={{ width: l.gesamt ? `${((l.geladen ?? 0) / l.gesamt) * 100}%` : '3%' }} /></div>
+                <Fortschritt className="mt-1 !h-1" anteil={l.gesamt ? (l.geladen ?? 0) / l.gesamt : undefined} />
               </>}
               {l.fehler && !l.laedt && <div className="text-err text-xs truncate">⚠ {l.fehler}</div>}
               <div className="klein truncate" title={l.quelle}>{l.quelle.replace('https://huggingface.co/', '')}</div>

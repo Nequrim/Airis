@@ -10,6 +10,7 @@ import { EntstehendesBild } from './EntstehendesBild';
 import { TeamLeiste } from './TeamLeiste';
 import { DreiD } from './DreiD';
 import { IBild, IVideo, IWuerfel, IChat, ICode, IDownload, IMuell, INochmal, IOrdner, IPfeilHoch, IPfeilLinks, IPfeilRechts, IStift, IX } from '../ui/icons';
+import { Fortschritt } from '../ui/Fortschritt';
 
 const FORMATE = [
   { id: '1:1', b: 1024, h: 1024 }, { id: '4:3', b: 1152, h: 896 }, { id: '3:4', b: 896, h: 1152 },
@@ -146,7 +147,7 @@ export function BilderTab() {
             {inst.laeuft && st.paket === 'video' ? (
               <div className="karte text-left space-y-2">
                 <div className="text-sm">Lade {inst.datei} – {mb(inst.geladen)}{inst.gesamt ? ` / ${mb(inst.gesamt)}` : ''}</div>
-                <div className="h-1.5 bg-bg rounded overflow-hidden"><div className="h-full bg-accent anim-streifen transition-[width] duration-500" style={{ width: inst.gesamt ? `${(inst.geladen / inst.gesamt) * 100}%` : '3%' }} /></div>
+                <Fortschritt anteil={inst.gesamt ? inst.geladen / inst.gesamt : undefined} />
                 <button className="btn-gefahr !py-0.5" onClick={() => socket.send({ type: 'bildAbbrechen' })}>Abbrechen</button>
               </div>
             ) : <button className="btn-primary !px-5 !py-2" disabled={inst.laeuft} onClick={() => socket.send({ type: 'paketInstallieren', paket: 'video' })}><IDownload />Video-KI installieren</button>}
@@ -161,7 +162,7 @@ export function BilderTab() {
             {inst.laeuft ? (
               <div className="karte text-left space-y-2">
                 <div className="text-sm">Lade {inst.datei} – {mb(inst.geladen)}{inst.gesamt ? ` / ${mb(inst.gesamt)}` : ''}</div>
-                <div className="h-1.5 bg-bg rounded overflow-hidden"><div className="h-full bg-accent anim-streifen transition-[width] duration-500" style={{ width: inst.gesamt ? `${(inst.geladen / inst.gesamt) * 100}%` : '3%' }} /></div>
+                <Fortschritt anteil={inst.gesamt ? inst.geladen / inst.gesamt : undefined} />
                 <button className="btn-gefahr !py-0.5" onClick={() => socket.send({ type: 'bildAbbrechen' })}>Abbrechen</button>
               </div>
             ) : app.erwachsen

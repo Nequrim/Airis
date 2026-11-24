@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { socket } from '../lib/socket';
 import type { ClientMsg, EinrichtungPunkt, EinrichtungStand, ServerMsg } from '../../../agent-host/src/protocol';
 import { IDownload, IHaken } from '../ui/icons';
+import { Fortschritt } from '../ui/Fortschritt';
 
 export function useEinrichtung() {
   const [stand, setStand] = useState<EinrichtungStand | null>(null);
@@ -54,7 +55,7 @@ export function DownloadZeile({ p, auswahl, onAuswahl }: { p: EinrichtungPunkt; 
       </div>
       {p.status === 'laeuft' && (
         <div className="mt-2">
-          <div className="h-1.5 bg-bg rounded overflow-hidden"><div className="h-full bg-accent transition-[width] duration-500 anim-streifen" style={{ width: `${Math.max(3, fortschritt)}%` }} /></div>
+          <Fortschritt anteil={fortschritt / 100} />
           <div className="klein mt-1 truncate">{p.gesamt ? `${gb(p.geladen ?? 0)} / ${gb(p.gesamt)}` : ''}{p.text ? `${p.gesamt ? ' · ' : ''}${p.text}` : ''}</div>
         </div>
       )}

@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { kidApi, type Zustand } from './api';
 import { useUi } from '../lib/ui';
+import { Fortschritt } from '../ui/Fortschritt';
 
 interface KatalogModell { name: string; titel: string; groesse: string; info: string; ab18: boolean; installiert: boolean; sehen?: boolean }
 interface ModelleAntwort { ollama: string | null; katalog: KatalogModell[]; installiert: { name: string; groesse_bytes: number; ab18: boolean; sehen?: boolean }[]; ab18_versteckt: boolean }
@@ -98,7 +99,7 @@ export function KidModelle({ z, aktualisieren }: { z: Zustand | null; aktualisie
                   <div className="klein mt-1">{k.groesse} · {k.info}</div>
                   {dl && (
                     <div className="mt-2">
-                      <div className="h-1.5 bg-panel rounded-full overflow-hidden"><div className="h-full bg-accent anim-streifen transition-[width] duration-500" style={{ width: dl.gesamt ? `${Math.round((dl.erledigt / dl.gesamt) * 100)}%` : '3%' }} /></div>
+                      <Fortschritt anteil={dl.gesamt ? dl.erledigt / dl.gesamt : undefined} />
                       <div className="klein mt-1">{dl.status === 'fehler' ? `⚠️ ${dl.text}` : `${dl.text}${dl.gesamt ? ` – ${gb(dl.erledigt)} / ${gb(dl.gesamt)}` : ''}`}
                         {dl.status === 'läuft' && <button className="underline ml-2" onClick={() => kidApi('/api/modell/abbrechen', { name: k.name })}>abbrechen</button>}</div>
                     </div>
