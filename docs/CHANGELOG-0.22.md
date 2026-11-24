@@ -125,6 +125,33 @@ AIRIS baut Spielwelten jetzt **im offenen Editor** – sichtbar, wie ein Mensch 
   - Offen: Reiter „3D-Modell“ (Szene als GLB in den 3D-Viewer).
 - **Unity auf dem Pop-PC:** Unity Hub 4.0.1 aus dem offiziellen apt-Repo (Schlüssel `A08C A7CD 4D00 6A41 28EC 2850 BE3E 6EA5 34E8 243F`), Login und Personal-Lizenz durch den Nutzer, Editor 6000.6.10f1 + Linux- und WebGL-Modul über den Hub.
 
+## Mehrere Agenten gleichzeitig: Instanzen nach Bedarf, keine Karte verschwendet (24.11.2026)
+Bisher lief EIN llama-server auf allen 6 Karten. Bei `-sm layer` rechnet immer nur eine Karte, die anderen warten. Zwei Agenten teilten sich so dieselbe Rechenzeit.
+- **AIRIS-LLM, Instanzen nach Bedarf** (`llm/replikLogik.ts`, `llm/prozesse.ts → sicherstellenAuto`; Einstellungen `instanzenAuto`, `maxInstanzen`, `leerlaufS`, `instanzKontext`):
+  - Jede Instanz bekommt nur so viele **freie** Karten, wie sie braucht, und einen Platz (`-np 1`). Frei heißt: nicht von uns belegt, < 600 MiB Speicher, < 20 % Last.
+  - Eine weitere Instanz startet nur, wenn alle Plätze belegt sind (Anfragen, die auf eine ladende Instanz warten, zählen mit) und freie Karten reichen.
+  - Zusatz-Instanzen werden nach 5 min ohne Anfrage beendet, ihre Karten sind wieder frei für 3D, Bilder und BauBot.
+  - Entscheidung und Start laufen unter einer Sperre, damit zwei gleichzeitige Anfragen nie dieselben Karten wählen. Gibt es keine freien Karten, wird wie bisher auf allen Karten geladen.
+  - **Instanz-Treue:** Dieselbe Claude-Sitzung (`metadata.user_id`) kommt auf ihre Instanz zurück; zusammen mit `--cache-reuse 256` liegt ihr Prompt-Anfang im Cache.
+  - Vulkan-Index über die PCI-Reihenfolge, zugeordnet zu `karten` aus den Einstellungen.
+  - **Pop-PC:** Qwen3-Coder-30B mit 64k Kontext braucht 21,9 GB → Instanz 0 auf den Karten 3,4,5, Instanz 1 auf 1,2,6 (gemessen: bereit nach 61 s).
+- **Zeitlimits:**
+  - AIRIS-LLM spricht llama-server über `node:http` an, weil `fetch` nach 300 s ohne Kopfzeilen abbrach.
+  - Der Anthropic-Strom sendet die Kopfzeilen sofort und alle 15 s ein `ping`-Ereignis, weil Claude Code (Bun) nach 300 s ohne Byte „Request timed out“ meldete. Zwei parallele Aufträge mit ≈ 30k Tokens kamen vorher nie durch.
+- **Modell-Wächter:** prüft nur noch frisch geladene Modelle. Seine Probe stellte sich hinter die Arbeit eines anderen Agenten, lief ins Zeitlimit und entlud das Modell mitten in der Arbeit.
+- **Unity-Agenten schneller:**
+  - Engine-Sitzungen bekommen nur passende Skills (`ENGINE_SKILLS`, Unity: unity/spiele/tests/planen). Vorher lud der Artist zweimal „blender“.
+  - Dazu nur wenige AIRIS-Werkzeuge (`engineAirisWerkzeuge`) und nur 14 Unity-Kernwerkzeuge (≈ 10k statt ≈ 35k Tokens Beschreibung; der Projektleiter lief vorher im 64k-Kontext über).
+  - Der Projektleiter plant ganz ohne Engine-Werkzeuge.
+- **Direkte Brücke zum Editor** (`unityBruecke.ts`, Port 6400, Rahmen: 8 Byte Länge Big-Endian + JSON):
+  - Nach Änderungen unter `Assets/` löst AIRIS selbst `refresh_unity` aus, entprellt auf höchstens 1× je 3 s. Vorher sah man per Shell angelegte Ordner erst nach einem Klick ins Fenster.
+  - Nach `manage_gameobject create/modify` fährt AIRIS die Szenenkamera zum Objekt.
+- **Unity-Paket:**
+  - `AirisMcpStdio.cs` stellt „MCP for Unity“ 10 von HTTP auf stdio um, sonst öffnet der Editor Port 6400 nicht.
+  - `uv` liegt unter `/usr/local/bin` (Verweis auf AIRIS' eigenes `uv`).
+- **Live-Ansicht:** zeigt je Schritt die Rolle, zum Beispiel „artist: stellt Licht ein“, farbig, dazu oben, wer gerade arbeitet.
+- **Erster Unity-Test („Insel-Sammler“, vorher):** Plan nach 12 min (12 Pakete, 6 Rollen). Nach 55 min Arbeit lagen nur Ordner im Projekt; der Artist meldete „Licht und Himmel“ fertig, ohne im Editor etwas zu ändern. Ein Agent-Schritt kostete ≈ 1 min, weil das Einlesen von ≈ 30k Tokens Prompt bei ≈ 120 Tokens/s der Engpass war.
+
 ## Spielfertig: KI-3D-Modelle für Roblox, Godot, Unity, Unreal und Web
 
 KI-Modelle von TRELLIS.2/trellis.cpp sind texturierte GLBs mit 150 000–500 000 Dreiecken und ohne echten Maßstab.
