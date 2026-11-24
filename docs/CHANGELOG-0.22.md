@@ -46,13 +46,20 @@ Der Pop-PC hat jetzt:
 
 | Modell | Weg | Prompt t/s | Antwort t/s | Laden | Ergebnis |
 |---|---|---|---|---|---|
-| Qwen3-Coder 30B-A3B (`lc-qwen3-coder-30b`) | Ollama, 6 Karten | 48,8 | **17,8** | 274 s | bleibt Code-Modell |
+| Qwen3-Coder 30B-A3B (`lc-qwen3-coder-30b`) | Ollama 0.x, 6 Karten | 48,8 (lang ≈ 92) | 17,8 | 274 s | – |
+| Qwen3-Coder 30B-A3B | **AIRIS-LLM (llama.cpp b12668), 6 Karten** | 50,8 (lang **116,7** bei 16k Tokens) | **20,9** | **191 s** | **seit 24.11. auf dem Pop-PC statt Ollama** |
 | Inkling 2 Mini 26,4B (IQ4_NL, Apache 2.0) | llama.cpp b12668, 5 Karten | 8,5 | 3,6 | ≈ 12 min | **nicht eingesetzt** |
 
 - **Inkling 2 Mini:** llama.cpp unterstützt Inkling 2 Mini erst ab b12600 (Architektur `inkling2_loop`); auf dem Pop-PC liegt b12668 unter `/opt/llama.cpp/b12668`, `current` zeigt weiter auf b12590.
   - Die mittleren Schichten laufen dreimal. Dadurch laufen genau die Karten mit diesen Schichten über (8 GB voll, 1–9 GB im Arbeitsspeicher), auch mit `-ts 1,1,1,1,1`, 8k Kontext und KV-Cache in q8.
   - Über die x1-Riser (2,5 GT/s) ist das sehr langsam, auch das Laden.
   - Auf dem Windows-PC oder mit Karten mit mehr Speicher wäre es ein Kandidat: SWE-bench Verified 79 %.
+- **Pop-PC läuft jetzt mit AIRIS-LLM statt Ollama:**
+  - `ollama.service` ist gestoppt und abgeschaltet, als Rückfall aber installiert. `airis-llm.service` ist aktiv, `/opt/llama.cpp/current` zeigt auf b12668, b12590 bleibt als Rückfall.
+  - Geprüft wurden: Chat mit Werkzeug-Aufruf (`/api/chat`), Code-Agent-Werkzeug-Aufruf (`/v1/messages`, `tool_use`), Embeddings (qwen3-embedding, 1024 Dim.) und Entladen (VRAM 4,6 GB → 7 MB je Karte, für 3D). BauBot läuft.
+  - Zurück zu Ollama: `systemctl disable --now airis-llm && systemctl enable --now ollama`.
+- **Zeitlimits:** Die Firma-Probe in der Nacht scheiterte nicht am Kriechgang, sondern an zu kurzen Zeitlimits. Der erste Prompt (15,5k Tokens) braucht bei 14 Tokens/s ≈ 18 min, Claude Code brach nach 5–6 min ab und begann von vorn. Neu: `LOKALE_ZEITLIMITS` (`API_TIMEOUT_MS`, `CLAUDE_STREAM_FIRST_BYTE_TIMEOUT_MS` 60 min, Leerlauf 30 min). Danach: Plan in 29 min, Projekt 8/8 in 138 min.
+- **Sprachmodell-Wächter** (`modellWaechter*.ts`): Vor einer Sitzung mit frisch geladenem Modell gibt es einen Probelauf. Liegt das Tempo unter 3 Tokens/s, wird das Modell entladen und neu geladen. Bei Ollama trat der Kriechgang am 24.11. nicht auf, der Wächter dient zur Absicherung.
 - **Ladezeit:** Große Modelle über x1-Riser laden mit nur ≈ 250 MB/s. Deshalb `keepAlive: -1` lassen und das Modell nicht unnötig wechseln. Planer (35B) ↔ Arbeiter (30B) kostet je ≈ 4–5 min.
 
 ## Ruhiges, übersichtliches Panel
@@ -80,6 +87,9 @@ Der Pop-PC hat jetzt:
   - Neue Projekte bekommen `git init`. Nach jeder Abnahme setzt AIRIS einen Punkt.
   - Scheitert ein Paket endgültig (Rückfrage), setzt AIRIS auf den letzten grünen Stand zurück, falls gerade kein anderes Paket arbeitet.
 - **Fortsetzen nach Neustart:** Firmen, die beim Beenden liefen, arbeiten 20 s nach dem Start weiter (`firmenFortsetzen`).
+- **Web-Prüfung durch den Host** (`webPruefLogik.ts`): Alle HTML-Seiten werden so geprüft, wie ein Browser sie lädt. Gefunden werden `import`/`export` ohne `type="module"`, fehlende Skripte und Stylesheets, Importe ohne `.js` und fehlende Import-Ziele. Jeder Mangel verhindert Abnahme und Endabnahme.
+  - **Anlass:** Die Probe-App war „8/8 abgenommen, 10/10 Tests grün“, im Browser aber funktionslos. Der Prüfer gab einen Browser-Test an, den er nicht machen konnte.
+  - **Offen:** echte Bedienprüfung (Klicken/Tippen) mit einem Browser. Abhaken und Filtern der Probe-App reagierten auch nach der Korrektur nicht.
 - **Starttest:** `npm run starttest` fängt Import-Zyklen ab. Einer war beim Zusammenführen entstanden, der Server startete nicht.
 
 ## Musik: `musik_erzeugen`
