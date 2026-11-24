@@ -147,7 +147,10 @@ export function codeOptionen(o: CodeOptionenEingabe): { prompt: string; options:
   const sk = o.engine ? { skills: o.engine.skills, werkzeuge: o.engine.airis.erlaubt } : schlank ? { skills: schlank.skills, werkzeuge: schlank.werkzeuge } : o.sk;
   const basis = o.engine ? o.engine.airis.basis : schlank?.basis;
   // schlank: Agent-Werkzeug nur über die Stufe (nicht über den Skill „unteragenten“)
-  const mitAgent = schlank ? o.mitUnteragenten || eigene.length > 0 : o.mitAgent;
+  // Engine-Sitzung: keine Unteragenten (gemessen 24.11.2026: der Level-Designer ließ einen Unteragenten „einen Plan erstellen“
+  // statt sein Bau-Skript zu schreiben – Minuten ohne Ergebnis)
+  const mitAgent = o.engine ? false : schlank ? o.mitUnteragenten || eigene.length > 0 : o.mitAgent;
+  const mitUnteragenten = o.engine ? false : o.mitUnteragenten;
   // Code-Karte beim Start (nur kleine/mittlere Projekte, max. ~1500 Tokens) – spart viele Glob/Grep/Read-Runden
   const karte = !aufgabe && o.unbeaufsichtigt !== 'pruefstand' ? (() => { try { const k = codeKarte(o.cwd, 5000); return k.dateien && k.dateien <= 200 && k.text ? k.text : ''; } catch { return ''; } })() : '';
   // Plan zuerst (Stufe hoch/max): prüfbare Abnahmekriterien vor dem Umsetzen – Recherche: Planer + „Vertrag“ verhindert Unterumfang
@@ -168,7 +171,7 @@ export function codeOptionen(o: CodeOptionenEingabe): { prompt: string; options:
     allowedTools: o.unbeaufsichtigt === 'pruefstand' ? [] : [...READ_ONLY, ...LESEND, ...(rueckfrage ? ['mcp__nutzer__rueckfrage'] : []), ...(o.engine?.erlaubt ?? [])],
     // Werkzeuge wie in Claude Code: dazu Notebooks, Webseiten holen, Hintergrund-Befehle beenden
     tools: [...(aufgabe && WIN ? TOOLS.map((t) => (t === 'Bash' ? 'PowerShell' : t)) : TOOLS), 'NotebookEdit', 'WebFetch', 'TaskStop', 'Skill', 'ExitPlanMode', ...(mitAgent ? ['Agent'] : [])],
-    ...(o.mitUnteragenten ? { agents: UNTERAGENTEN as unknown as Record<string, { description: string; prompt: string; tools?: string[]; model?: 'inherit' }> } : {}),
+    ...(mitUnteragenten ? { agents: UNTERAGENTEN as unknown as Record<string, { description: string; prompt: string; tools?: string[]; model?: 'inherit' }> } : {}),
     // alle Skills (mitgelieferte, eigene, Projekt- und Plugin-Skills); im Dauerlauf mit Ast-Auswahl nur die gewählten
     skills: o.nurAeste?.length || schlank || o.engine ? [...sk.skills, ...projektSkills(o.cwd)] : 'all',
     ...(o.offen && eigenePlugins().length ? { plugins: eigenePlugins() } : {}),
@@ -184,7 +187,10 @@ export function codeOptionen(o: CodeOptionenEingabe): { prompt: string; options:
     // „Hey AIRIS“-Aufgaben: keine Entwickler-Werkzeuge (gemessen: der Agent griff nach erledigter Aufgabe zu
     // vorschau_stoppen, das fragte nach Freigabe – und die Aufgabe wartete 8 Minuten)
     // gesperrte Engine-Werkzeuge gar nicht erst zeigen (Firma-Prüfer: zusätzlich keine Dateiänderungen)
-    ...(o.pruefer || aufgabe || o.engine ? { disallowedTools: [
+    ...(o.pruefer || aufgabe || o.engine || o.sitzung?.startsWith('firma-') ? { disallowedTools: [
+      // Firma-Mitglieder starten keine weitere Firma (gemessen: der Projektleiter rief nach dem Plan firma_starten auf)
+      ...(o.sitzung?.startsWith('firma-') ? ['mcp__airis__firma_starten', 'mcp__airis__dauerlauf_starten'] : []),
+      ...(o.engine ? ['Agent'] : []),
       ...(o.pruefer ? ['Edit', 'Write', 'MultiEdit', 'NotebookEdit'] : []),
       ...(aufgabe ? ['mcp__airis__vorschau_starten', 'mcp__airis__vorschau_stoppen', 'mcp__airis__exe_bauen', 'mcp__airis__dauerlauf_starten', 'NotebookEdit', 'ExitPlanMode'] : []),
       ...(o.engine?.ausgeblendet ?? []),

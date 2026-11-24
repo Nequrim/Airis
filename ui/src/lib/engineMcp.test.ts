@@ -72,7 +72,7 @@ describe('Werkzeug-Erlaubnisliste', () => {
 
 describe('Engine-Sitzungen schlank', () => {
   it('nur passende Skills und AIRIS-Werkzeuge', () => {
-    expect(ENGINE_SKILLS.unity).toEqual(['unity', 'spiele', 'tests', 'planen']);
+    expect(ENGINE_SKILLS.unity).toEqual(['unity', 'spiele', 'tests']);
     expect(ENGINE_SKILLS.unity).not.toContain('blender');
     const w = engineAirisWerkzeuge('unity');
     expect([...w.erlaubt]).toContain('mcp__airis__unity_bauen');

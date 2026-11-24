@@ -167,10 +167,11 @@ export function engineHinweis(engine: Engine): string {
  * jeder Skill verlängert den Prompt, und das Einlesen ist auf den RX 580 der Engpass).
  */
 export const ENGINE_SKILLS: Record<Engine, string[]> = {
-  unity: ['unity', 'spiele', 'tests', 'planen'],
-  godot: ['godot', 'spiele', 'tests', 'planen'],
-  roblox: ['roblox', 'spiele', 'planen'],
-  unreal: ['unreal', 'spiele', 'planen'],
+  // ohne „planen“: der Plan steht schon (team.json) – gemessen: der Agent plante sonst erneut statt zu bauen
+  unity: ['unity', 'spiele', 'tests'],
+  godot: ['godot', 'spiele', 'tests'],
+  roblox: ['roblox', 'spiele'],
+  unreal: ['unreal', 'spiele'],
 };
 
 /** AIRIS-Werkzeuge für Engine-Sitzungen: Grundwerkzeuge (basis) und Skill-Werkzeuge (erlaubt) – ohne Blender/Video/Bild/PC */
