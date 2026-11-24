@@ -61,7 +61,10 @@ Der Pop-PC hat jetzt:
   - **Pop-PC-System:**
     - Der Speichertakt-Wächter ist jetzt ein Dienst (`gpu-speichertakt.service`, alle 2 s). Rechnet eine Karte, bekommt sie sofort den höchsten Speichertakt; nach 180 s Leerlauf geht sie zurück auf Automatik (≈ 15 W weniger je Karte).
     - `system76-scheduler` nimmt `llama-server`, `trellis-cli`, `airis-llm` und `ollama` aus (`/etc/system76-scheduler/process-scheduler/airis.kdl`: nice 0 statt 12, Plattenzugriff best-effort statt idle).
-    - Alle PCIe-Root-Ports stehen im BIOS auf Gen1 (2,5 GT/s) → Laden ≈ 250 MB/s je Karte. Empfohlen ist Gen2 (PEG Port PCIEX16_1/2 und PCH PCIe Speed).
+    - **BIOS auf PCIe Gen2 gestellt** (PEG Port PCIEX16_1/2 und PCH PCIe Speed; vorher Gen1). Alle 6 Karten laufen mit 5 GT/s x1, ohne AER-Fehler und ohne GPU-Abstürze.
+      - Qwen3-Coder 30B (llama.cpp): Laden 191 → 144 s, Antwort 20,9 → 26,2 t/s, langer Prompt 116,7 → 125,5 t/s.
+      - 3D: 6 trellis.cpp-Läufe gleichzeitig (512) in 421 s statt 729 s, ≈ 145 000 Dreiecke je Modell. Nach diesem Hochfahren hing kein erster Lauf (Wächter nicht nötig), die Karten wurden 34–45 °C warm.
+      - Die Riser sind vom Typ „PCE164P-N08 VER010-X“ (PCIe x1 über USB-3-Kabel). Gen3 ist damit erfahrungsgemäß instabil, deshalb Gen2 fest einstellen, nicht Auto. Strom am besten über 6-Pin, nicht über SATA.
   - Zurück zu Ollama: `systemctl disable --now airis-llm && systemctl enable --now ollama`.
 - **Zeitlimits:** Die Firma-Probe in der Nacht scheiterte nicht am Kriechgang, sondern an zu kurzen Zeitlimits. Der erste Prompt (15,5k Tokens) braucht bei 14 Tokens/s ≈ 18 min, Claude Code brach nach 5–6 min ab und begann von vorn. Neu: `LOKALE_ZEITLIMITS` (`API_TIMEOUT_MS`, `CLAUDE_STREAM_FIRST_BYTE_TIMEOUT_MS` 60 min, Leerlauf 30 min). Danach: Plan in 29 min, Projekt 8/8 in 138 min.
 - **Sprachmodell-Wächter** (`modellWaechter*.ts`): Vor einer Sitzung mit frisch geladenem Modell gibt es einen Probelauf. Liegt das Tempo unter 3 Tokens/s, wird das Modell entladen und neu geladen. Bei Ollama trat der Kriechgang am 24.11. nicht auf, der Wächter dient zur Absicherung.
