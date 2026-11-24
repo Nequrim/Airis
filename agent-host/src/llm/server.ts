@@ -1,7 +1,8 @@
 // AIRIS-LLM – Ollama-kompatibler Sprachmodell-Dienst mit llama.cpp (llama-server) dahinter. Läuft unter Linux statt Ollama
 // auf 127.0.0.1:11434, damit AIRIS, KID, BauBot und die AIRIS-Zentrale unverändert weiterlaufen.
 // Start: node airis-llm.mjs [--einstellungen /etc/airis-llm/einstellungen.json] [--port N] [--karten 0,1] [--parallel N] [--kv q8_0]
-import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
+import { createServer, request as httpRequest, type IncomingMessage, type ServerResponse } from 'node:http';
+import { Readable } from 'node:stream';
 import { readFileSync, statSync } from 'node:fs';
 import { Ablage } from './ablage.js';
 import {
@@ -80,8 +81,25 @@ async function bereit(name: string, wunschKontext?: number): Promise<{ p: Prozes
   return { p, def, ladeMs: alleProzesse().length > lief ? Date.now() - vorher : 0 };
 }
 
+/**
+ * POST an llama-server OHNE Zeitlimit bis zur ersten Antwort. Nodes fetch (undici) bricht nach 300 s ohne Kopfzeilen ab
+ * („fetch failed“) – gemessen 24.11.2026: zwei parallele Firma-Pakete mit je ≈ 30k Tokens Prompt brauchten länger,
+ * Claude Code wiederholte und fing immer wieder von vorn an. node:http kennt diese Grenze nicht.
+ */
+export function postLokal(port: number, pfad: string, kopf: Record<string, string>, body: string, signal?: AbortSignal): Promise<Response> {
+  return new Promise((fertig, fehler) => {
+    const anfrage = httpRequest({ host: '127.0.0.1', port, path: pfad, method: 'POST', headers: { 'content-type': 'application/json', 'content-length': Buffer.byteLength(body), ...kopf }, signal }, (antwort) => {
+      const h = new Headers();
+      for (const [k, v] of Object.entries(antwort.headers)) if (typeof v === 'string') h.set(k, v);
+      fertig(new Response(Readable.toWeb(antwort) as ReadableStream, { status: antwort.statusCode ?? 500, headers: h }));
+    });
+    anfrage.on('error', fehler);
+    anfrage.end(body);
+  });
+}
+
 async function anLlama(p: Prozess, pfad: string, daten: unknown, signal?: AbortSignal) {
-  return fetch(`http://127.0.0.1:${p.port}${pfad}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(daten), signal });
+  return postLokal(p.port, pfad, {}, JSON.stringify(daten), signal);
 }
 
 /** SSE von llama-server lesen und je Objekt `teil` aufrufen. */
@@ -171,10 +189,7 @@ async function embed(res: ServerResponse, b: any, alt: boolean) {
 async function durchleiten(req: IncomingMessage, res: ServerResponse, pfad: string, b: any, vorspann: (b: any, d: ModellDef) => any) {
   const { p, def } = await bereit(anzeigeName(b.model));
   await mitProzess(p, async () => {
-    const r = await fetch(`http://127.0.0.1:${p.port}${pfad}`, {
-      method: 'POST', headers: { 'content-type': 'application/json', ...(req.headers['anthropic-version'] ? { 'anthropic-version': String(req.headers['anthropic-version']) } : {}) },
-      body: JSON.stringify(vorspann(b, def)),
-    });
+    const r = await postLokal(p.port, pfad, req.headers['anthropic-version'] ? { 'anthropic-version': String(req.headers['anthropic-version']) } : {}, JSON.stringify(vorspann(b, def)));
     res.writeHead(r.status, { 'content-type': r.headers.get('content-type') ?? 'application/json' });
     if (!r.body) return void res.end();
     const leser = r.body.getReader();
